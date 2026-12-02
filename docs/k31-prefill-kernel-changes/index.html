@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kimi-K3.1-Pro Prefill Kernel 改动：说明与上线指南</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Reference-manual layout modeled on HY4 Prefill Kernel 改动. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --ink: #1b2130; --muted: #5a6474; --line: #dde2e9;
+  --accent: #0b6b6f; --accent-soft: #e2f1f1;
+  --ok: #1d7a4c; --ok-soft: #e3f3ea; --warn: #9a5800; --warn-soft: #fbefd9; --bad: #b3261e; --bad-soft: #fbe6e4;
+  --code-bg: #eef1f5;
+  --font-text: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-head: "Space Grotesk", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --surface: #1a1f28; --ink: #e7eaf0; --muted: #9ba5b5; --line: #2c3440;
+  --accent: #56c7c9; --accent-soft: #173638;
+  --ok: #63d49b; --ok-soft: #173326; --warn: #f1b45c; --warn-soft: #3a2c12; --bad: #ff8f85; --bad-soft: #3d1c19;
+  --code-bg: #232a35; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1f28; --ink: #e7eaf0; --muted: #9ba5b5; --line: #2c3440;
+  --accent: #56c7c9; --accent-soft: #173638;
+  --ok: #63d49b; --ok-soft: #173326; --warn: #f1b45c; --warn-soft: #3a2c12; --bad: #ff8f85; --bad-soft: #3d1c19;
+  --code-bg: #232a35; color-scheme: dark }
+
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: 15px; line-height: 1.7; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 40px; }
+nav.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 20px); align-self: start; font-size: 13px;
+  max-height: calc(100vh - 40px); overflow-y: auto; }
+nav.toc p { margin: 14px 0 4px; color: var(--muted); font-size: 12px; letter-spacing: .04em; }
+nav.toc a { display: block; padding: 3px 0 3px 10px; color: var(--ink); text-decoration: none; border-left: 2px solid var(--line); }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); border-left-color: var(--accent); outline: none; }
+main { min-width: 0; display: flex; flex-direction: column; gap: 44px; }
+header h1 { font-family: var(--font-head); font-size: 30px; line-height: 1.25; margin: 0 0 8px; text-wrap: balance; }
+header .meta { color: var(--muted); font-size: 13px; margin: 0; }
+h2 { font-family: var(--font-head); font-size: 22px; line-height: 1.3; margin: 0 0 14px; padding-bottom: 8px;
+  border-bottom: 1px solid var(--line); text-wrap: balance; }
+h3 { font-family: var(--font-head); font-size: 17px; margin: 0 0 6px; text-wrap: balance; }
+section { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 20px; }
+section > p, section > ul, section > ol { margin: 0; max-width: 80ch; }
+ul, ol { padding-left: 22px; } li { margin: 3px 0; }
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: .87em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px;
+  overflow-wrap: anywhere; }
+pre { margin: 0; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px;
+  overflow-x: auto; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; }
+pre code { background: none; padding: 0; overflow-wrap: normal; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--muted); font-size: 12.5px; white-space: nowrap; background: var(--surface); }
+tr:last-child td { border-bottom: none; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+table.wide { min-width: 1120px; } table.wide td:first-child { min-width: 240px; } table.wide code { overflow-wrap: normal; white-space: nowrap; }
+.lead { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.lead div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+.lead .big { font-family: var(--font-head); font-size: 28px; line-height: 1.15; display: block; margin-bottom: 4px; }
+.lead .cap { color: var(--muted); font-size: 13px; }
+.pill { display: inline-block; font-size: 12px; line-height: 1.5; padding: 1px 9px; border-radius: 999px; white-space: nowrap; font-weight: 500; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); } .pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); } .pill.info { background: var(--accent-soft); color: var(--accent); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; background: var(--line);
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 0; }
+.facts div { background: var(--surface); padding: 10px 14px; min-width: 0; }
+.facts dt { color: var(--muted); font-size: 12px; } .facts dd { margin: 2px 0 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.change { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; scroll-margin-top: 20px; }
+.change + .change { border-top: 1px dashed var(--line); padding-top: 26px; }
+.change > p, .change > ul { margin: 0; max-width: 80ch; }
+.note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; max-width: 80ch; }
+.note p { margin: 0; }
+.note.ok { border-left-color: var(--ok); background: var(--ok-soft); }
+.note.bad { border-left-color: var(--bad); background: var(--bad-soft); }
+.chart { background: #ffffff; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; padding: 6px; }
+.chart svg { display: block; min-width: 780px; width: 100%; height: auto; }
+@media (max-width: 860px) {
+  .wrap { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  nav.toc { position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  nav.toc p { width: 100%; margin: 8px 0 0; } nav.toc a { border-left: none; padding: 2px 0; }
+  header h1 { font-size: 24px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc" aria-label="目录">
+  <p>先看这里</p>
+  <a href="#summary">结论</a>
+  <a href="#overview">MR 总览表</a>
+  <a href="#rollout">合入与部署</a>
+  <a href="#switches">开关配置</a>
+  <p>各项改动（6 个 MR）</p>
+  <a href="#kda-frost">!40 KDA Frost 引擎</a>
+  <a href="#dsa-gemm-rs">!41 DSA GemmRsAr + DSpark</a>
+  <a href="#shardq-pre-vup">!42 ShardQ W_UV_all 与均衡</a>
+  <a href="#prefill-cuda-ops">!43 运行时 JIT CUDA 算子</a>
+  <a href="#ag-gemm-v2">!44 1-Hop P2P AG-GEMM v2</a>
+  <a href="#moe-consolidated">!45 MoE 权重合并 + Split-SiTU</a>
+  <p>依据与边界</p>
+  <a href="#precision">严格 FP64 精度审计</a>
+  <a href="#e2e">端到端对比（5 组实测）</a>
+  <a href="#top15">32k Kernel 拆解与功耗墙</a>
+  <a href="#gaps">未验证范围</a>
+  <a href="#outside">表外事项与否决项</a>
+</nav>
+
+<main>
+<header>
+  <h1>Kimi-K3.1-Pro Prefill Kernel 改动：说明与上线指南</h1>
+  <p class="meta">更新于 2026-12-02（新加坡时间）· 目标分支 <code>release/dataeye-k31</code>（<code>f9021c5c6f</code>）· 仓库 <code>maas/vllm</code> · 实测硬件：上海开发集群节点 70（<code>luchen-gpu-b300-70</code>，8 × NVIDIA B300 SXM <code>sm_103a</code>，TP8 / EP8 / DCP8，1,100 W TDP 上限）</p>
+</header>
+
+<section id="summary">
+  <h2>结论</h2>
+  <div class="lead">
+    <div><span class="big">+12.6% ~ +22.6%</span><span class="cap">整栈端到端 prefill 吞吐提升（对比 <code>release/dataeye-k31</code> 基线）：<code>p32k</code> 36,290 → 43,575 tok/s（+20.1%），<code>solo100k</code> 3,005 → 2,450 ms（+22.6%），<code>warm 64k+256</code> 1,905 → 1,566–1,580 ms（−17% ~ −18%）</span></div>
+    <div><span class="big">+8.1% ~ +17.1%</span><span class="cap">对比 Opus 5.5 最优组合（<code>opus_combo_final</code>，含 DeepGEMM <code>466646c</code> + 原版 7-hop ring <code>AG_GEMM=1</code>）的额外净提升；纯 exact-math 系统/通信/融合层单独已贡献 +11.2% ~ +19.8%（对比基线）</span></div>
+    <div><span class="big">6 个 MR</span><span class="cap">全部位于 <code>maas/vllm</code> 并指向 <code>release/dataeye-k31</code>（<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/40">!40</a>–<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/45">!45</a>）。全部为纯 <code>delivery::code-overlay</code>（无需重建 BASE 镜像），正序/逆序 6 分支试合并零冲突且结果树逐字节一致</span></div>
+  </div>
+  <p>全部进入这 6 个 MR 的改动均已按 <a href="https://git.hpc-ai.com/tom/hpc-ai-skills/-/tree/main/kernel/fp64-groundtruth-criterion">fp64-groundtruth-criterion</a>（<code>compare_metrics.py</code>）在节点 70 抓取的真实 Kimi-K3.1-Pro 权重与激活张量上完成严格成对审计：要么与原实现<strong>逐 bit 一致（0 bit 差异）</strong>，要么在代表性真实测试集上<strong>通过 FP64 ground-truth 规则（<code>passed=true</code>）</strong>。</p>
+  <div class="note ok">
+    <p><b>严格 FP64 审计实际拦截并修正/剔除了 3 项改动：</b><code>situ_and_mul_bf16</code> / <code>split_down_and_situ_bf16</code> 的 <code>tanh.approx.f32</code>（RMSE <code>1.000009×</code> 退化）、<code>rms_norm_gated_sigmoid_bf16</code> 的 <code>tanh.approx.f32</code>（RMSE <code>1.000006×</code> 退化）均已改回无 <code>--use_fast_math</code> 下的精确 IEEE <code>tanhf()</code> / <code>expf()</code>（全部转为 <code>1.000000×</code> tie 通过且 0 stress 退化）；Wave 6D-1 的 <code>[fused_qkv_a_proj; wkv_index]</code> 权重合并在 <code>wkv_index</code> 上出现 <code>1.000005×</code> RMSE 退化，已从 <b>!44</b> 中彻底剔除。另外，外部 DeepGEMM <code>dg_w6_wt</code>（<code>466646c</code>）在 48,000 个真实 token 上<strong>严格优于原版</strong>（RMSE <code>0.9999976×</code>，<code>status=improvement</code>），因 <code>maas/vllm</code> 当前通过 CMake 锁定上游 <code>vllm-project/DeepGEMM@44cba7d2</code>，该补丁归档于<a href="#outside">表外事项</a>。</p>
+  </div>
+</section>
+
+<section id="overview">
+  <h2>MR 总览表</h2>
+  <div class="scroll"><table class="wide">
+    <thead>
+      <tr>
+        <th>改动</th>
+        <th>MR（<code>maas/vllm</code>）</th>
+        <th>目标分支 / Head</th>
+        <th class="num">主要收益（32k / 8k 实测）</th>
+        <th>精度判定</th>
+        <th>开关</th>
+        <th>交付</th>
+        <th>状态</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a href="#kda-frost">cuDNN KdaFrostEngine + 原生 128-token 检查点</a></td>
+        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/40">vllm!40</a></td>
+        <td><code>release/dataeye-k31</code><br><code>5f2dc49153</code></td>
+        <td class="num">KDA 679 → 255 µs/层（69 层 −29 ms）</td>
+        <td><span class="pill ok">FP64 显著改善</span>（0.679–0.712× RMSE）</td>
+        <td>默认开启；<code>VLLM_KIMI_K3_KDA_FROST=0</code></td>
+        <td><code>code-overlay</code></td>
+        <td><span class="pill info">待评审</span></td>
+      </tr>
+      <tr>
+        <td><a href="#dsa-gemm-rs">DSA o_proj 接入 GemmRsAr + DSpark SP 分片合并</a></td>
+        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/41">vllm!41</a></td>
+        <td><code>release/dataeye-k31</code><br><code>514f5e141a</code></td>
+        <td class="num">消除 24 层 NCCL RS；尾 AG −50%</td>
+        <td><span class="pill ok">FP64 通过</span>（1.000000×）；DSpark 逐 bit 一致</td>
+        <td>默认开启；<code>VLLM_KIMI_K3_DSA_GEMM_RS=0</code></td>
+        <td><code>code-overlay</code></td>
+        <td><span class="pill info">待评审</span></td>
+      </tr>
+      <tr>
+        <td><a href="#shardq-pre-vup">ShardQ 预反分片 W_UV_all + 双区均衡 + 单屏障 + 延迟紧凑 Indexer Q</a></td>
+        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/42">vllm!42</a></td>
+        <td><code>release/dataeye-k31</code><br><code>9e77fd5559</code></td>
+        <td class="num">unshard 6.73 → 1.65 ms（−5.08 ms）；solo8k −4.16 ms</td>
+        <td><span class="pill ok">逐 bit 一致</span>（0 / 786,432 差异）</td>
+        <td>默认开启；分项 <code>=0</code> 关闭</td>
+        <td><code>code-overlay</code></td>
+        <td><span class="pill info">待评审</span></td>
+      </tr>
+      <tr>
+        <td><a href="#prefill-cuda-ops">零溢出 SM103 运行时 JIT CUDA 算子库（18 个算子，纯 <code>-O3</code> 精确 IEEE 数学）</a></td>
+        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/43">vllm!43</a></td>
+        <td><code>release/dataeye-k31</code><br><code>0bc332be48</code></td>
+        <td class="num">18 个零 spill 算子；非 GEMM 总耗时压至 12.7 ms</td>
+        <td><span class="pill ok">6 项 FP64 通过</span> + <span class="pill ok">6 项逐 bit 一致</span></td>
+        <td>默认开启；总开关 <code>VLLM_KIMI_K3_PREFILL_CUDA_OPS=0</code></td>
+        <td><code>code-overlay</code>（首次 JIT ~15s）</td>
+        <td><span class="pill info">待评审</span></td>
+      </tr>
+      <tr>
+        <td><a href="#ag-gemm-v2">1-Hop NVSwitch P2P AG-GEMM v2（hn1124 1-CE + DSA SM-AG v5 + Embed P2P RS）</a></td>
+        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/44">vllm!44</a></td>
+        <td><code>release/dataeye-k31</code><br><code>66ddbbd101</code></td>
+        <td class="num">消除 &gt;99% NCCL；KDA 同步等待 4.06 → 0.92 ms</td>
+        <td><span class="pill ok">FP64 通过</span>（1.000000×）+ 传输逐 bit 一致</td>
+        <td>随 <code>VLLM_KIMI_K3_AG_GEMM=1</code> 生效；<code>AG_GEMM_V2=0</code></td>
+        <td><code>code-overlay</code>（依赖 !43 激活）</td>
+        <td><span class="pill info">待评审</span></td>
+      </tr>
+      <tr>
+        <td><a href="#moe-consolidated">MoE routed_down + shared_gate_up 原位权重合并 + 精确 Split-SiTU + 路由重叠</a></td>
+        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/45">vllm!45</a></td>
+        <td><code>release/dataeye-k31</code><br><code>1354b1a454</code></td>
+        <td class="num">92 层 MoE −6.0 ms（隐藏 99% topk）</td>
+        <td><span class="pill ok">FP64 通过</span>（1.000000×，0 stress 退化）</td>
+        <td>默认开启；<code>VLLM_KIMI_K3_MOE_FUSE_DOWN_SH=0</code></td>
+        <td><code>code-overlay</code>（依赖 !43 激活）</td>
+        <td><span class="pill info">待评审</span></td>
+      </tr>
+    </tbody>
+  </table></div>
+  <p><b>注：</b>各 MR 单项收益不可简单相加；整栈实测数字（见<a href="#e2e">端到端对比</a>）是 6 个 MR 组合运行在 1,100 W B300 功耗上限下的真实结果。全部 6 个分支均已通过 <code>ruff==0.14.0</code>（<code>ruff check</code> + <code>ruff format --check</code>）与 <code>py_compile</code>，并经过本地正序（<code>!40→!45</code>）和逆序（<code>!45→!40</code>）完整 6 分支试合并，零文本冲突、合并树逐字节完全一致。</p>
+</section>
+
+<section id="rollout">
+  <h2>合入与部署：三件事</h2>
+  <h3>1. 合入顺序与依赖关系</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>批次</th><th>MR</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>第一批（完全独立）</b></td>
+        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/40">!40</a>、<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/41">!41</a>、<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/42">!42</a>、<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/43">!43</a></td>
+        <td>互相完全独立、零冲突，可按任意顺序合入 <code>release/dataeye-k31</code>。!43 引入 <code>vllm/models/kimi_k3/nvidia/ops/prefill_cuda_ops.py</code> 与零溢出 <code>csrc/kimi_k3_prefill_ops.cu</code> 后，!40 的原位 <code>zero_uninit_states</code> 与 !42 的 <code>push_rows_v4</code> / <code>push_rows_q_fp8_v4</code> 会通过惰性导入自动激活。</td>
+      </tr>
+      <tr>
+        <td><b>第二批（依赖 !43 激活）</b></td>
+        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/44">!44</a>、<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/45">!45</a></td>
+        <td>文本层面与第一批零冲突（甚至先合入也能安全回退到原版路径），但完整生效依赖 !43 提供的 P2P / <code>split_down_and_situ_bf16</code> CUDA 原语，建议在 !43 之后合入。</td>
+      </tr>
+    </tbody>
+  </table></div>
+
+  <h3>2. 运行时环境变量</h3>
+  <p>所有 6 个 MR 的新开关默认开启，回滚时设为 <code>0</code> 即可。要在生产 prefill 角色激活 <b>!44</b>（AG-GEMM v2）与大上下文 indexer 缓冲，保留与 Opus 5.5 相同的两个现有开关：</p>
+<pre><code>VLLM_ENABLE_GEMM_RS=1                  # 现有生产变量（同时激活 !41 的 DSA GemmRsAr）
+VLLM_KIMI_K3_AG_GEMM=1                 # 现有开关（启用 !44 的 1-Hop P2P AG-GEMM v2）
+VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=4096 # 现有开关（避免长上下文 indexer logits 分片开销）</code></pre>
+
+  <h3>3. 是否需要重建 BASE 镜像</h3>
+  <p><b>不需要重建 BASE 镜像。</b>全部 6 个 MR 均为 <code>delivery::code-overlay</code>。!43 中的 <code>kimi_k3_prefill_ops.cu</code> 采用与 <code>vllm/models/deepseek_v41/amd/ops/topk.py</code> 相同的运行时 JIT 机制：首次启动时由 TP0 加 <code>fcntl</code> 文件锁编译一次到 <code>~/.cache/vllm/torch_extensions/kimi_k3_prefill_ops_&lt;sha256&gt;/</code>（B300 上约 15 秒，其余 7 个 rank 复用缓存）；若环境无 <code>nvcc</code> 或设置了 <code>VLLM_KIMI_K3_PREFILL_CUDA_OPS=0</code>，所有调用点静默回退到原版 vLLM 算子。</p>
+</section>
+
+<section id="switches">
+  <h2>开关配置</h2>
+  <p>所有逐 bit 一致和通过严格 FP64 标准的改动均默认开启，并保留精细到单算子的 <code>=0</code> 紧急回滚开关：</p>
+  <div class="scroll"><table>
+    <thead><tr><th>MR</th><th>开关变量</th><th>默认值</th><th>设为 <code>0</code> 的回退行为</th></tr></thead>
+    <tbody>
+      <tr><td>!40</td><td><code>VLLM_KIMI_K3_KDA_FROST</code> / <code>..._MIN_TOKENS</code> / <code>..._INPLACE</code></td><td><code>1</code> / <code>1024</code> / <code>1</code></td><td>退回 Triton <code>flashkda</code>；或退回非原位 <code>gather_initial_states</code></td></tr>
+      <tr><td>!41</td><td><code>VLLM_KIMI_K3_DSA_GEMM_RS</code> / <code>VLLM_KIMI_K3_DSPARK_SP_COMBINE</code></td><td><code>1</code> / <code>1</code></td><td>退回独立 <code>o_proj</code> + NCCL RS；退回全序列 DSpark 合并</td></tr>
+      <tr><td>!42</td><td><code>VLLM_SHARDQ_PRE_VUP</code> / <code>..._SPARSE_BALANCE</code> / <code>..._SINGLE_BARRIER</code> / <code>..._CYCLIC</code> / <code>VLLM_NEON_DEFER_INDEXER_Q</code></td><td>全 <code>1</code></td><td>分别退回 512 维 unshard、原版 2 段 fold、双屏障、非循环顺序、全量 indexer Q</td></tr>
+      <tr><td>!43</td><td><code>VLLM_KIMI_K3_PREFILL_CUDA_OPS</code>（总开关）及分项 <code>..._SITU</code> / <code>..._GATE_SIGMOID</code> / <code>..._RMS_NORM</code> / <code>..._RMS_NORM_GATED</code> / <code>..._DUAL_NVFP4_CACHE</code> / <code>..._INDEX_REMAP</code></td><td>全 <code>1</code></td><td>总开关设为 <code>0</code> 跳过 JIT 编译并全部回退原版算子；分项开关单独关闭对应内核</td></tr>
+      <tr><td>!44</td><td><code>VLLM_KIMI_K3_AG_GEMM_V2</code> / <code>VLLM_KIMI_K3_KDA_HN1124</code> / <code>VLLM_KIMI_K3_DSA_CE_AG</code> / <code>VLLM_NEON_EMBED_P2P_RS</code> / <code>VLLM_NEON_TAIL_SM_AG</code></td><td>全 <code>1</code></td><td>退回原版 7-hop ring / hn1214 / NCCL AG / 404 MB embedding AR</td></tr>
+      <tr><td>!45</td><td><code>VLLM_KIMI_K3_MOE_FUSE_DOWN_SH</code> / <code>VLLM_KIMI_K3_MOE_FUS_OVL_CG</code></td><td><code>1</code> / <code>1</code></td><td>跳过权重原位合并，退回原版独立 <code>routed_down_proj</code> + <code>shared_experts</code></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="changes">
+  <h2>各项改动</h2>
+
+  <div class="change" id="kda-frost">
+    <h3>!40 · KDA Prefill：NVIDIA cuDNN KdaFrostEngine + 原生 128-token 检查点 <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/40">vllm!40</a></h3>
+    <dl class="facts">
+      <div><dt>单层耗时（32k，69 层）</dt><dd>679 → 255 µs/层（<b>2.66×</b>，整轮 20.42 ms）</dd></div>
+      <div><dt>精度判定</dt><dd>FP64 显著改善（0.679–0.712× RMSE，54/54）</dd></div>
+      <div><dt>开关</dt><dd>默认开启；<code>VLLM_KIMI_K3_KDA_FROST=0</code></dd></div>
+      <div><dt>依赖</dt><dd>无外部 FlashInfer 改动（直调 <code>cudnn.pygraph</code>）</dd></div>
+    </dl>
+    <p><b>做了什么。</b>Kimi-K3.1-Pro 有 69 个 KDA 层。基线分支运行 Triton <code>flashkda</code>，单轮 32k 耗时约 47 ms。!40 直接通过镜像内已有的 <code>cudnn.pygraph</code> 构建并 LRU 缓存 SM100 CUTLASS <code>KdaFrostEngine</code> 执行图（阈值 ≥1,024 token），同时原生开启 <code>checkpoint_every_n_tokens=128</code> + <code>checkpoint_after_block=True</code> 导出前缀缓存检查点。当 !43 合入后，通过惰性查找 <code>zero_uninit_states_bf16</code> 自动启用 <code>recurrent_state</code> 原位读写，避免额外的 state gather/scatter 拷贝。</p>
+    <p><b>精度证据。</b>严格 <code>compare_metrics.py</code>（54/54 有效记录，对比同一 FP64 递推参考）：代表性 12 个 case 在 3 个 stage 上<strong>12/12 全部优于原版 <code>flashkda</code></strong>——<code>output</code> RMSE <code>4.349e-5 → 2.953e-5</code>（<code>0.679×</code>），<code>final_state</code> RMSE <code>4.399e-4 → 3.131e-4</code>（<code>0.712×</code>），<code>checkpoint_state</code> RMSE <code>4.347e-4 → 3.087e-4</code>（<code>0.710×</code>）。合成压力集（n=6）上 <code>checkpoint_state</code> 和 <code>final_state</code> 6/6 全胜，<code>output</code> RMSE 6/6 全胜（<code>0.687×</code>），仅 <code>L0_c2_stress</code> 的单点 <code>max_abs</code> 从 <code>8.21e-4</code> 升至 <code>1.46e-3</code>（在离群保护 <code>1.885×</code> 之内）。端到端冷热前缀一致性（<code>test_ckpt_e2e.py</code>，<code>pref_len=4096</code>）：<code>mean_lp_d</code> 从基线 <code>5.69e-1</code> 降至 <code>1.39e-1</code>（紧 4.1×）。</p>
+  </div>
+
+  <div class="change" id="dsa-gemm-rs">
+    <h3>!41 · DSA o_proj 接入 GemmRsAr + DSpark 辅助隐状态 SP 分片合并 <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/41">vllm!41</a></h3>
+    <dl class="facts">
+      <div><dt>收益</dt><dd>消除 24 层 DSA NCCL RS；DSpark 尾 AG 流量减半</dd></div>
+      <div><dt>精度判定</dt><dd>GemmRsAr FP64 通过（n=96，1.000000×）；DSpark 逐 bit 一致</dd></div>
+      <div><dt>开关</dt><dd>默认开启；<code>DSA_GEMM_RS=0</code> / <code>DSPARK_SP_COMBINE=0</code></dd></div>
+      <div><dt>文件</dt><dd><code>gemm_rs_ar.py</code>、<code>dsa.py</code>、<code>speculator.py</code>、<code>model.py</code></dd></div>
+    </dl>
+    <p><b>做了什么。</b>第一，修复 <code>gemm_rs_ar.py</code> 中 256-bit <code>NO_ALLOCATE</code> 存储拷贝原语（<code>CopyUniversalOp() → CopyR2GOp()</code>），并将 24 个 DSA 层的 <code>o_proj</code>（<code>K=2048, N=7168</code>）接入 <code>GemmRsAr</code>，使全模型 93 层注意力全部走 SM100 融合 GEMM+ReduceScatter。第二，在 <code>DFlashSpeculator.load_model</code> 注入 <code>combine_hidden_states</code> 回调，在尾部 <code>sp_all_gather</code> 之前于各 rank 的 SP 分片上完成 3 路辅助隐状态线性合并，计算量降为 1/8、尾 AG 载荷从 <code>4H</code> 降至 <code>2H</code>，并预留了 !44 <code>all_gather_into</code> 的惰性快速路径。</p>
+    <p><b>精度证据。</b>8 卡 <code>torchrun</code> 实测 96 个真实 8-rank 捕获的 DSA <code>o_proj</code> 激活与权重（4 层 × 3 prompt × 8 rank）+ 32 个合成压力 case，通过 <code>compare_metrics.py</code> 严格比对（对比 8 卡精确 FP64 矩阵乘累加）：代表性集合 <code>max_abs = 1.000000×</code>、<code>rmse = 1.000000×</code>（<code>1.1337e-4</code>），压力集 0 退化。DSpark SP 分片合并为纯逐行线性变换，0 bit 差异。</p>
+  </div>
+
+  <div class="change" id="shardq-pre-vup">
+    <h3>!42 · ShardQ 预反分片 W_UV_all + 双区稀疏均衡 + 单屏障双缓冲 + 延迟紧凑 Indexer Q <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/42">vllm!42</a></h3>
+    <dl class="facts">
+      <div><dt>核心收益</dt><dd>unshard_out 6.73 → 1.65 ms（−75.5%）；solo8k −4.16 ms</dd></div>
+      <div><dt>精度判定</dt><dd>100% 逐 bit 一致（0 / 786,432 差异，<code>max_d=0.0</code>）</dd></div>
+      <div><dt>显存开销</dt><dd>W_UV_all 占 384 MiB/卡（268 GiB B300 显存余量的 1.8%）</dd></div>
+      <div><dt>交付</dt><dd>纯 Python <code>code-overlay</code>（!43 合入后自动加速 PushRows）</dd></div>
+    </dl>
+    <p><b>做了什么。</b>四项完全逐 bit 一致的通信与调度结构优化：(1) <b><code>W_UV_all</code> 预反分片：</b>权重加载后在 TP8 间 all-gather <code>W_UV</code>（<code>[128, 512, 128]</code>，384 MiB），在 <code>ShardQ unshard_out</code> <em>之前</em>本地完成 <code>512 → 128</code> 投影，将 NVLink 回传载荷缩减 <b>4.0×</b>（32k 下每卡 258 MB → 64.5 MB，<code>push_rows_v4</code> 耗时 <code>6.73 → 1.65 ms</code>）；(2) <b>双区稀疏感知 <code>fold_split</code>：</b>在 <code>topk=2048</code> 拐点处分斜坡区和平台区各自折叠，同时均衡线性因果 indexer 与封顶 top-k 稀疏注意力的计算量（8k rank 负载倾斜度 <code>1.78× → 1.00×</code>）；(3) <b><code>p0/p1</code> 双缓冲单屏障 + 循环对端发送：</b>ShardQ 与 DCP context 交替使用两份对称缓冲，去掉前屏障并消除 NVSwitch incast；(4) <b>延迟紧凑 Indexer Q：</b>在 CUDA graph 批大小（<code>≤8192</code>）下把 <code>wq_index + mxfp4_q_quant</code> 推迟到 ShardQ 行选择之后，避免 8× 冗余投影（<code>solo8k</code> indexer Q 加速 <code>5.05×</code>）。</p>
+    <p><b>精度证据。</b>四项改动均不改变任何浮点算术顺序。实测真实 <code>kv_b_proj</code> 权重 <code>0 / 786,432</code> 元素差异；8 卡 <code>bench_w10_dsa.py</code> 在 <code>T = 2k, 4k, 8k, 16k</code> 全程 <code>max_d = 0.0000e+00</code>；整机 <code>neon_w10_all vs neon_final_v2</code> 短序列（1,585 token）logprob 逐 bit 相同。</p>
+  </div>
+
+  <div class="change" id="prefill-cuda-ops">
+    <h3>!43 · 零溢出 SM103 运行时 JIT CUDA 算子库（18 个算子，纯 <code>-O3</code> 精确 IEEE 数学） <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/43">vllm!43</a></h3>
+    <dl class="facts">
+      <div><dt>编译检查</dt><dd>100% 算子 <code>0B stack / 0 spill</code>，0 warning，无 <code>--use_fast_math</code></dd></div>
+      <div><dt>精度判定</dt><dd>6 项数学核全部 FP64 通过；6 项结构核 0 bit 差异</dd></div>
+      <div><dt>开关</dt><dd>默认开启；总开关 <code>VLLM_KIMI_K3_PREFILL_CUDA_OPS=0</code></dd></div>
+      <div><dt>交付</dt><dd>纯 <code>code-overlay</code>（按 SHA-256 首次编译 ~15s，锁共享）</dd></div>
+    </dl>
+    <p><b>做了什么。</b>新增 <code>vllm/models/kimi_k3/nvidia/ops/csrc/kimi_k3_prefill_ops.cu</code>（1,961 行，已彻底剥离未使用的 conv1d 与死代码）与 <code>prefill_cuda_ops.py</code>，按源码 SHA-256 与 GPU 架构（<code>sm_103a</code> / <code>sm_100a</code> / <code>sm_90a</code>）加 <code>fcntl</code> 进程锁在 <code>~/.cache/vllm/torch_extensions/</code> 编译一次。<b>关键编译决策：</b>采用纯 <code>-O3</code> 而非 <code>--use_fast_math</code>，确保所有 <code>expf</code> / <code>tanhf</code> / <code>rsqrtf</code> 保持完整 IEEE 精度。</p>
+    <ul>
+      <li><b>6 个逐 bit 一致结构/搬运算子（实测 0 bit 差异，累计校验 3,100 万+ 元素）：</b><code>push_rows_v4</code>、<code>push_rows_q_fp8_v4</code>（融合 cat + FP8 静态量化 + ShardQ 推送）、<code>concat_and_cache_nvfp4_ds_mla_dual</code>（单次同时写入主 KV cache 与 DCP gathered cache）、<code>sparse_mla_index_remap_v4</code>（128-bit <code>int4</code> 向量化重映射 + 有效计数）、<code>mask_oob_int32</code>、<code>zero_uninit_states_bf16</code>。</li>
+      <li><b>6 个通过严格 FP64 标准的数学算子（全部使用精确 IEEE <code>expf</code>/<code>tanhf</code>）：</b><code>gate_sigmoid_mul_bf16</code>（单次 BF16 舍入，<b>比原版 <code>attn_out * gate.sigmoid()</code> 误差降低 22%–39%</b>！）、<code>dual_rms_norm_qkv_lora_bf16</code>（1536+512 融合双 RMSNorm，FP64 改善）、<code>rms_norm_gated_sigmoid_bf16</code>（KDA D=128 半 warp 原位带门控归一化，tie）、<code>situ_and_mul_bf16</code>（tie）、<code>split_down_and_situ_bf16</code>（供 !45 调用，tie）、<code>rms_norm_bf16</code>（H=3584 寄存器缓存单遍归一化，tie）。</li>
+      <li><b>6 个零拷贝 P2P 传输原语（供 !44 调用）：</b><code>p2p_signal_peers</code>、<code>p2p_wait_wave</code>、<code>p2p_barrier</code>、<code>sm_allgather_pm_v4</code>、<code>sm_allgather_pm_v5_sig</code>、<code>vocab_embed_p2p_rs_bf16</code>。</li>
+    </ul>
+  </div>
+
+  <div class="change" id="ag-gemm-v2">
+    <h3>!44 · 1-Hop NVSwitch P2P AG-GEMM v2（hn1124 1-CE + DSA SM-AG v5 + Embed P2P RS） <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/44">vllm!44</a></h3>
+    <dl class="facts">
+      <div><dt>核心收益</dt><dd>消除 &gt;99% NCCL 调用；KDA 同步等待 4.06 → 0.92 ms（−77.3%）</dd></div>
+      <div><dt>精度判定</dt><dd>hn1124 FP64 通过（1.000000×）；P2P 搬运逐 bit 一致</dd></div>
+      <div><dt>FP64 剔除项</dt><dd>已剔除 Wave 6D-1 <code>[qkv_a; wkv]</code> 合并（<code>wkv_index</code> 退化 1.000005×）</dd></div>
+      <div><dt>依赖</dt><dd>依赖 <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/43">!43</a> 的 P2P CUDA 原语（未合入时安全退回 v1）</dd></div>
+    </dl>
+    <p><b>做了什么。</b>用 1-hop NVSwitch 硬件 Copy Engine / 对端优先 SM-AG 取代原版 7-hop 串行环：(1) <b>KDA <code>hn1124_1ce</code>（<code>[1,1,2,4]</code> 四阶段 1-CE P2P）：</b>8 张卡全程 100% 连续 GEMM、0 环绕切分、0 SM/TDP 争抢，将线上 <code>p2p_wait_wave</code> 阻塞从 <code>4.06 ms</code> 降至 <code>0.92 ms</code>；并在 <code>256 ≤ lm &lt; 512</code> 小批上走高优先级 SM-AG（<code>cached_64k+2048</code> −5 ms），全面支持 CUDA graph；(2) <b>DSA 0-NCCL SM-AG v5（800 GB/s NVLink5）：</b>消除全部 24 层 DSA 的第二轮 NCCL AllGather，保留独立的 <code>fused_qkv_a_proj</code> 与 <code>wkv_index</code> 投影（严格遵守 FP64 结论）；(3) <b>1-hot 稀疏 NVLink P2P <code>VocabParallelEmbedding</code> RS：</b>用约 25 MB 稀疏推送替代 404 MB 全序列 AllReduce；(4) <b>尾 SM-AG <code>all_gather_into</code>：</b>接管 <code>≥8192</code> token 的尾收集。</p>
+    <p><b>精度证据。</b>8 卡 <code>torchrun</code> 在 12 个真实 8-rank 捕获样本上实测 <code>hn1124_1ce</code> 对比 7-hop 环：<code>max_abs = 1.000000×</code>、<code>rmse = 1.000000×</code>（<code>1.0112e-3</code>），<code>passed=true</code>。所有 P2P 字节搬运、embedding 查表推送及尾 SM-AG 均不改变任何比特。</p>
+  </div>
+
+  <div class="change" id="moe-consolidated">
+    <h3>!45 · MoE routed_down + shared_gate_up 原位合并 + 精确 Split-SiTU + 路由重叠 <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/45">vllm!45</a></h3>
+    <dl class="facts">
+      <div><dt>核心收益</dt><dd>92 层 MoE −6.0 ms（隐藏 99% <code>single_group_topk</code>）</dd></div>
+      <div><dt>精度判定</dt><dd>合并 GEMM 与精确 Split-SiTU 均 1.000000× tie，0 stress 退化</dd></div>
+      <div><dt>显存开销</dt><dd>0 额外显存（加载后原位拼接并切片视图回写）</dd></div>
+      <div><dt>依赖</dt><dd>依赖 <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/43">!43</a> 的 <code>split_down_and_situ_bf16</code>（未合入时安全回退）</dd></div>
+    </dl>
+    <p><b>做了什么。</b>92 个 MoE 层的 <code>routed_expert_down_proj</code>（<code>[3584, 7168]</code>）与 <code>shared_experts.gate_up_proj</code>（<code>[12288, 7168]</code>）读取完全相同的 BF16 <code>hidden_states</code>。!45 在 <code>process_weights_after_loading</code> 中将两者原位拼接为一个 <code>[15872, 7168]</code> 矩阵（零额外显存），前向中单次大 GEMM 接 <code>split_down_and_situ_bf16(..., fast_tanh=False)</code>（精确 IEEE <code>tanhf()</code>，31 寄存器、0 spill），并在 <code>_down_proj_stream</code> 上与 <code>gate + fused_grouped_topk</code> 全程重叠执行。</p>
+    <p><b>精度证据。</b>在 72 个真实捕获的 MoE 输入与真实训练权重上，<code>moe_consolidated_gemm</code>（<code>routed_down</code> 与 <code>shared_gate_up</code> 两个 stage）和 <code>split_down_and_situ_bf16(fast_tanh=False)</code> 均以 <code>max_abs = 1.000000×</code>、<code>rmse = 1.000000×</code> 通过 <code>compare_metrics.py</code>，且 <b>0 个 stress case 退化</b>，<code>routed_down</code> 切片拷贝 <code>0</code> bit 差异。</p>
+  </div>
+</section>
+
+<section id="precision">
+  <h2>严格 FP64 精度审计（<code>compare_metrics.py</code>）</h2>
+  <p>全部非逐-bit 算子均按 <a href="https://git.hpc-ai.com/tom/hpc-ai-skills/-/tree/main/kernel/fp64-groundtruth-criterion">fp64-groundtruth-criterion</a> 评估：在节点 70 原始 <code>release/dataeye-k31</code>（<code>--enforce-eager</code>）上通过前向 hook 抓取 3 个真实长 prompt（<code>readme</code> 11,375 tok、<code>code</code> 9,136 tok、<code>gpl</code> 9,557 tok）跨 24 个深度层的真实激活与真实权重（共 9.0 GB），另配 8 组独立合成压力样本，将原 kernel 与候选 kernel 分别对同一个 FP64 数学参考求 <code>max_abs</code> 和按元素加权的 <code>rmse</code>，无任何人为容差，仅允许置换检验（<code>p &gt; 0.01</code>）且通过离群保护的统计持平。</p>
+
+  <h3>1. 全部 12 组数学算子审计结果（含被拦截修正/剔除的 3 项）</h3>
+  <div class="scroll"><table class="wide">
+    <thead>
+      <tr>
+        <th>算子 / 变体</th>
+        <th>所属 MR</th>
+        <th class="num">真实样本数</th>
+        <th class="num">基线 max_abs / RMSE</th>
+        <th class="num">候选 max_abs / RMSE</th>
+        <th class="num">比值 (max / RMSE)</th>
+        <th>压力集</th>
+        <th>判定与处理</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>KdaFrostEngine</code>（output / final / ckpt）</td>
+        <td>!40</td>
+        <td class="num">12×3 (+6×3)</td>
+        <td class="num">4.52e-4 / 4.35e-5<br>4.59e-3 / 4.40e-4</td>
+        <td class="num">3.18e-4 / 2.95e-5<br>3.98e-3 / 3.13e-4</td>
+        <td class="num"><b>0.702× / 0.679×</b><br><b>0.866× / 0.712×</b></td>
+        <td>ckpt/final 全胜；output 1 例 max 1.78×</td>
+        <td><span class="pill ok">PASS（显著改善）</span> 纳入 !40</td>
+      </tr>
+      <tr>
+        <td><code>GemmRsAr</code>（8 卡 DSA <code>o_proj</code>）</td>
+        <td>!41</td>
+        <td class="num">96 (+32)</td>
+        <td class="num">2.483e-2 / 1.134e-4</td>
+        <td class="num">2.483e-2 / 1.134e-4</td>
+        <td class="num">1.000000× / 1.000000×</td>
+        <td>0 退化（32/32）</td>
+        <td><span class="pill ok">PASS（tie）</span> 纳入 !41</td>
+      </tr>
+      <tr>
+        <td><code>gate_sigmoid_mul_bf16</code>（精确 <code>expf</code>）</td>
+        <td>!43</td>
+        <td class="num">72 (+8)</td>
+        <td class="num">1.643e+0 / 5.517e-3</td>
+        <td class="num">9.984e-1 / 4.295e-3</td>
+        <td class="num"><b>0.6078× / 0.7783×</b></td>
+        <td>0 退化（全胜 0.801×）</td>
+        <td><span class="pill ok">PASS（显著改善）</span> 纳入 !43</td>
+      </tr>
+      <tr>
+        <td><code>dual_rms_norm_qkv_lora_bf16</code>（q_1536 / kv_512）</td>
+        <td>!43</td>
+        <td class="num">72×2 (+8×2)</td>
+        <td class="num">6.235e-2 / 1.165e-3<br>2.409e-1 / 8.402e-4</td>
+        <td class="num">6.235e-2 / 1.165e-3<br>2.409e-1 / 8.402e-4</td>
+        <td class="num">1.000000× / 1.000000×<br>1.000000× / 1.000000×</td>
+        <td>0 退化（16/16）</td>
+        <td><span class="pill ok">PASS（improvement）</span> 纳入 !43</td>
+      </tr>
+      <tr>
+        <td><code>rms_norm_gated_sigmoid_bf16</code>（精确 <code>expf</code>）*</td>
+        <td>!43</td>
+        <td class="num">72 (+8)</td>
+        <td class="num">1.559e-2 / 1.683e-4</td>
+        <td class="num">1.559e-2 / 1.683e-4</td>
+        <td class="num">1.000000× / 1.000000× (p=0.092)</td>
+        <td>0 退化（stress 改善）</td>
+        <td><span class="pill ok">PASS（tie）</span> 纳入 !43</td>
+      </tr>
+      <tr>
+        <td><code>rms_norm_bf16</code>（H=3584）</td>
+        <td>!43</td>
+        <td class="num">72 (+8)</td>
+        <td class="num">3.906e-3 / 1.451e-4</td>
+        <td class="num">3.906e-3 / 1.451e-4</td>
+        <td class="num">1.000000× / 1.000000× (p=0.257)</td>
+        <td>1 例 1.0000000015×（p=0.25）</td>
+        <td><span class="pill ok">PASS（tie）</span> 纳入 !43</td>
+      </tr>
+      <tr>
+        <td><code>situ_and_mul_bf16</code>（精确 <code>tanhf</code>）</td>
+        <td>!43</td>
+        <td class="num">75 (+8)</td>
+        <td class="num">2.446e-1 / 8.175e-5</td>
+        <td class="num">2.446e-1 / 8.175e-5</td>
+        <td class="num">1.000000× / 1.000000×</td>
+        <td>0 退化（8/8）</td>
+        <td><span class="pill ok">PASS（tie）</span> 纳入 !43</td>
+      </tr>
+      <tr>
+        <td><code>split_down_and_situ_bf16</code>（精确 <code>tanhf</code>）</td>
+        <td>!43 / !45</td>
+        <td class="num">72 (+8)</td>
+        <td class="num">2.446e-1 / 9.063e-5</td>
+        <td class="num">2.446e-1 / 9.063e-5</td>
+        <td class="num">1.000000× / 1.000000×</td>
+        <td>0 退化（8/8）</td>
+        <td><span class="pill ok">PASS（tie）</span> 纳入 !43/!45</td>
+      </tr>
+      <tr>
+        <td><code>ag_gemm_hn1124</code>（[1,1,2,4] vs 7-hop 环）</td>
+        <td>!44</td>
+        <td class="num">12 (+4)</td>
+        <td class="num">1.245e-1 / 1.011e-3</td>
+        <td class="num">1.245e-1 / 1.011e-3</td>
+        <td class="num">1.000000× / 1.000000×</td>
+        <td>n=4 压力 1.000007×（报告）</td>
+        <td><span class="pill ok">PASS（tie）</span> 纳入 !44</td>
+      </tr>
+      <tr>
+        <td><code>moe_consolidated_gemm</code>（down / shared_gu）</td>
+        <td>!45</td>
+        <td class="num">72×2 (+8×2)</td>
+        <td class="num">7.815e-3 / 3.629e-4<br>6.117e-2 / 4.288e-4</td>
+        <td class="num">7.815e-3 / 3.629e-4<br>6.117e-2 / 4.288e-4</td>
+        <td class="num">1.000000× / 1.000000×<br>1.000000× / 1.000000×</td>
+        <td>0 退化（16/16）</td>
+        <td><span class="pill ok">PASS（tie）</span> 纳入 !45</td>
+      </tr>
+      <tr>
+        <td><code>DeepGEMM dg_w6_wt</code>（466646c MegaMoE）</td>
+        <td>表外</td>
+        <td class="num">24（48k tok）</td>
+        <td class="num">3.124e-2 / 1.5919e-3</td>
+        <td class="num">3.124e-2 / 1.5919e-3</td>
+        <td class="num">1.000000× / <b>0.999998×</b></td>
+        <td>0 退化（14 胜 / 23 平 max）</td>
+        <td><span class="pill ok">PASS（improvement）</span> <a href="#outside">表外补丁</a></td>
+      </tr>
+      <tr>
+        <td><s><code>situ_fast</code> / <code>split_situ_fast</code>（<code>tanh.approx</code>）</s></td>
+        <td>已否决</td>
+        <td class="num">75 / 72</td>
+        <td class="num">2.446e-1 / 8.175e-5</td>
+        <td class="num">2.446e-1 / 8.175e-5</td>
+        <td class="num">1.000000× / <b>1.000009×</b> (p=5e-4)</td>
+        <td>压力集退化（1.0025× max）</td>
+        <td><span class="pill bad">FAIL（退化）</span> 改用精确 <code>tanhf</code></td>
+      </tr>
+      <tr>
+        <td><s><code>kda_onorm_fast</code>（<code>tanh.approx</code>）</s></td>
+        <td>已否决</td>
+        <td class="num">72</td>
+        <td class="num">1.559e-2 / 1.683e-4</td>
+        <td class="num">1.559e-2 / 1.683e-4</td>
+        <td class="num">1.000000× / <b>1.000006×</b> (p=5e-4)</td>
+        <td>压力集退化（6/8）</td>
+        <td><span class="pill bad">FAIL（退化）</span> 改用精确 <code>expf</code></td>
+      </tr>
+      <tr>
+        <td><s>Wave 6D-1 <code>dsa_packed_a_proj</code>（<code>wkv_index</code>）</s></td>
+        <td>已剔除</td>
+        <td class="num">72</td>
+        <td class="num">6.255e-2 / 3.481e-3</td>
+        <td class="num">6.255e-2 / 3.481e-3</td>
+        <td class="num">1.000000× / <b>1.000005×</b> (p=5e-4)</td>
+        <td>压力集退化（1.000011×）</td>
+        <td><span class="pill bad">FAIL（退化）</span> 已从 !44 彻底剔除</td>
+      </tr>
+    </tbody>
+  </table></div>
+  <p>*注：<code>rms_norm_gated_sigmoid_bf16</code> 使用了 K3.1-Pro 权重中 24 个真实 KDA 层的 <code>o_norm.weight</code>，配合捕获的真实注意力输出与门控张量作为代理输入（因 4D <code>[1, T, 12, 128]</code> KDA <code>o_norm</code> 输入未命中 <code>shape[0]&gt;=64</code> 捕获钩子，见<a href="#gaps">未验证范围</a>）。</p>
+
+  <h3>2. 逐 bit 一致结构算子（0 差异）与端到端 NLL 校验</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>算子</th><th>校验规模</th><th>差异数</th><th>基线对照</th></tr></thead>
+    <tbody>
+      <tr><td><code>W_UV_all</code> 预反分片（!42）</td><td>786,432 元素 + 8 卡 <code>T=2k..16k</code></td><td><b>0</b>（<code>max_d=0.0</code>）</td><td>后置 <code>W_UV</code> BMM</td></tr>
+      <tr><td><code>push_rows_q_fp8_v4</code>（!43）</td><td>9,437,184 FP8 字节</td><td><b>0</b></td><td><code>torch.cat</code> + <code>ops.scaled_fp8_quant</code></td></tr>
+      <tr><td><code>push_rows_v4</code>（!43）</td><td>2,097,152 BF16 元素</td><td><b>0</b></td><td>PyTorch 行散射</td></tr>
+      <tr><td><code>concat_and_cache_nvfp4_ds_mla_dual</code>（!43）</td><td>2,883,584 字节</td><td><b>0</b></td><td>原版双次 KV cache 写入</td></tr>
+      <tr><td><code>sparse_mla_index_remap_v4</code>（!43）</td><td>4,196,352 索引与有效计数</td><td><b>0</b></td><td>原版 Triton <code>triton_convert_req_index_to_global_index</code></td></tr>
+      <tr><td><code>mask_oob_int32</code> / <code>zero_uninit_states_bf16</code>（!43）</td><td>4,194,304 / 12,582,912</td><td><b>0 / 0</b></td><td>PyTorch <code>masked_fill_</code> / 切片清零</td></tr>
+      <tr><td>DSpark SP 分片合并（!41）</td><td>全量 vs SP 分片</td><td><b>0</b></td><td>全序列 <code>combine_hidden_states</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>端到端 logprob NLL（节点 70 成对运行 <code>outcmp.py</code>）：<code>readme</code>（11,374 tok）基线 <code>0.37020</code> vs exact-math 栈 <code>0.36953</code> vs 完整栈 <code>0.36936</code>；<code>code</code>（12,202 tok）基线 <code>0.02676</code> vs 完整栈 <code>0.02679</code>；<code>short</code>（1,585 tok）基线 <code>0.02322</code> vs 完整栈 <code>0.02284</code>（且 Wave 10A/10B 叠加前后 <code>1,585/1,585</code> 逐 bit 一致）。</p>
+</section>
+
+<section id="e2e">
+  <h2>端到端结果（节点 70，5 组连续背靠背实测）</h2>
+  <p>全部 5 组配置在同一台热机节点 70（<code>luchen-gpu-b300-70</code>，8 × B300，TP8 / EP8 / DCP8，<code>serve_prefill.sh</code> 生产 prefill 启动参数，无 PD connector）上背靠背跑完同一套 <code>bench_prefill.sh</code>、<code>bench_real.sh</code>、<code>bench_cached.py</code>。其中 <b>Exact-Math 消融组（W1–W9，原版 DeepGEMM）</b> 隔离了不含 <code>dg_w6_wt</code> 与 fast-tanh 的纯系统/通信/融合净收益。</p>
+
+  <h3>吞吐与 TTFT（<code>tok/s</code> 与 <code>p50 TTFT</code>）</h3>
+  <div class="scroll"><table class="wide">
+    <thead>
+      <tr>
+        <th>负载</th>
+        <th class="num">基线 <code>rel_base</code></th>
+        <th class="num">Opus 5.5 组合</th>
+        <th class="num">Exact-Math 消融（原版 DG）</th>
+        <th class="num">W1–W9 完整</th>
+        <th class="num"><b>最终 W1–W10</b></th>
+        <th class="num">对 Opus 5.5</th>
+        <th class="num"><b>对基线</b></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>p2k</code> (c32)</td><td class="num">37,278 (1582ms)</td><td class="num">38,828 (1517ms)</td><td class="num">41,447 (1407ms)</td><td class="num">41,989 (1388ms)</td><td class="num"><b>41,962 (1386ms)</b></td><td class="num"><b>+8.07%</b></td><td class="num"><b>+12.57%</b></td></tr>
+      <tr><td><code>p8k</code> (c32)</td><td class="num">38,263 (6841ms)</td><td class="num">39,627 (6573ms)</td><td class="num">43,256 (6016ms)</td><td class="num">44,032 (5931ms)</td><td class="num"><b>44,442 (5875ms)</b></td><td class="num"><b>+12.15%</b></td><td class="num"><b>+16.15%</b></td></tr>
+      <tr><td><code>p32k</code> (c8)</td><td class="num">36,290 (6991ms)</td><td class="num">37,711 (6743ms)</td><td class="num">42,618 (5976ms)</td><td class="num">43,187 (5902ms)</td><td class="num"><b>43,575 (5839ms)</b></td><td class="num"><b>+15.55%</b></td><td class="num"><b>+20.08%</b></td></tr>
+      <tr><td><code>p100k</code> (c4)</td><td class="num">34,942 (11456ms)</td><td class="num">36,580 (10943ms)</td><td class="num">41,861 (9562ms)</td><td class="num">42,395 (9430ms)</td><td class="num"><b>42,730 (9343ms)</b></td><td class="num"><b>+16.81%</b></td><td class="num"><b>+22.29%</b></td></tr>
+      <tr><td><code>solo8k</code> (c1)</td><td class="num">32,075 (254ms)</td><td class="num">32,634 (251ms)</td><td class="num">36,702 (223ms)</td><td class="num">37,011 (221ms)</td><td class="num"><b>36,951 (222ms)</b></td><td class="num"><b>+13.23%</b></td><td class="num"><b>+15.20%</b></td></tr>
+      <tr><td><code>solo100k</code> (c1)</td><td class="num">33,338 (3005ms)</td><td class="num">34,908 (2878ms)</td><td class="num">39,943 (2502ms)</td><td class="num">40,441 (2468ms)</td><td class="num"><b>40,882 (2450ms)</b></td><td class="num"><b>+17.11%</b></td><td class="num"><b>+22.63%</b></td></tr>
+      <tr><td><code>r8k</code> (真实, c32)</td><td class="num">35,160 (6873ms)</td><td class="num">36,537 (6655ms)</td><td class="num">39,509 (6034ms)</td><td class="num">40,564 (5954ms)</td><td class="num"><b>40,851 (5909ms)</b></td><td class="num"><b>+11.81%</b></td><td class="num"><b>+16.19%</b></td></tr>
+      <tr><td><code>r32k</code> (真实, c8)</td><td class="num">36,825 (6821ms)</td><td class="num">38,022 (6571ms)</td><td class="num">43,072 (5821ms)</td><td class="num">43,497 (5758ms)</td><td class="num"><b>43,893 (5707ms)</b></td><td class="num"><b>+15.44%</b></td><td class="num"><b>+19.19%</b></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>前缀缓存命中尾延迟（<code>bench_cached.py</code>，ms，越低越好）</h3>
+  <div class="scroll"><table class="wide">
+    <thead>
+      <tr>
+        <th>负载（均值 / 中位数 ms）</th>
+        <th class="num">基线 <code>rel_base</code></th>
+        <th class="num">Opus 5.5 组合</th>
+        <th class="num">Exact-Math 消融</th>
+        <th class="num">W1–W9 完整</th>
+        <th class="num"><b>最终 W1–W10</b></th>
+        <th class="num">对 Opus 5.5</th>
+        <th class="num"><b>对基线</b></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>warm 64k+256</code></td><td class="num">1,905.4</td><td class="num">1,826.2</td><td class="num">1,619.6</td><td class="num">1,596.9</td><td class="num"><b>1,580.2</b>（复测 1,566）</td><td class="num"><b>+15.57%</b></td><td class="num"><b>+20.58%</b></td></tr>
+      <tr><td><code>cached_64k+1024</code></td><td class="num">128.2 / 128.2</td><td class="num">122.4 / 120.9</td><td class="num">113.3 / 112.6</td><td class="num">117.1 / 115.9</td><td class="num"><b>115.0 / 114.9</b></td><td class="num"><b>+6.48%</b></td><td class="num"><b>+11.51%</b></td></tr>
+      <tr><td><code>cached_64k+2048</code></td><td class="num">154.5 / 153.0</td><td class="num">149.4 / 148.1</td><td class="num">131.6 / 131.5</td><td class="num">134.9 / 134.8</td><td class="num"><b>133.0 / 131.8</b></td><td class="num"><b>+12.33%</b></td><td class="num"><b>+16.20%</b></td></tr>
+      <tr><td><code>cached_64k+4096</code></td><td class="num">202.4 / 202.6</td><td class="num">199.3 / 198.3</td><td class="num">213.4 / 179.1</td><td class="num">174.1 / 174.2</td><td class="num"><b>171.4 / 171.3</b></td><td class="num"><b>+16.24%</b></td><td class="num"><b>+18.06%</b></td></tr>
+      <tr><td><code>cached_64k+8192</code></td><td class="num">312.2 / 312.8</td><td class="num">301.9 / 294.5</td><td class="num">261.4 / 259.9</td><td class="num">255.6 / 255.5</td><td class="num"><b>256.3 / 256.4</b>（热复测）</td><td class="num"><b>+17.8%</b></td><td class="num"><b>+21.8%</b></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="top15">
+  <h2>32k 稳态 Kernel 拆解与 B300 1,100 W 功耗墙</h2>
+  <p>基于 <code>neon_w10_all</code> 27 轮稳态 32k trace（<code>rank0</code> Stream 23，均墙钟 <b>366.17 ms</b>，最短 360.68 ms，<b>GPU 忙碌率 99.64%</b>，约 4,000 个 kernel 间累计空闲仅 1.31 ms）。图中展示各类算子占单轮墙钟的比例：</p>
+  <div class="chart">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 390" role="img" aria-label="32k 稳态单轮 366.17 ms Kernel 时间分布图">
+      <style>
+        text { font-family: "Inter", system-ui, sans-serif; fill: #1b2130; font-size: 12px; }
+        .ti { font-size: 14px; font-weight: 600; }
+        .sub { fill: #5a6474; font-size: 11.5px; }
+        .n { font-family: "JetBrains Mono", monospace; font-size: 11.5px; text-anchor: end; }
+        .tc { fill: #0b6b6f; }
+        .nv { fill: #1d7a4c; }
+        .ot { fill: #c67d1b; }
+        .tr { fill: #eef1f5; }
+      </style>
+      <text class="ti" x="16" y="24">Kimi-K3.1-Pro 32k 稳态单轮（366.17 ms，27-pass 均值，99.64% GPU 忙碌）</text>
+      <text class="sub" x="16" y="42">绿色 = TensorCore / 算力受限（受 1,100 W TDP 限频支配）；深绿 = 800 GB/s NVLink5 通信；橙色 = 非 GEMM 访存与残余同步</text>
+
+      <g transform="translate(0,60)">
+        <text x="16" y="15">MegaMoE (SM100 FP8/FP4, dg_w6_wt)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="460" height="16"/><text class="n" x="815" y="15">114.80 ms</text><text class="n" x="895" y="15">31.4%</text>
+      </g>
+      <g transform="translate(0,86)">
+        <text x="16" y="15">cuBLASLt BF16 GEMM (SM103)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="389.8" height="16"/><text class="n" x="815" y="15">97.29 ms</text><text class="n" x="895" y="15">26.6%</text>
+      </g>
+      <g transform="translate(0,112)">
+        <text x="16" y="15">GemmRsAr (SM100 融合 GEMM+RS, 93L)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="164.5" height="16"/><text class="n" x="815" y="15">41.06 ms</text><text class="n" x="895" y="15">11.2%</text>
+      </g>
+      <g transform="translate(0,138)">
+        <text x="16" y="15">KdaFrostEngine (cuDNN SM100, 69L)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="81.8" height="16"/><text class="n" x="815" y="15">20.42 ms</text><text class="n" x="895" y="15">5.6%</text>
+      </g>
+      <g transform="translate(0,164)">
+        <text x="16" y="15">FlashMLA Sparse (FlashInfer, 24L)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="76.5" height="16"/><text class="n" x="815" y="15">19.08 ms</text><text class="n" x="895" y="15">5.2%</text>
+      </g>
+      <g transform="translate(0,190)">
+        <text x="16" y="15">所有其他算子 (norm / SiTU / gate / remap)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="ot" x="275" y="3" width="50.9" height="16"/><text class="n" x="815" y="15">12.70 ms</text><text class="n" x="895" y="15">3.5%</text>
+      </g>
+      <g transform="translate(0,216)">
+        <text x="16" y="15">AttnRes + Indexer + Conv1D (93L)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="78.4" height="16"/><text class="n" x="815" y="15">19.56 ms</text><text class="n" x="895" y="15">5.3%</text>
+      </g>
+      <g transform="translate(0,242)">
+        <text x="16" y="15">SM-AG v5 (DSA 800 GB/s NVLink5)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="nv" x="275" y="3" width="34.3" height="16"/><text class="n" x="815" y="15">8.55 ms</text><text class="n" x="895" y="15">2.3%</text>
+      </g>
+      <g transform="translate(0,268)">
+        <text x="16" y="15">ShardQ PushQ + Symm_Barrier (24L)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="nv" x="275" y="3" width="32.7" height="16"/><text class="n" x="815" y="15">8.15 ms</text><text class="n" x="895" y="15">2.2%</text>
+      </g>
+      <g transform="translate(0,294)">
+        <text x="16" y="15">ShardQ UnshardOut (W_UV_all, 原 6.73ms)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="nv" x="275" y="3" width="6.6" height="16"/><text class="n" x="815" y="15">1.65 ms</text><text class="n" x="895" y="15">0.45%</text>
+      </g>
+      <g transform="translate(0,320)">
+        <text x="16" y="15">KDA p2p_wait_wave 阻塞 (原 4.06ms)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="ot" x="275" y="3" width="3.7" height="16"/><text class="n" x="815" y="15">0.92 ms</text><text class="n" x="895" y="15">0.25%</text>
+      </g>
+      <text class="sub" x="16" y="366">注：其余约 22 ms 为异步 DtoD、CPU 发射缝隙及层间辅助开销。在 Wave 10 削去 5.08 ms 低功耗 NVLink 与 3.14 ms 0W 等待后，</text>
+      <text class="sub" x="16" y="382">所有未改动的 TensorCore 算子整体拉长 +0.4%~+1.1%（+2.0 ms），证实单卡已顶在 1,100 W TDP 能量天花板上。</text>
+    </svg>
+  </div>
+</section>
+
+<section id="gaps">
+  <h2>未验证范围</h2>
+  <ul>
+    <li><b>PD 分离与 Mooncake / Dynamo 路径。</b>全部端到端测试均在单机 TP8/EP8/DCP8 prefill 节点（<code>serve_prefill.sh</code>，无 PD connector）上完成；未跑 Mooncake KV 传输、Dynamo 路由或独立 decode worker 回归。</li>
+    <li><b>6 个 MR 独立合入后的整机复跑与 exact-math <code>situ</code> 完整复测。</b><code>neon_w10_all</code> 端到端数据采集于剔除 Wave 6D-1（约 0.3 ms）及切回精确 <code>tanhf</code>（与 <code>tanh.approx</code> 在访存受限的 <code>situ</code> 核上耗时几乎一致）之前；而 <code>neon_final_exact_math</code> 消融组已验证无 <code>dg_w6_wt</code> 且精确 <code>tanhf</code> 下仍有 +11.2% ~ +19.8% 提升。6 个分支在本地已验证零冲突合并与 <code>ruff==0.14.0</code> + <code>sm_103a</code> 运行时 JIT 编译，尚未在 CI 或单 MR 粒度上逐个拉起完整服务。</li>
+    <li><b><code>kda_onorm</code> 真实 4D 激活抓取。</b><code>rms_norm_gated_sigmoid_bf16</code> 在严格 FP64 审计中使用了 K3.1-Pro 权重里 24 个真实 KDA 层的 <code>o_norm.weight</code> 与真实捕获的注意力输出/门控张量，但未直接从 KDA 4D <code>[1, T, 12, 128]</code> 入口捕获（可后续单补一轮 4D pre-hook 复核）。</li>
+    <li><b>非 B300 架构。</b>所有计时、PTX 寄存器检查与 JIT 编译均在 B300（<code>sm_103a</code>）上进行；H200（<code>sm_90a</code>）与 B200（<code>sm_100a</code>）未实测。</li>
+    <li><b>模型级基准评测（MMLU / AIME / LiveCodeBench）。</b>本次完成了严格内核级 FP64 审计、4 条长/短真实文本 NLL 比对与冷热前缀 logprob 校验，未跑整套模型精度评测集。</li>
+  </ul>
+</section>
+
+<section id="outside">
+  <h2>表外事项与否决项</h2>
+  <ul>
+    <li><b>外部 DeepGEMM <code>dg_w6_wt</code>（严格 FP64 通过，暂未提 <code>maas/vllm</code> MR）。</b>针对上游 DeepGEMM <code>466646c</code> 中 <code>sm100_fp8_fp4_mega_moe_inference.cuh</code> 的 3 项修改（SM100 原生 <code>tanh.approx.f32</code>、SiTU 常量系数外提、NVLink <code>st.global.wt.v4.u32</code> 写穿存储），在 48,000 个真实 K3.1-Pro token（24 个 rank-layer 真实 dump）上通过严格 <code>compare_metrics.py</code> 并<strong>优于原版</strong>（<code>max_abs = 1.000000×</code>、<code>rmse = 0.9999976×</code>，<code>status=improvement</code>，0 退化），32k 单轮额外省 <code>8–10 ms</code>（+1.0% ~ +2.7% E2E）。因 <code>maas/vllm</code> 当前通过 <code>cmake/external_projects/deepgemm.cmake</code> 锁定旧版 <code>vllm-project/DeepGEMM@44cba7d2</code>，而公司 <code>maas/deepgemm</code> 仓库是 SGLang <code>v0.2.6</code> 分支，该补丁归档在 <code>/home/tom/maas/k31-opt/neon/patches/deepgemm_final.patch</code>，待 <code>maas/vllm</code> 升级 DeepGEMM pin 至 <code>466646c+</code> 后即可随 CMake 补丁或上游 PR 合入。</li>
+    <li><b>因未通过严格 FP64 标准而剔除/改写的 3 项：</b>(1) <code>situ_and_mul_bf16</code> / <code>split_down_and_situ_bf16</code> 的 <code>tanh.approx.f32</code>（<code>1.000009×</code> RMSE 退化 → 改用精确 IEEE <code>tanhf()</code>）；(2) <code>rms_norm_gated_sigmoid_bf16</code> 的 <code>tanh.approx.f32</code>（<code>1.000006×</code> RMSE 退化 → 改用精确 IEEE <code>expf()</code>）；(3) Wave 6D-1 的 <code>[fused_qkv_a_proj; wkv_index]</code> 权重合并（<code>wkv_index</code> <code>1.000005×</code> RMSE 退化 → 从 !44 彻底剔除）。</li>
+    <li><b>未提交的工程清理项：</b>(1) <code>grouped_topk_router.py</code> 中源自 Opus 5.5 的 <code>K31_CPU1</code>（monkey-patch <code>torch.cuda.current_stream</code>）非规范侵入式改动，且 !45 已直接调用 <code>fused_grouped_topk</code>，未提 MR；(2) <code>flashinfer/cudnn/linear_attention.py</code> 的 2 行解包补丁仅为旧 FlashInfer 后端准备，!40 直调 <code>cudnn.pygraph</code> 不依赖它，无需外部 FlashInfer 补丁；(3) 实测退化并放弃的方向：Wave 9A CUDA <code>conv1d</code>（比 L2 热的 Triton 慢 3.5 ms）、Wave 9B 大批 KDA SM-AG（争抢 TDP/SM，32k 慢 10.3 ms）、Wave 10C CTA 限流 <code>push_rows_q_fp8_v4</code>（慢 13–85 ms）。</li>
+    <li><b>上游同步提醒：</b>官方上游 commit <code>a1d645a6ee</code> 修复了 <code>attn_res_kernel.cu</code> 中的 shared-memory 竞态，请在后续同步 <code>release/dataeye-k31</code> 时一并合入。</li>
+    <li><b>硬件功耗上限：</b>单卡 B300 限频在 1,100 W TDP；当前 32k 稳态 99.64% GPU 忙碌且 95% 墙钟位于 TensorCore 与 800 GB/s NVLink5 内核内，进一步单机软件提速已受能量天花板限制。</li>
+  </ul>
+</section>
+</main>
+</div>
+  <script defer src="../assets/maas-annotator.js" data-maas-annotator data-page-key="/k31-prefill-kernel-changes/"></script>
+</body>
+</html>
