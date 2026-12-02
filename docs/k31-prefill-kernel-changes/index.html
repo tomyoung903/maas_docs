@@ -104,7 +104,7 @@ table.wide { min-width: 1120px; } table.wide td:first-child { min-width: 240px; 
   <p>依据与边界</p>
   <a href="#precision">严格 FP64 精度审计</a>
   <a href="#e2e">端到端对比（仅 vLLM 改动）</a>
-  <a href="#top15">32k Kernel 拆解与功耗墙</a>
+  <a href="#top15">前 15 个 Kernel：之前、现在、下限</a>
   <a href="#gaps">未验证范围</a>
   <a href="#outside">表外事项与否决项</a>
 </nav>
@@ -559,60 +559,196 @@ VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=4096 # 现有开关（避免长上下文 index
 </section>
 
 <section id="top15">
-  <h2>32k 稳态 Kernel 拆解与 B300 1,100 W 功耗墙</h2>
-  <p>基于完整优化栈 27 轮稳态 32k trace（<code>rank0</code> Stream 23，均墙钟 <b>366.17 ms</b>，最短 360.68 ms，<b>GPU 忙碌率 99.64%</b>，约 4,000 个 kernel 间累计空闲仅 1.31 ms）。图中展示各类算子占单轮墙钟的比例：</p>
-  <div class="chart">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 390" role="img" aria-label="32k 稳态单轮 366.17 ms Kernel 时间分布图">
-      <style>
-        text { font-family: "Inter", system-ui, sans-serif; fill: #1b2130; font-size: 12px; }
-        .ti { font-size: 14px; font-weight: 600; }
-        .sub { fill: #5a6474; font-size: 11.5px; }
-        .n { font-family: "JetBrains Mono", monospace; font-size: 11.5px; text-anchor: end; }
-        .tc { fill: #0b6b6f; }
-        .nv { fill: #1d7a4c; }
-        .ot { fill: #c67d1b; }
-        .tr { fill: #eef1f5; }
-      </style>
-      <text class="ti" x="16" y="24">Kimi-K3.1-Pro 32k 稳态单轮（366.17 ms，27-pass 均值，99.64% GPU 忙碌）</text>
-      <text class="sub" x="16" y="42">绿色 = TensorCore / 算力受限（受 1,100 W TDP 限频支配）；深绿 = 800 GB/s NVLink5 通信；橙色 = 非 GEMM 访存与残余同步</text>
-
-      <g transform="translate(0,60)">
-        <text x="16" y="15">MegaMoE (SM100 FP8/FP4, dg_w6_wt)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="460" height="16"/><text class="n" x="815" y="15">114.80 ms</text><text class="n" x="895" y="15">31.4%</text>
-      </g>
-      <g transform="translate(0,86)">
-        <text x="16" y="15">cuBLASLt BF16 GEMM (SM103)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="389.8" height="16"/><text class="n" x="815" y="15">97.29 ms</text><text class="n" x="895" y="15">26.6%</text>
-      </g>
-      <g transform="translate(0,112)">
-        <text x="16" y="15">GemmRsAr (SM100 融合 GEMM+RS, 93L)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="164.5" height="16"/><text class="n" x="815" y="15">41.06 ms</text><text class="n" x="895" y="15">11.2%</text>
-      </g>
-      <g transform="translate(0,138)">
-        <text x="16" y="15">KdaFrostEngine (cuDNN SM100, 69L)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="81.8" height="16"/><text class="n" x="815" y="15">20.42 ms</text><text class="n" x="895" y="15">5.6%</text>
-      </g>
-      <g transform="translate(0,164)">
-        <text x="16" y="15">FlashMLA Sparse (FlashInfer, 24L)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="76.5" height="16"/><text class="n" x="815" y="15">19.08 ms</text><text class="n" x="895" y="15">5.2%</text>
-      </g>
-      <g transform="translate(0,190)">
-        <text x="16" y="15">所有其他算子 (norm / SiTU / gate / remap)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="ot" x="275" y="3" width="50.9" height="16"/><text class="n" x="815" y="15">12.70 ms</text><text class="n" x="895" y="15">3.5%</text>
-      </g>
-      <g transform="translate(0,216)">
-        <text x="16" y="15">AttnRes + Indexer + Conv1D (93L)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="tc" x="275" y="3" width="78.4" height="16"/><text class="n" x="815" y="15">19.56 ms</text><text class="n" x="895" y="15">5.3%</text>
-      </g>
-      <g transform="translate(0,242)">
-        <text x="16" y="15">SM-AG v5 (DSA 800 GB/s NVLink5)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="nv" x="275" y="3" width="34.3" height="16"/><text class="n" x="815" y="15">8.55 ms</text><text class="n" x="895" y="15">2.3%</text>
-      </g>
-      <g transform="translate(0,268)">
-        <text x="16" y="15">ShardQ PushQ + Symm_Barrier (24L)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="nv" x="275" y="3" width="32.7" height="16"/><text class="n" x="815" y="15">8.15 ms</text><text class="n" x="895" y="15">2.2%</text>
-      </g>
-      <g transform="translate(0,294)">
-        <text x="16" y="15">ShardQ UnshardOut (W_UV_all, 原 6.73ms)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="nv" x="275" y="3" width="6.6" height="16"/><text class="n" x="815" y="15">1.65 ms</text><text class="n" x="895" y="15">0.45%</text>
-      </g>
-      <g transform="translate(0,320)">
-        <text x="16" y="15">KDA p2p_wait_wave 阻塞 (原 4.06ms)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="ot" x="275" y="3" width="3.7" height="16"/><text class="n" x="815" y="15">0.92 ms</text><text class="n" x="895" y="15">0.25%</text>
-      </g>
-      <text class="sub" x="16" y="366">注：其余约 22 ms 为异步 DtoD、CPU 发射缝隙及层间辅助开销。在削去 5.08 ms 低功耗 NVLink 与 3.14 ms 0W 等待后，</text>
-      <text class="sub" x="16" y="382">所有未改动的 TensorCore 算子整体拉长 +0.4%~+1.1%（+2.0 ms），证实单卡已顶在 1,100 W TDP 能量天花板上。</text>
-    </svg>
+  <h2>前 15 个 Kernel：之前、现在、硬件下限（Tier 1 分析）</h2>
+  <p>对照 HY4 的理论下限拆解方式，下表基于节点 70 真实 32k 稳态服务 trace（<code>release/dataeye-k31</code> 基线 24 轮 <code>438.1 ms/pass</code> vs 6 个 MR 29 轮 <code>rank0</code> 流并集耗时，Row 1 按原版 DeepGEMM 计为 <code>118.7 ms</code>），结合 K3.1 精确算子形状与同款 B300（<code>sm_103a</code>，1,100 W TDP 上限）实测硬件速率，给出前 15 个核心算子（占基线 GPU 忙碌时间 <b>95.9%</b>）的“之前 → 现在 → 理论下限”差距。每条横杠按 <code>max(Before, Now)</code> 归一；斜纹表示“纸面上有差距，但受 L2 约 20 TB/s 供给 / 1,100 W TDP 限频限制或已有自定义核实测更慢”。</p>
+  <div class="chart" style="overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px">
+<svg class="top15-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 694">
+<style>
+.top15-svg{width:100%;height:auto;display:block;min-width:860px}
+.top15-svg text{font-family:Segoe UI,Inter,Helvetica,Arial,sans-serif;fill:#1f2328}
+.top15-svg .t{font-size:18px;font-weight:600}.top15-svg .k{font-size:12.5px}
+.top15-svg .n{font-size:12px;text-anchor:end;font-variant-numeric:tabular-nums}.top15-svg .b{font-weight:600}
+.top15-svg .h{font-size:11px;fill:#6b7280}.top15-svg .he{font-size:11px;fill:#6b7280;text-anchor:end}
+.top15-svg .tr{fill:#eceef1}.top15-svg .fl{fill:#5f6b7a}.top15-svg .gh{fill:#e8590c}.top15-svg .gp{fill:url(#k31hatch)}
+.top15-svg .bd{stroke:#111;stroke-width:2;fill:none}
+.top15-svg .bt{stroke:#6b7280;stroke-width:1.4;stroke-dasharray:3,2;fill:none}
+</style>
+<defs><pattern id="k31hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+<rect width="6" height="6" fill="#fde6d8"/><rect width="2" height="6" fill="#e8590c"/></pattern></defs>
+<rect width="1040" height="694" fill="#fff"/>
+<text class="t" x="16" y="30">Kimi-K3.1-Pro prefill: top 15 kernels, before, now and hardware bound</text>
+<text class="h" x="16" y="50">Open gap between current 6-MR server-trace kernel time (stock DeepGEMM) and analytical B300 hardware bound (1,100 W TDP, 32k pass, 2026-12-02).</text>
+<rect class="tr" x="16" y="64" width="18" height="10"/><text class="h" x="39" y="73">Before (or max bar)</text>
+<rect class="fl" x="155" y="64" width="18" height="10"/><text class="h" x="178" y="73">time the bound requires</text>
+<rect class="gh" x="315" y="64" width="18" height="10"/><text class="h" x="338" y="73">open gap (now − bound)</text>
+<rect class="gp" x="480" y="64" width="18" height="10"/><text class="h" x="503" y="73">gap on paper only (L2/TDP/tried slower)</text>
+<path class="bd" d="M726 62v14"/><text class="h" x="735" y="73">bound</text>
+<path class="bt" d="M785 62v14"/><text class="h" x="794" y="73">Before (when Now &gt; Before)</text>
+<text class="h" x="42" y="100">Kernel (calls per 16k prefill pass)</text><text class="he" x="378" y="100">Share</text><text class="h" x="396" y="100">Before to now, with hardware bound</text><text class="he" x="782" y="100">Before</text><text class="he" x="844" y="100">Now</text><text class="he" x="904" y="100">Bound</text><text class="he" x="954" y="100">Gap</text><text class="he" x="1020" y="100">Worth</text>
+<path d="M16 106H1024" stroke="#d0d7de"/>
+<g transform="translate(0,114)">
+<text class="h" x="30" y="20" text-anchor="end">1</text>
+<text class="k" x="42" y="20">MegaMoE routed FC1+SiTU+FC2 (92L)</text>
+<text class="n" x="378" y="20">27.1%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="139.7" height="16"/>
+<rect class="gh" x="535.7" y="7" width="174.3" height="16"/>
+<path class="bd" d="M535.7 3v24"/>
+<text class="n" x="782" y="20">118.7 t</text><text class="n b" x="844" y="20">118.7 t</text><text class="n" x="904" y="20">≈52.8</text><text class="n" x="954" y="20">56%</text><text class="n" x="1020" y="20">15.0%</text></g>
+<g transform="translate(0,144)">
+<rect x="16" y="0" width="1008" height="30" fill="#fafbfc"/>
+<text class="h" x="30" y="20" text-anchor="end">2</text>
+<text class="k" x="42" y="20">KDA AllGather + in_proj_qkvgfab (69L)</text>
+<text class="n" x="378" y="20">17.7%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="218.1" height="16"/>
+<rect class="gp" x="614.1" y="7" width="33.8" height="16"/>
+<path class="bd" d="M614.1 3v24"/>
+<text class="n" x="782" y="20">77.7 t</text><text class="n b" x="844" y="20">62.4 t</text><text class="n" x="904" y="20">≈54.0</text><text class="n" x="954" y="20">13%</text><text class="n" x="1020" y="20">1.9%</text></g>
+<g transform="translate(0,174)">
+<text class="h" x="30" y="20" text-anchor="end">3</text>
+<text class="k" x="42" y="20">KDA recurrence + prepare (69L)</text>
+<text class="n" x="378" y="20">11.4%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="44" height="16"/>
+<rect class="gh" x="440" y="7" width="86.1" height="16"/>
+<path class="bd" d="M440 3v24"/>
+<text class="n" x="782" y="20">49.9 t</text><text class="n b" x="844" y="20">20.7 t</text><text class="n" x="904" y="20">≈7.0</text><text class="n" x="954" y="20">66%</text><text class="n" x="1020" y="20">3.1%</text></g>
+<g transform="translate(0,204)">
+<rect x="16" y="0" width="1008" height="30" fill="#fafbfc"/>
+<text class="h" x="30" y="20" text-anchor="end">4</text>
+<text class="k" x="42" y="20">MoE down + shared_gu + SiTU + router (92L)</text>
+<text class="n" x="378" y="20">7.7%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="221.8" height="16"/>
+<rect class="gp" x="617.8" y="7" width="45.9" height="16"/>
+<path class="bd" d="M617.8 3v24"/>
+<text class="n" x="782" y="20">33.8 t</text><text class="n b" x="844" y="20">28.9 t</text><text class="n" x="904" y="20">≈23.9</text><text class="n" x="954" y="20">17%</text><text class="n" x="1020" y="20">1.1%</text></g>
+<g transform="translate(0,234)">
+<text class="h" x="30" y="20" text-anchor="end">5</text>
+<text class="k" x="42" y="20">KDA o_proj GemmRsAr (69L)</text>
+<text class="n" x="378" y="20">6.8%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="166.9" height="16"/>
+<rect class="gh" x="562.9" y="7" width="147.1" height="16"/>
+<path class="bd" d="M562.9 3v24"/>
+<path class="bt" d="M682.9 4v22"/>
+<text class="n" x="782" y="20">29.7 t</text><text class="n b" x="844" y="20">32.6 t</text><text class="n" x="904" y="20">17.3</text><text class="n" x="954" y="20">47%</text><text class="n" x="1020" y="20">3.5%</text></g>
+<g transform="translate(0,264)">
+<rect x="16" y="0" width="1008" height="30" fill="#fafbfc"/>
+<text class="h" x="30" y="20" text-anchor="end">6</text>
+<text class="k" x="42" y="20">ShardQ PushQ_FP8 + Unshard + Barriers (24L)</text>
+<text class="n" x="378" y="20">4.4%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="68.8" height="16"/>
+<rect class="gh" x="464.8" y="7" width="92.1" height="16"/>
+<path class="bd" d="M464.8 3v24"/>
+<text class="n" x="782" y="20">19.2 t</text><text class="n b" x="844" y="20">9.8 t</text><text class="n" x="904" y="20">4.2</text><text class="n" x="954" y="20">57%</text><text class="n" x="1020" y="20">1.3%</text></g>
+<g transform="translate(0,294)">
+<text class="h" x="30" y="20" text-anchor="end">7</text>
+<text class="k" x="42" y="20">DSA AllGather + g_proj + qkv_a/wkv (24L)</text>
+<text class="n" x="378" y="20">4.2%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="211.4" height="16"/>
+<path class="bd" d="M607.4 3v24"/>
+<text class="n" x="782" y="20">18.6 t</text><text class="n b" x="844" y="20">13.2 t</text><text class="n" x="904" y="20">12.5</text><text class="n" x="954" y="20">≈5%</text><text class="n" x="1020" y="20">–</text></g>
+<g transform="translate(0,324)">
+<rect x="16" y="0" width="1008" height="30" fill="#fafbfc"/>
+<text class="h" x="30" y="20" text-anchor="end">8</text>
+<text class="k" x="42" y="20">FlashMLA sparse attention (24L)</text>
+<text class="n" x="378" y="20">3.6%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="197.8" height="16"/>
+<rect class="gh" x="593.8" y="7" width="116.2" height="16"/>
+<path class="bd" d="M593.8 3v24"/>
+<path class="bt" d="M654.6 4v22"/>
+<text class="n" x="782" y="20">15.7 t</text><text class="n b" x="844" y="20">19.1 t</text><text class="n" x="904" y="20">≈12.0</text><text class="n" x="954" y="20">37%</text><text class="n" x="1020" y="20">1.6%</text></g>
+<g transform="translate(0,354)">
+<text class="h" x="30" y="20" text-anchor="end">9</text>
+<text class="k" x="42" y="20">DSA o_proj GemmRsAr (24L)</text>
+<text class="n" x="378" y="20">3.0%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="144.5" height="16"/>
+<rect class="gh" x="540.5" y="7" width="59.7" height="16"/>
+<path class="bd" d="M540.5 3v24"/>
+<text class="n" x="782" y="20">13.0 t</text><text class="n b" x="844" y="20">8.5 t</text><text class="n" x="904" y="20">6.0</text><text class="n" x="954" y="20">29%</text><text class="n" x="1020" y="20">0.6%</text></g>
+<g transform="translate(0,384)">
+<rect x="16" y="0" width="1008" height="30" fill="#fafbfc"/>
+<text class="h" x="30" y="20" text-anchor="end">10</text>
+<text class="k" x="42" y="20">MoE shared_experts.down_proj (92L)</text>
+<text class="n" x="378" y="20">2.4%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="212.2" height="16"/>
+<rect class="gp" x="608.2" y="7" width="101.8" height="16"/>
+<path class="bd" d="M608.2 3v24"/>
+<path class="bt" d="M647.3 4v22"/>
+<text class="n" x="782" y="20">10.4 t</text><text class="n b" x="844" y="20">13.0 t</text><text class="n" x="904" y="20">≈8.8</text><text class="n" x="954" y="20">32%</text><text class="n" x="1020" y="20">1.0%</text></g>
+<g transform="translate(0,414)">
+<text class="h" x="30" y="20" text-anchor="end">11</text>
+<text class="k" x="42" y="20">DSA Indexer MQA + TopK + remap (24L)</text>
+<text class="n" x="378" y="20">2.2%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="90.3" height="16"/>
+<rect class="gh" x="486.3" y="7" width="136.7" height="16"/>
+<path class="bd" d="M486.3 3v24"/>
+<text class="n" x="782" y="20">9.7 t</text><text class="n b" x="844" y="20">7.0 t</text><text class="n" x="904" y="20">≈2.8</text><text class="n" x="954" y="20">60%</text><text class="n" x="1020" y="20">1.0%</text></g>
+<g transform="translate(0,444)">
+<rect x="16" y="0" width="1008" height="30" fill="#fafbfc"/>
+<text class="h" x="30" y="20" text-anchor="end">12</text>
+<text class="k" x="42" y="20">AttnRes online norm+mix (186 calls)</text>
+<text class="n" x="378" y="20">1.9%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="180.1" height="16"/>
+<rect class="gh" x="576.1" y="7" width="133.9" height="16"/>
+<path class="bd" d="M576.1 3v24"/>
+<path class="bt" d="M685.3 4v22"/>
+<text class="n" x="782" y="20">8.2 t</text><text class="n b" x="844" y="20">8.9 t</text><text class="n" x="904" y="20">≈5.1</text><text class="n" x="954" y="20">43%</text><text class="n" x="1020" y="20">0.9%</text></g>
+<g transform="translate(0,474)">
+<text class="h" x="30" y="20" text-anchor="end">13</text>
+<text class="k" x="42" y="20">MoE routed_up_proj + residual (92L)</text>
+<text class="n" x="378" y="20">1.3%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="244.5" height="16"/>
+<rect class="gp" x="640.5" y="7" width="69.5" height="16"/>
+<path class="bd" d="M640.5 3v24"/>
+<path class="bt" d="M672.1 4v22"/>
+<text class="n" x="782" y="20">5.8 t</text><text class="n b" x="844" y="20">6.6 t</text><text class="n" x="904" y="20">≈5.1</text><text class="n" x="954" y="20">22%</text><text class="n" x="1020" y="20">0.3%</text></g>
+<g transform="translate(0,504)">
+<rect x="16" y="0" width="1008" height="30" fill="#fafbfc"/>
+<text class="h" x="30" y="20" text-anchor="end">14</text>
+<text class="k" x="42" y="20">DSpark tail combine + tail AG + Embed (1×)</text>
+<text class="n" x="378" y="20">1.2%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="62.4" height="16"/>
+<path class="bd" d="M458.4 3v24"/>
+<text class="n" x="782" y="20">5.1 t</text><text class="n b" x="844" y="20">1.0 t</text><text class="n" x="904" y="20">≈1.0</text><text class="n" x="954" y="20">≈0%</text><text class="n" x="1020" y="20">–</text></g>
+<g transform="translate(0,534)">
+<text class="h" x="30" y="20" text-anchor="end">15</text>
+<text class="k" x="42" y="20">KDA causal_conv1d (69L)</text>
+<text class="n" x="378" y="20">1.0%</text>
+<rect class="tr" x="396" y="7" width="314" height="16"/>
+<rect class="fl" x="396" y="7" width="198.2" height="16"/>
+<rect class="gp" x="594.2" y="7" width="115.8" height="16"/>
+<path class="bd" d="M594.2 3v24"/>
+<path class="bt" d="M674.7 4v22"/>
+<text class="n" x="782" y="20">4.5 t</text><text class="n b" x="844" y="20">5.1 t</text><text class="n" x="904" y="20">≈3.2</text><text class="n" x="954" y="20">37%</text><text class="n" x="1020" y="20">0.4%</text></g>
+<path d="M16 570H1024" stroke="#d0d7de"/>
+<text class="h" x="16" y="588">Times are ms per 16k-token prefill pass (half of a 32k prompt, TP8/EP8/DCP8, B300 sm_103a). t = server-trace time under 1,100 W TDP (rank0; top 15 cover 95.9% of 438.1 ms).</text>
+<text class="h" x="16" y="604">Each bar scales to max(Before, Now); a dashed tick marks Before when Now > Before (untouched compute rows 5, 10, 12, 13, 15 reflect tighter 1,100 W TDP clock; row 8 rebalances rank0).</text>
+<text class="h" x="16" y="620">Bound = analytical hardware floor at 1,100 W server TDP from HY4 B300 measured rates: BF16 2,304 & FP8/FP8×FP4 4,605 TFLOPS (×1.25 TDP clock), HBM3e 7.8 TB/s, NVLink5 800 GB/s.</text>
+<text class="h" x="16" y="636">Gap = (Now − Bound) / Now. Worth = (Now − Bound) / 438.1 ms (share of baseline GPU time saved if closed). Row 1 shows stock DeepGEMM (!40–!45); archived dg_w6_wt (#outside) is 114.7 ms.</text>
+<text class="h" x="16" y="652">Hatched = gap on paper only: dense BF16 GEMMs (rows 2, 4, 10, 13) are held by L2 operand delivery (~20 TB/s) + 1,100 W TDP; row 15 (conv1d) had a custom CUDA rewrite slower than Triton.</text>
+<text class="h" x="16" y="668">Open gaps: row 1 counts uniform-routing FP8×FP4 MMA only (tile padding & EP comm remain open); row 5 rank6 is 26.0 ms (rank0 absorbs sync skew); row 8 scaled from HY4 sparse knock-out.</text>
+</svg>
   </div>
+  <h3>关键结论与边界说明</h3>
+  <ul>
+    <li><b>剩余真实可挖空间（实心橙，占基线 26.9% / 117.7 ms/pass）：</b>超过一半集中在 <b>Row 1 <code>MegaMoE</code>（15.0% / 65.9 ms）</b>——下限仅计入均匀路由下的 FP8×FP4 矩阵乘（<code>2.11 TFLOP/层</code>，满频 <code>42.2 ms</code> / 1,100 W TDP <code>≈52.8 ms</code>），真实路由 tile 填充与未隐藏 EP 通信仍在差距内（表外 <code>dg_w6_wt</code> 补丁可先收窄 <code>4.0 ms</code>）。其余依次为 <b><code>KDA o_proj GemmRsAr</code>（3.5%）</b>（<code>rank6</code> 仅 <code>26.0 ms</code>，<code>rank0</code> 多吸收了约 <code>6.6 ms</code> 跨卡同步偏斜）、<b><code>KDA recurrence</code>（3.1%）</b>（<code>!40</code> 已砍 59%，余下主要来自 cuDNN Frost 三段 kernel 的全局内存往返）、<b><code>FlashMLA</code>（1.6%）</b>、<b><code>ShardQ</code> 残余屏障（1.3%）</b>、<b><code>DSA Indexer</code>（1.0%，未融合 MQA+TopK）</b> 与 <b><code>AttnRes</code>（0.9%）</b>。</li>
+    <li><b>纸面差距（斜纹，占基线 4.8% / 21.0 ms/pass）：</b>稠密 BF16 cuBLASLt GEMM（Rows 2、4、10、13）受限于 B300 全卡 L2 约 <code>20 TB/s</code> 操作数供给与 1,100 W TDP 限频（与 HY4 稠密 GEMM 结论一致）；Row 15 <code>KDA causal_conv1d</code> 尝试过零 spill 手写 CUDA 核（Wave 9A），实测比 L2 热的 Triton 核慢 <code>+3.5 ms</code>。</li>
+    <li><b>已逼近硬件天花板的项：</b>Row 7 <code>DSA AllGather + g_proj</code>（<code>!44 SM-AG v5</code> 跑出 <code>8.55 ms</code> vs NVLink5 800 GB/s 线速 <code>7.96 ms</code>，达 93% 线速且完全隐藏 <code>qkv_a/wkv</code>）与 Row 14 <code>DSpark 尾合并 + Embed</code>（<code>5.1 → 1.0 ms</code>，−80%，已贴合下限）。</li>
+    <li><b>Tier 1 限制（与 HY4 满频单测/knock-out 的区别）：</b>本图全部 <code>Before</code> / <code>Now</code> 为 1,100 W TDP 下的服务 trace 耗时（标 <code>t</code>），因此消去 ~75 ms 低功耗 NCCL/屏障空闲后，未改动的计算核（Rows 5、10、12、13、15）因卡频更紧而读数抬高 +8%~+25%（图中虚线标出原 <code>Before</code>）；Row 8 <code>FlashMLA</code> 则因 <code>!42</code> 把原本落在慢卡屏障里的稀疏负载均衡回 <code>rank0</code> 而读数升高（<code>ShardQ + FlashMLA</code> 合计净降 <code>−6.0 ms</code>）。若需满频单算子微基准与 <code>MegaMoE</code> / <code>FlashMLA</code> NVFP4 / <code>KDA Frost</code> knock-out，可在空闲 B300 节点补做 Tier 2。</li>
+  </ul>
+  <p>完整逐行推导与 Top 15 之外剩余 4.1% 算子（Dense L0 / 小投影 / <code>KDA o_norm</code> / 融合 Norm 与双目标 KV cache）见本地分析文档 <code>/home/tom/maas/k31-opt/neon/top15/TOP15.md</code>。</p>
 </section>
 
 <section id="gaps">
