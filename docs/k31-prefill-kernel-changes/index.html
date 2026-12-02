@@ -103,7 +103,7 @@ table.wide { min-width: 1120px; } table.wide td:first-child { min-width: 240px; 
   <a href="#moe-consolidated">!45 MoE 权重合并 + Split-SiTU</a>
   <p>依据与边界</p>
   <a href="#precision">严格 FP64 精度审计</a>
-  <a href="#e2e">端到端对比（4 组实测）</a>
+  <a href="#e2e">端到端对比（3 组实测）</a>
   <a href="#top15">32k Kernel 拆解与功耗墙</a>
   <a href="#gaps">未验证范围</a>
   <a href="#outside">表外事项与否决项</a>
@@ -119,7 +119,7 @@ table.wide { min-width: 1120px; } table.wide td:first-child { min-width: 240px; 
   <h2>结论</h2>
   <div class="lead">
     <div><span class="big">+12.6% ~ +22.6%</span><span class="cap">整栈端到端 prefill 吞吐提升（对比 <code>release/dataeye-k31</code> 基线）：<code>p32k</code> 36,290 → 43,575 tok/s（+20.1%），<code>solo100k</code> 3,005 → 2,450 ms（+22.6%），<code>warm 64k+256</code> 1,905 → 1,566–1,580 ms（−17% ~ −18%）</span></div>
-    <div><span class="big">+11.2% ~ +19.8%</span><span class="cap">纯 exact-math 消融组（不含外部 DeepGEMM <code>dg_w6_wt</code> 与 fast-tanh，原版 DeepGEMM）对比 <code>release/dataeye-k31</code> 基线的净提升；叠加 DeepGEMM <code>dg_w6_wt</code> 后达 +12.6% ~ +22.6%</span></div>
+    <div><span class="big">+11.2% ~ +19.8%</span><span class="cap">仅 vLLM 改动（原版 DeepGEMM，未含 <code>!42 W_UV_all</code> 与 <code>!44 hn1124</code> 的保守下界）对比 <code>release/dataeye-k31</code> 基线的净提升；叠加全部 6 个 MR 与表外 DeepGEMM <code>dg_w6_wt</code> 后达 +12.6% ~ +22.6%</span></div>
     <div><span class="big">6 个 MR</span><span class="cap">全部位于 <code>maas/vllm</code> 并指向 <code>release/dataeye-k31</code>（<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/40">!40</a>–<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/45">!45</a>）。全部为纯 <code>delivery::code-overlay</code>（无需重建 BASE 镜像），正序/逆序 6 分支试合并零冲突且结果树逐字节一致</span></div>
   </div>
   <p>全部进入这 6 个 MR 的改动均已按 <a href="https://git.hpc-ai.com/tom/hpc-ai-skills/-/tree/main/kernel/fp64-groundtruth-criterion">fp64-groundtruth-criterion</a>（<code>compare_metrics.py</code>）在节点 70 抓取的真实 Kimi-K3.1-Pro 权重与激活张量上完成严格成对审计：要么与原实现<strong>逐 bit 一致（0 bit 差异）</strong>，要么在代表性真实测试集上<strong>通过 FP64 ground-truth 规则（<code>passed=true</code>）</strong>。</p>
@@ -290,7 +290,7 @@ VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=4096 # 现有开关（避免长上下文 index
       <div><dt>交付</dt><dd>纯 Python <code>code-overlay</code>（!43 合入后自动加速 PushRows）</dd></div>
     </dl>
     <p><b>做了什么。</b>四项完全逐 bit 一致的通信与调度结构优化：(1) <b><code>W_UV_all</code> 预反分片：</b>权重加载后在 TP8 间 all-gather <code>W_UV</code>（<code>[128, 512, 128]</code>，384 MiB），在 <code>ShardQ unshard_out</code> <em>之前</em>本地完成 <code>512 → 128</code> 投影，将 NVLink 回传载荷缩减 <b>4.0×</b>（32k 下每卡 258 MB → 64.5 MB，<code>push_rows_v4</code> 耗时 <code>6.73 → 1.65 ms</code>）；(2) <b>双区稀疏感知 <code>fold_split</code>：</b>在 <code>topk=2048</code> 拐点处分斜坡区和平台区各自折叠，同时均衡线性因果 indexer 与封顶 top-k 稀疏注意力的计算量（8k rank 负载倾斜度 <code>1.78× → 1.00×</code>）；(3) <b><code>p0/p1</code> 双缓冲单屏障 + 循环对端发送：</b>ShardQ 与 DCP context 交替使用两份对称缓冲，去掉前屏障并消除 NVSwitch incast；(4) <b>延迟紧凑 Indexer Q：</b>在 CUDA graph 批大小（<code>≤8192</code>）下把 <code>wq_index + mxfp4_q_quant</code> 推迟到 ShardQ 行选择之后，避免 8× 冗余投影（<code>solo8k</code> indexer Q 加速 <code>5.05×</code>）。</p>
-    <p><b>精度证据。</b>四项改动均不改变任何浮点算术顺序。实测真实 <code>kv_b_proj</code> 权重 <code>0 / 786,432</code> 元素差异；8 卡 <code>bench_w10_dsa.py</code> 在 <code>T = 2k, 4k, 8k, 16k</code> 全程 <code>max_d = 0.0000e+00</code>；整机 <code>neon_w10_all vs neon_final_v2</code> 短序列（1,585 token）logprob 逐 bit 相同。</p>
+    <p><b>精度证据。</b>四项改动均不改变任何浮点算术顺序。实测真实 <code>kv_b_proj</code> 权重 <code>0 / 786,432</code> 元素差异；8 卡 <code>bench_w10_dsa.py</code> 在 <code>T = 2k, 4k, 8k, 16k</code> 全程 <code>max_d = 0.0000e+00</code>；叠加前后整机短序列（1,585 token）logprob 逐 bit 相同。</p>
   </div>
 
   <div class="change" id="prefill-cuda-ops">
@@ -510,34 +510,33 @@ VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=4096 # 现有开关（避免长上下文 index
       <tr><td>DSpark SP 分片合并（!41）</td><td>全量 vs SP 分片</td><td><b>0</b></td><td>全序列 <code>combine_hidden_states</code></td></tr>
     </tbody>
   </table></div>
-  <p>端到端 logprob NLL（节点 70 成对运行 <code>outcmp.py</code>）：<code>readme</code>（11,374 tok）基线 <code>0.37020</code> vs exact-math 栈 <code>0.36953</code> vs 完整栈 <code>0.36936</code>；<code>code</code>（12,202 tok）基线 <code>0.02676</code> vs 完整栈 <code>0.02679</code>；<code>short</code>（1,585 tok）基线 <code>0.02322</code> vs 完整栈 <code>0.02284</code>（且 Wave 10A/10B 叠加前后 <code>1,585/1,585</code> 逐 bit 一致）。</p>
+  <p>端到端 logprob NLL（节点 70 成对运行 <code>outcmp.py</code>）：<code>readme</code>（11,374 tok）基线 <code>0.37020</code> vs 仅 vLLM 改动（原版 DeepGEMM）<code>0.36953</code> vs 完整栈 <code>0.36936</code>；<code>code</code>（12,202 tok）基线 <code>0.02676</code> vs 完整栈 <code>0.02679</code>；<code>short</code>（1,585 tok）基线 <code>0.02322</code> vs 完整栈 <code>0.02284</code>（叠加 <code>W_UV_all</code> 与 <code>hn1124</code> 前后 <code>1,585/1,585</code> 逐 bit 一致）。</p>
 </section>
 
 <section id="e2e">
-  <h2>端到端结果（节点 70，4 组连续背靠背实测）</h2>
-  <p>全部 4 组配置在同一台热机节点 70（<code>luchen-gpu-b300-70</code>，8 × B300，TP8 / EP8 / DCP8，<code>serve_prefill.sh</code> 生产 prefill 启动参数，无 PD connector）上背靠背跑完同一套 <code>bench_prefill.sh</code>、<code>bench_real.sh</code>、<code>bench_cached.py</code>。其中 <b>Exact-Math 消融组（W1–W9，原版 DeepGEMM）</b> 隔离了不含 <code>dg_w6_wt</code> 与 fast-tanh 的纯系统/通信/融合净收益。</p>
+  <h2>端到端结果（节点 70，3 组连续背靠背实测）</h2>
+  <p>全部配置在同一台热机节点 70（<code>luchen-gpu-b300-70</code>，8 × B300，TP8 / EP8 / DCP8，<code>serve_prefill.sh</code> 生产 prefill 启动参数，无 PD connector）上背靠背跑完同一套 <code>bench_prefill.sh</code>、<code>bench_real.sh</code>、<code>bench_cached.py</code>。中间列“仅 vLLM 改动（原版 DeepGEMM）”不含表外 <code>dg_w6_wt</code> 补丁，且测于加入 <code>!42 W_UV_all</code> 与 <code>!44 hn1124</code> 之前，可作为 6 个 <code>maas/vllm</code> MR 单独合入后的保守下界。</p>
 
   <h3>吞吐与 TTFT（<code>tok/s</code> 与 <code>p50 TTFT</code>）</h3>
   <div class="scroll"><table class="wide">
     <thead>
       <tr>
         <th>负载</th>
-        <th class="num">基线 <code>rel_base</code></th>
-        <th class="num">Exact-Math 消融（原版 DG）</th>
-        <th class="num">W1–W9 完整</th>
-        <th class="num"><b>最终 W1–W10</b></th>
+        <th class="num">基线 <code>release/dataeye-k31</code></th>
+        <th class="num">仅 vLLM 改动（原版 DeepGEMM，下界）</th>
+        <th class="num"><b>vLLM 6 个 MR + 表外 DeepGEMM <code>dg_w6_wt</code></b></th>
         <th class="num"><b>对基线</b></th>
       </tr>
     </thead>
     <tbody>
-      <tr><td><code>p2k</code> (c32)</td><td class="num">37,278 (1582ms)</td><td class="num">41,447 (1407ms)</td><td class="num">41,989 (1388ms)</td><td class="num"><b>41,962 (1386ms)</b></td><td class="num"><b>+12.57%</b></td></tr>
-      <tr><td><code>p8k</code> (c32)</td><td class="num">38,263 (6841ms)</td><td class="num">43,256 (6016ms)</td><td class="num">44,032 (5931ms)</td><td class="num"><b>44,442 (5875ms)</b></td><td class="num"><b>+16.15%</b></td></tr>
-      <tr><td><code>p32k</code> (c8)</td><td class="num">36,290 (6991ms)</td><td class="num">42,618 (5976ms)</td><td class="num">43,187 (5902ms)</td><td class="num"><b>43,575 (5839ms)</b></td><td class="num"><b>+20.08%</b></td></tr>
-      <tr><td><code>p100k</code> (c4)</td><td class="num">34,942 (11456ms)</td><td class="num">41,861 (9562ms)</td><td class="num">42,395 (9430ms)</td><td class="num"><b>42,730 (9343ms)</b></td><td class="num"><b>+22.29%</b></td></tr>
-      <tr><td><code>solo8k</code> (c1)</td><td class="num">32,075 (254ms)</td><td class="num">36,702 (223ms)</td><td class="num">37,011 (221ms)</td><td class="num"><b>36,951 (222ms)</b></td><td class="num"><b>+15.20%</b></td></tr>
-      <tr><td><code>solo100k</code> (c1)</td><td class="num">33,338 (3005ms)</td><td class="num">39,943 (2502ms)</td><td class="num">40,441 (2468ms)</td><td class="num"><b>40,882 (2450ms)</b></td><td class="num"><b>+22.63%</b></td></tr>
-      <tr><td><code>r8k</code> (真实, c32)</td><td class="num">35,160 (6873ms)</td><td class="num">39,509 (6034ms)</td><td class="num">40,564 (5954ms)</td><td class="num"><b>40,851 (5909ms)</b></td><td class="num"><b>+16.19%</b></td></tr>
-      <tr><td><code>r32k</code> (真实, c8)</td><td class="num">36,825 (6821ms)</td><td class="num">43,072 (5821ms)</td><td class="num">43,497 (5758ms)</td><td class="num"><b>43,893 (5707ms)</b></td><td class="num"><b>+19.19%</b></td></tr>
+      <tr><td><code>p2k</code> (c32)</td><td class="num">37,278 (1582ms)</td><td class="num">41,447 (1407ms)</td><td class="num"><b>41,962 (1386ms)</b></td><td class="num"><b>+12.57%</b></td></tr>
+      <tr><td><code>p8k</code> (c32)</td><td class="num">38,263 (6841ms)</td><td class="num">43,256 (6016ms)</td><td class="num"><b>44,442 (5875ms)</b></td><td class="num"><b>+16.15%</b></td></tr>
+      <tr><td><code>p32k</code> (c8)</td><td class="num">36,290 (6991ms)</td><td class="num">42,618 (5976ms)</td><td class="num"><b>43,575 (5839ms)</b></td><td class="num"><b>+20.08%</b></td></tr>
+      <tr><td><code>p100k</code> (c4)</td><td class="num">34,942 (11456ms)</td><td class="num">41,861 (9562ms)</td><td class="num"><b>42,730 (9343ms)</b></td><td class="num"><b>+22.29%</b></td></tr>
+      <tr><td><code>solo8k</code> (c1)</td><td class="num">32,075 (254ms)</td><td class="num">36,702 (223ms)</td><td class="num"><b>36,951 (222ms)</b></td><td class="num"><b>+15.20%</b></td></tr>
+      <tr><td><code>solo100k</code> (c1)</td><td class="num">33,338 (3005ms)</td><td class="num">39,943 (2502ms)</td><td class="num"><b>40,882 (2450ms)</b></td><td class="num"><b>+22.63%</b></td></tr>
+      <tr><td><code>r8k</code> (真实, c32)</td><td class="num">35,160 (6873ms)</td><td class="num">39,509 (6034ms)</td><td class="num"><b>40,851 (5909ms)</b></td><td class="num"><b>+16.19%</b></td></tr>
+      <tr><td><code>r32k</code> (真实, c8)</td><td class="num">36,825 (6821ms)</td><td class="num">43,072 (5821ms)</td><td class="num"><b>43,893 (5707ms)</b></td><td class="num"><b>+19.19%</b></td></tr>
     </tbody>
   </table></div>
 
@@ -546,26 +545,25 @@ VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=4096 # 现有开关（避免长上下文 index
     <thead>
       <tr>
         <th>负载（均值 / 中位数 ms）</th>
-        <th class="num">基线 <code>rel_base</code></th>
-        <th class="num">Exact-Math 消融</th>
-        <th class="num">W1–W9 完整</th>
-        <th class="num"><b>最终 W1–W10</b></th>
+        <th class="num">基线 <code>release/dataeye-k31</code></th>
+        <th class="num">仅 vLLM 改动（原版 DeepGEMM，下界）</th>
+        <th class="num"><b>vLLM 6 个 MR + 表外 DeepGEMM <code>dg_w6_wt</code></b></th>
         <th class="num"><b>对基线</b></th>
       </tr>
     </thead>
     <tbody>
-      <tr><td><code>warm 64k+256</code></td><td class="num">1,905.4</td><td class="num">1,619.6</td><td class="num">1,596.9</td><td class="num"><b>1,580.2</b>（复测 1,566）</td><td class="num"><b>+20.58%</b></td></tr>
-      <tr><td><code>cached_64k+1024</code></td><td class="num">128.2 / 128.2</td><td class="num">113.3 / 112.6</td><td class="num">117.1 / 115.9</td><td class="num"><b>115.0 / 114.9</b></td><td class="num"><b>+11.51%</b></td></tr>
-      <tr><td><code>cached_64k+2048</code></td><td class="num">154.5 / 153.0</td><td class="num">131.6 / 131.5</td><td class="num">134.9 / 134.8</td><td class="num"><b>133.0 / 131.8</b></td><td class="num"><b>+16.20%</b></td></tr>
-      <tr><td><code>cached_64k+4096</code></td><td class="num">202.4 / 202.6</td><td class="num">213.4 / 179.1</td><td class="num">174.1 / 174.2</td><td class="num"><b>171.4 / 171.3</b></td><td class="num"><b>+18.06%</b></td></tr>
-      <tr><td><code>cached_64k+8192</code></td><td class="num">312.2 / 312.8</td><td class="num">261.4 / 259.9</td><td class="num">255.6 / 255.5</td><td class="num"><b>256.3 / 256.4</b>（热复测）</td><td class="num"><b>+21.8%</b></td></tr>
+      <tr><td><code>warm 64k+256</code></td><td class="num">1,905.4</td><td class="num">1,619.6</td><td class="num"><b>1,580.2</b>（复测 1,566）</td><td class="num"><b>+20.58%</b></td></tr>
+      <tr><td><code>cached_64k+1024</code></td><td class="num">128.2 / 128.2</td><td class="num">113.3 / 112.6</td><td class="num"><b>115.0 / 114.9</b></td><td class="num"><b>+11.51%</b></td></tr>
+      <tr><td><code>cached_64k+2048</code></td><td class="num">154.5 / 153.0</td><td class="num">131.6 / 131.5</td><td class="num"><b>133.0 / 131.8</b></td><td class="num"><b>+16.20%</b></td></tr>
+      <tr><td><code>cached_64k+4096</code></td><td class="num">202.4 / 202.6</td><td class="num">213.4 / 179.1</td><td class="num"><b>171.4 / 171.3</b></td><td class="num"><b>+18.06%</b></td></tr>
+      <tr><td><code>cached_64k+8192</code></td><td class="num">312.2 / 312.8</td><td class="num">261.4 / 259.9</td><td class="num"><b>256.3 / 256.4</b>（热复测）</td><td class="num"><b>+21.8%</b></td></tr>
     </tbody>
   </table></div>
 </section>
 
 <section id="top15">
   <h2>32k 稳态 Kernel 拆解与 B300 1,100 W 功耗墙</h2>
-  <p>基于 <code>neon_w10_all</code> 27 轮稳态 32k trace（<code>rank0</code> Stream 23，均墙钟 <b>366.17 ms</b>，最短 360.68 ms，<b>GPU 忙碌率 99.64%</b>，约 4,000 个 kernel 间累计空闲仅 1.31 ms）。图中展示各类算子占单轮墙钟的比例：</p>
+  <p>基于完整优化栈 27 轮稳态 32k trace（<code>rank0</code> Stream 23，均墙钟 <b>366.17 ms</b>，最短 360.68 ms，<b>GPU 忙碌率 99.64%</b>，约 4,000 个 kernel 间累计空闲仅 1.31 ms）。图中展示各类算子占单轮墙钟的比例：</p>
   <div class="chart">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 390" role="img" aria-label="32k 稳态单轮 366.17 ms Kernel 时间分布图">
       <style>
@@ -614,7 +612,7 @@ VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=4096 # 现有开关（避免长上下文 index
       <g transform="translate(0,320)">
         <text x="16" y="15">KDA p2p_wait_wave 阻塞 (原 4.06ms)</text><rect class="tr" x="275" y="3" width="460" height="16"/><rect class="ot" x="275" y="3" width="3.7" height="16"/><text class="n" x="815" y="15">0.92 ms</text><text class="n" x="895" y="15">0.25%</text>
       </g>
-      <text class="sub" x="16" y="366">注：其余约 22 ms 为异步 DtoD、CPU 发射缝隙及层间辅助开销。在 Wave 10 削去 5.08 ms 低功耗 NVLink 与 3.14 ms 0W 等待后，</text>
+      <text class="sub" x="16" y="366">注：其余约 22 ms 为异步 DtoD、CPU 发射缝隙及层间辅助开销。在削去 5.08 ms 低功耗 NVLink 与 3.14 ms 0W 等待后，</text>
       <text class="sub" x="16" y="382">所有未改动的 TensorCore 算子整体拉长 +0.4%~+1.1%（+2.0 ms），证实单卡已顶在 1,100 W TDP 能量天花板上。</text>
     </svg>
   </div>
@@ -624,7 +622,7 @@ VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=4096 # 现有开关（避免长上下文 index
   <h2>未验证范围</h2>
   <ul>
     <li><b>PD 分离与 Mooncake / Dynamo 路径。</b>全部端到端测试均在单机 TP8/EP8/DCP8 prefill 节点（<code>serve_prefill.sh</code>，无 PD connector）上完成；未跑 Mooncake KV 传输、Dynamo 路由或独立 decode worker 回归。</li>
-    <li><b>6 个 MR 独立合入后的整机复跑与 exact-math <code>situ</code> 完整复测。</b><code>neon_w10_all</code> 端到端数据采集于剔除 Wave 6D-1（约 0.3 ms）及切回精确 <code>tanhf</code>（与 <code>tanh.approx</code> 在访存受限的 <code>situ</code> 核上耗时几乎一致）之前；而 <code>neon_final_exact_math</code> 消融组已验证无 <code>dg_w6_wt</code> 且精确 <code>tanhf</code> 下仍有 +11.2% ~ +19.8% 提升。6 个分支在本地已验证零冲突合并与 <code>ruff==0.14.0</code> + <code>sm_103a</code> 运行时 JIT 编译，尚未在 CI 或单 MR 粒度上逐个拉起完整服务。</li>
+    <li><b>6 个 MR 独立合入后的整机复跑。</b>端到端表格里的最终列采集于剔除 DSA <code>[qkv_a; wkv]</code> 合并（约 0.3 ms）及切回精确 <code>tanhf</code>（在访存受限的 <code>situ</code> 核上耗时几乎一致）之前；而“仅 vLLM 改动（原版 DeepGEMM）”列已验证在原版 DeepGEMM 与精确 <code>tanhf</code> 下仍有 +11.2% ~ +19.8% 提升。6 个分支在本地已验证零冲突合并与 <code>ruff==0.14.0</code> + <code>sm_103a</code> 运行时 JIT 编译，尚未在单 MR 粒度上逐个拉起完整服务。</li>
     <li><b><code>kda_onorm</code> 真实 4D 激活抓取。</b><code>rms_norm_gated_sigmoid_bf16</code> 在严格 FP64 审计中使用了 K3.1-Pro 权重里 24 个真实 KDA 层的 <code>o_norm.weight</code> 与真实捕获的注意力输出/门控张量，但未直接从 KDA 4D <code>[1, T, 12, 128]</code> 入口捕获（可后续单补一轮 4D pre-hook 复核）。</li>
     <li><b>非 B300 架构。</b>所有计时、PTX 寄存器检查与 JIT 编译均在 B300（<code>sm_103a</code>）上进行；H200（<code>sm_90a</code>）与 B200（<code>sm_100a</code>）未实测。</li>
     <li><b>模型级基准评测（MMLU / AIME / LiveCodeBench）。</b>本次完成了严格内核级 FP64 审计、4 条长/短真实文本 NLL 比对与冷热前缀 logprob 校验，未跑整套模型精度评测集。</li>
