@@ -103,7 +103,7 @@ table.wide { min-width: 1120px; } table.wide td:first-child { min-width: 240px; 
   <a href="#moe-consolidated">!45 MoE 权重合并 + Split-SiTU</a>
   <p>依据与边界</p>
   <a href="#precision">严格 FP64 精度审计</a>
-  <a href="#e2e">端到端对比（3 组实测）</a>
+  <a href="#e2e">端到端对比（仅 vLLM 改动）</a>
   <a href="#top15">32k Kernel 拆解与功耗墙</a>
   <a href="#gaps">未验证范围</a>
   <a href="#outside">表外事项与否决项</a>
@@ -118,13 +118,12 @@ table.wide { min-width: 1120px; } table.wide td:first-child { min-width: 240px; 
 <section id="summary">
   <h2>结论</h2>
   <div class="lead">
-    <div><span class="big">+12.6% ~ +22.6%</span><span class="cap">整栈端到端 prefill 吞吐提升（对比 <code>release/dataeye-k31</code> 基线）：<code>p32k</code> 36,290 → 43,575 tok/s（+20.1%），<code>solo100k</code> 3,005 → 2,450 ms（+22.6%），<code>warm 64k+256</code> 1,905 → 1,566–1,580 ms（−17% ~ −18%）</span></div>
-    <div><span class="big">+11.2% ~ +19.8%</span><span class="cap">仅 vLLM 改动（原版 DeepGEMM，未含 <code>!42 W_UV_all</code> 与 <code>!44 hn1124</code> 的保守下界）对比 <code>release/dataeye-k31</code> 基线的净提升；叠加全部 6 个 MR 与表外 DeepGEMM <code>dg_w6_wt</code> 后达 +12.6% ~ +22.6%</span></div>
-    <div><span class="big">6 个 MR</span><span class="cap">全部位于 <code>maas/vllm</code> 并指向 <code>release/dataeye-k31</code>（<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/40">!40</a>–<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/45">!45</a>）。全部为纯 <code>delivery::code-overlay</code>（无需重建 BASE 镜像），正序/逆序 6 分支试合并零冲突且结果树逐字节一致</span></div>
+    <div><span class="big">+11.2% ~ +19.8%</span><span class="cap">仅 vLLM 改动端到端 prefill 吞吐提升（对比 <code>release/dataeye-k31</code> 基线，原版 DeepGEMM，未含 <code>!42 W_UV_all</code> 与 <code>!44 hn1124</code> 的保守下界）：<code>p32k</code> 36,290 → 42,618 tok/s（+17.4%），<code>solo100k</code> 3,005 → 2,502 ms（+19.8%），<code>warm 64k+256</code> 1,905 → 1,620 ms（−15.0% 延迟）</span></div>
+    <div><span class="big">6 个 MR</span><span class="cap">全部位于 <code>maas/vllm</code> 并指向 <code>release/dataeye-k31</code>（<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/40">!40</a>–<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/45">!45</a>）。全部为纯 <code>delivery::code-overlay</code>（无需重建 BASE 镜像、无需 fork 外部算子仓库），正序/逆序 6 分支试合并零冲突且结果树逐字节一致</span></div>
   </div>
   <p>全部进入这 6 个 MR 的改动均已按 <a href="https://git.hpc-ai.com/tom/hpc-ai-skills/-/tree/main/kernel/fp64-groundtruth-criterion">fp64-groundtruth-criterion</a>（<code>compare_metrics.py</code>）在节点 70 抓取的真实 Kimi-K3.1-Pro 权重与激活张量上完成严格成对审计：要么与原实现<strong>逐 bit 一致（0 bit 差异）</strong>，要么在代表性真实测试集上<strong>通过 FP64 ground-truth 规则（<code>passed=true</code>）</strong>。</p>
   <div class="note ok">
-    <p><b>严格 FP64 审计实际拦截并修正/剔除了 3 项改动：</b><code>situ_and_mul_bf16</code> / <code>split_down_and_situ_bf16</code> 的 <code>tanh.approx.f32</code>（RMSE <code>1.000009×</code> 退化）、<code>rms_norm_gated_sigmoid_bf16</code> 的 <code>tanh.approx.f32</code>（RMSE <code>1.000006×</code> 退化）均已改回无 <code>--use_fast_math</code> 下的精确 IEEE <code>tanhf()</code> / <code>expf()</code>（全部转为 <code>1.000000×</code> tie 通过且 0 stress 退化）；Wave 6D-1 的 <code>[fused_qkv_a_proj; wkv_index]</code> 权重合并在 <code>wkv_index</code> 上出现 <code>1.000005×</code> RMSE 退化，已从 <b>!44</b> 中彻底剔除。另外，外部 DeepGEMM <code>dg_w6_wt</code>（<code>466646c</code>）在 48,000 个真实 token 上<strong>严格优于原版</strong>（RMSE <code>0.9999976×</code>，<code>status=improvement</code>），因 <code>maas/vllm</code> 当前通过 CMake 锁定上游 <code>vllm-project/DeepGEMM@44cba7d2</code>，该补丁归档于<a href="#outside">表外事项</a>。</p>
+    <p><b>严格 FP64 审计实际拦截并修正/剔除了 3 项改动：</b><code>situ_and_mul_bf16</code> / <code>split_down_and_situ_bf16</code> 的 <code>tanh.approx.f32</code>（RMSE <code>1.000009×</code> 退化）、<code>rms_norm_gated_sigmoid_bf16</code> 的 <code>tanh.approx.f32</code>（RMSE <code>1.000006×</code> 退化）均已改回无 <code>--use_fast_math</code> 下的精确 IEEE <code>tanhf()</code> / <code>expf()</code>（全部转为 <code>1.000000×</code> tie 通过且 0 stress 退化）；Wave 6D-1 的 <code>[fused_qkv_a_proj; wkv_index]</code> 权重合并在 <code>wkv_index</code> 上出现 <code>1.000005×</code> RMSE 退化，已从 <b>!44</b> 中彻底剔除。另外的外部 DeepGEMM 补丁未包含在这 6 个 MR 中，仅归档于<a href="#outside">表外事项</a>。</p>
   </div>
 </section>
 
@@ -187,12 +186,12 @@ table.wide { min-width: 1120px; } table.wide td:first-child { min-width: 240px; 
       <tr>
         <td><a href="#ag-gemm-v2">1-Hop NVSwitch P2P AG-GEMM v2（hn1124 1-CE + DSA SM-AG v5 + Embed P2P RS）</a></td>
         <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/44">vllm!44</a></td>
-        <td><code>release/dataeye-k31</code><br><code>66ddbbd101</code></td>
+        <td><code>release/dataeye-k31</code><br><code>4a52c012be</code></td>
         <td class="num">消除 &gt;99% NCCL；KDA 同步等待 4.06 → 0.92 ms</td>
         <td><span class="pill ok">FP64 通过</span>（1.000000×）+ 传输逐 bit 一致</td>
         <td>随 <code>VLLM_KIMI_K3_AG_GEMM=1</code> 生效；<code>AG_GEMM_V2=0</code></td>
         <td><code>code-overlay</code>（依赖 !43 激活）</td>
-        <td><span class="pill ok">CI 通过</span>（#66377）</td>
+        <td><span class="pill ok">CI 通过</span>（#66422）</td>
       </tr>
       <tr>
         <td><a href="#moe-consolidated">MoE routed_down + shared_gate_up 原位权重合并 + 精确 Split-SiTU + 路由重叠</a></td>
@@ -206,7 +205,7 @@ table.wide { min-width: 1120px; } table.wide td:first-child { min-width: 240px; 
       </tr>
     </tbody>
   </table></div>
-  <p><b>注：</b>各 MR 单项收益不可简单相加；整栈实测数字（见<a href="#e2e">端到端对比</a>）是 6 个 MR 组合运行在 1,100 W B300 功耗上限下的真实结果。全部 6 个 MR 的 GitLab CI 流水线（<code>#66373</code>–<code>#66378</code>：<code>validate:python-lint</code>、<code>validate:python-cpu</code>、<code>validate:runtime-build-script</code>）已全部一次通过，且经过本地正序（<code>!40→!45</code>）与逆序（<code>!45→!40</code>）完整 6 分支试合并，零文本冲突、合并树逐字节完全一致。</p>
+  <p><b>注：</b>各 MR 单项收益不可简单相加；端到端实测数字（见<a href="#e2e">端到端对比</a>）是仅 vLLM 改动在原版 DeepGEMM 与 1,100 W B300 功耗上限下的保守下界。全部 6 个 MR 的 GitLab CI 流水线（<code>#66373</code>–<code>#66376</code>、<code>#66422</code>、<code>#66378</code>：<code>validate:python-lint</code>、<code>validate:python-cpu</code>、<code>validate:runtime-build-script</code>）已全部一次通过，且经过本地正序（<code>!40→!45</code>）与逆序（<code>!45→!40</code>）完整 6 分支试合并，零文本冲突、合并树逐字节完全一致。</p>
 </section>
 
 <section id="rollout">
@@ -514,49 +513,47 @@ VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=4096 # 现有开关（避免长上下文 index
 </section>
 
 <section id="e2e">
-  <h2>端到端结果（节点 70，3 组连续背靠背实测）</h2>
-  <p>全部配置在同一台热机节点 70（<code>luchen-gpu-b300-70</code>，8 × B300，TP8 / EP8 / DCP8，<code>serve_prefill.sh</code> 生产 prefill 启动参数，无 PD connector）上背靠背跑完同一套 <code>bench_prefill.sh</code>、<code>bench_real.sh</code>、<code>bench_cached.py</code>。中间列“仅 vLLM 改动（原版 DeepGEMM）”不含表外 <code>dg_w6_wt</code> 补丁，且测于加入 <code>!42 W_UV_all</code> 与 <code>!44 hn1124</code> 之前，可作为 6 个 <code>maas/vllm</code> MR 单独合入后的保守下界。</p>
+  <h2>端到端结果（节点 70，仅 vLLM 改动 vs 基线）</h2>
+  <p>两组配置在同一台热机节点 70（<code>luchen-gpu-b300-70</code>，8 × B300，TP8 / EP8 / DCP8，<code>serve_prefill.sh</code> 生产 prefill 启动参数，无 PD connector，使用镜像原版 DeepGEMM）上背靠背跑完同一套 <code>bench_prefill.sh</code>、<code>bench_real.sh</code>、<code>bench_cached.py</code>。右侧实测列不含任何表外外部仓库补丁，且测于加入 <code>!42 W_UV_all</code>（−5.08 ms）与 <code>!44 hn1124</code>（−3.14 ms 等待）之前，因此是全部 6 个 <code>maas/vllm</code> MR 合入后的<strong>保守下界</strong>。</p>
 
   <h3>吞吐与 TTFT（<code>tok/s</code> 与 <code>p50 TTFT</code>）</h3>
-  <div class="scroll"><table class="wide">
+  <div class="scroll"><table>
     <thead>
       <tr>
         <th>负载</th>
         <th class="num">基线 <code>release/dataeye-k31</code></th>
-        <th class="num">仅 vLLM 改动（原版 DeepGEMM，下界）</th>
-        <th class="num"><b>vLLM 6 个 MR + 表外 DeepGEMM <code>dg_w6_wt</code></b></th>
+        <th class="num"><b>仅 vLLM 改动（原版 DeepGEMM，下界）</b></th>
         <th class="num"><b>对基线</b></th>
       </tr>
     </thead>
     <tbody>
-      <tr><td><code>p2k</code> (c32)</td><td class="num">37,278 (1582ms)</td><td class="num">41,447 (1407ms)</td><td class="num"><b>41,962 (1386ms)</b></td><td class="num"><b>+12.57%</b></td></tr>
-      <tr><td><code>p8k</code> (c32)</td><td class="num">38,263 (6841ms)</td><td class="num">43,256 (6016ms)</td><td class="num"><b>44,442 (5875ms)</b></td><td class="num"><b>+16.15%</b></td></tr>
-      <tr><td><code>p32k</code> (c8)</td><td class="num">36,290 (6991ms)</td><td class="num">42,618 (5976ms)</td><td class="num"><b>43,575 (5839ms)</b></td><td class="num"><b>+20.08%</b></td></tr>
-      <tr><td><code>p100k</code> (c4)</td><td class="num">34,942 (11456ms)</td><td class="num">41,861 (9562ms)</td><td class="num"><b>42,730 (9343ms)</b></td><td class="num"><b>+22.29%</b></td></tr>
-      <tr><td><code>solo8k</code> (c1)</td><td class="num">32,075 (254ms)</td><td class="num">36,702 (223ms)</td><td class="num"><b>36,951 (222ms)</b></td><td class="num"><b>+15.20%</b></td></tr>
-      <tr><td><code>solo100k</code> (c1)</td><td class="num">33,338 (3005ms)</td><td class="num">39,943 (2502ms)</td><td class="num"><b>40,882 (2450ms)</b></td><td class="num"><b>+22.63%</b></td></tr>
-      <tr><td><code>r8k</code> (真实, c32)</td><td class="num">35,160 (6873ms)</td><td class="num">39,509 (6034ms)</td><td class="num"><b>40,851 (5909ms)</b></td><td class="num"><b>+16.19%</b></td></tr>
-      <tr><td><code>r32k</code> (真实, c8)</td><td class="num">36,825 (6821ms)</td><td class="num">43,072 (5821ms)</td><td class="num"><b>43,893 (5707ms)</b></td><td class="num"><b>+19.19%</b></td></tr>
+      <tr><td><code>p2k</code> (c32)</td><td class="num">37,278 (1582ms)</td><td class="num"><b>41,447 (1407ms)</b></td><td class="num"><b>+11.18%</b></td></tr>
+      <tr><td><code>p8k</code> (c32)</td><td class="num">38,263 (6841ms)</td><td class="num"><b>43,256 (6016ms)</b></td><td class="num"><b>+13.05%</b></td></tr>
+      <tr><td><code>p32k</code> (c8)</td><td class="num">36,290 (6991ms)</td><td class="num"><b>42,618 (5976ms)</b></td><td class="num"><b>+17.44%</b></td></tr>
+      <tr><td><code>p100k</code> (c4)</td><td class="num">34,942 (11456ms)</td><td class="num"><b>41,861 (9562ms)</b></td><td class="num"><b>+19.80%</b></td></tr>
+      <tr><td><code>solo8k</code> (c1)</td><td class="num">32,075 (254ms)</td><td class="num"><b>36,702 (223ms)</b></td><td class="num"><b>+14.43%</b></td></tr>
+      <tr><td><code>solo100k</code> (c1)</td><td class="num">33,338 (3005ms)</td><td class="num"><b>39,943 (2502ms)</b></td><td class="num"><b>+19.81%</b></td></tr>
+      <tr><td><code>r8k</code> (真实, c32)</td><td class="num">35,160 (6873ms)</td><td class="num"><b>39,509 (6034ms)</b></td><td class="num"><b>+12.37%</b></td></tr>
+      <tr><td><code>r32k</code> (真实, c8)</td><td class="num">36,825 (6821ms)</td><td class="num"><b>43,072 (5821ms)</b></td><td class="num"><b>+16.96%</b></td></tr>
     </tbody>
   </table></div>
 
   <h3>前缀缓存命中尾延迟（<code>bench_cached.py</code>，ms，越低越好）</h3>
-  <div class="scroll"><table class="wide">
+  <div class="scroll"><table>
     <thead>
       <tr>
         <th>负载（均值 / 中位数 ms）</th>
         <th class="num">基线 <code>release/dataeye-k31</code></th>
-        <th class="num">仅 vLLM 改动（原版 DeepGEMM，下界）</th>
-        <th class="num"><b>vLLM 6 个 MR + 表外 DeepGEMM <code>dg_w6_wt</code></b></th>
-        <th class="num"><b>对基线</b></th>
+        <th class="num"><b>仅 vLLM 改动（原版 DeepGEMM，下界）</b></th>
+        <th class="num"><b>中位数延迟变化</b></th>
       </tr>
     </thead>
     <tbody>
-      <tr><td><code>warm 64k+256</code></td><td class="num">1,905.4</td><td class="num">1,619.6</td><td class="num"><b>1,580.2</b>（复测 1,566）</td><td class="num"><b>+20.58%</b></td></tr>
-      <tr><td><code>cached_64k+1024</code></td><td class="num">128.2 / 128.2</td><td class="num">113.3 / 112.6</td><td class="num"><b>115.0 / 114.9</b></td><td class="num"><b>+11.51%</b></td></tr>
-      <tr><td><code>cached_64k+2048</code></td><td class="num">154.5 / 153.0</td><td class="num">131.6 / 131.5</td><td class="num"><b>133.0 / 131.8</b></td><td class="num"><b>+16.20%</b></td></tr>
-      <tr><td><code>cached_64k+4096</code></td><td class="num">202.4 / 202.6</td><td class="num">213.4 / 179.1</td><td class="num"><b>171.4 / 171.3</b></td><td class="num"><b>+18.06%</b></td></tr>
-      <tr><td><code>cached_64k+8192</code></td><td class="num">312.2 / 312.8</td><td class="num">261.4 / 259.9</td><td class="num"><b>256.3 / 256.4</b>（热复测）</td><td class="num"><b>+21.8%</b></td></tr>
+      <tr><td><code>warm 64k+256</code></td><td class="num">1,905.4</td><td class="num"><b>1,619.6</b></td><td class="num"><b>−15.00%</b></td></tr>
+      <tr><td><code>cached_64k+1024</code></td><td class="num">128.2 / 128.2</td><td class="num"><b>113.3 / 112.6</b></td><td class="num"><b>−12.17%</b></td></tr>
+      <tr><td><code>cached_64k+2048</code></td><td class="num">154.5 / 153.0</td><td class="num"><b>131.6 / 131.5</b></td><td class="num"><b>−14.05%</b></td></tr>
+      <tr><td><code>cached_64k+4096</code></td><td class="num">202.4 / 202.6</td><td class="num"><b>213.4 / 179.1</b></td><td class="num"><b>−11.60%</b></td></tr>
+      <tr><td><code>cached_64k+8192</code></td><td class="num">312.2 / 312.8</td><td class="num"><b>261.4 / 259.9</b></td><td class="num"><b>−16.91%</b></td></tr>
     </tbody>
   </table></div>
 </section>
@@ -622,7 +619,7 @@ VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=4096 # 现有开关（避免长上下文 index
   <h2>未验证范围</h2>
   <ul>
     <li><b>PD 分离与 Mooncake / Dynamo 路径。</b>全部端到端测试均在单机 TP8/EP8/DCP8 prefill 节点（<code>serve_prefill.sh</code>，无 PD connector）上完成；未跑 Mooncake KV 传输、Dynamo 路由或独立 decode worker 回归。</li>
-    <li><b>6 个 MR 独立合入后的整机复跑。</b>端到端表格里的最终列采集于剔除 DSA <code>[qkv_a; wkv]</code> 合并（约 0.3 ms）及切回精确 <code>tanhf</code>（在访存受限的 <code>situ</code> 核上耗时几乎一致）之前；而“仅 vLLM 改动（原版 DeepGEMM）”列已验证在原版 DeepGEMM 与精确 <code>tanhf</code> 下仍有 +11.2% ~ +19.8% 提升。6 个分支在本地已验证零冲突合并与 <code>ruff==0.14.0</code> + <code>sm_103a</code> 运行时 JIT 编译，尚未在单 MR 粒度上逐个拉起完整服务。</li>
+    <li><b>6 个 MR 合入后的整机复跑。</b><a href="#e2e">端到端表格</a>中的实测列在原版 DeepGEMM 与精确 <code>tanhf</code> 下测得（+11.2% ~ +19.8%），且早于加入 <code>!42 W_UV_all</code> 与 <code>!44 hn1124</code>，可作为保守下界；6 个分支在本地已验证零冲突合并、<code>ruff==0.14.0</code> 与 <code>sm_103a</code> 运行时 JIT 编译，但尚未在单 MR 粒度或“全部 6 个 MR + 原版 DeepGEMM”组合上单独复跑整套端到端基准。</li>
     <li><b><code>kda_onorm</code> 真实 4D 激活抓取。</b><code>rms_norm_gated_sigmoid_bf16</code> 在严格 FP64 审计中使用了 K3.1-Pro 权重里 24 个真实 KDA 层的 <code>o_norm.weight</code> 与真实捕获的注意力输出/门控张量，但未直接从 KDA 4D <code>[1, T, 12, 128]</code> 入口捕获（可后续单补一轮 4D pre-hook 复核）。</li>
     <li><b>非 B300 架构。</b>所有计时、PTX 寄存器检查与 JIT 编译均在 B300（<code>sm_103a</code>）上进行；H200（<code>sm_90a</code>）与 B200（<code>sm_100a</code>）未实测。</li>
     <li><b>模型级基准评测（MMLU / AIME / LiveCodeBench）。</b>本次完成了严格内核级 FP64 审计、4 条长/短真实文本 NLL 比对与冷热前缀 logprob 校验，未跑整套模型精度评测集。</li>
