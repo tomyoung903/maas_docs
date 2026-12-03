@@ -102,9 +102,9 @@ table.wide th, table.wide td { padding: 8px 9px; }
   <a href="#third-party">3P 算子库核心改动</a>
   <a href="#repro-3p">仓库 Fork 与构建复现</a>
   <a href="#switches">上线前提、开关与 Helm 配置</a>
-  <p>端到端实测与理论下限</p>
-  <a href="#e2e-prefill">Prefill 端到端实测</a>
-  <a href="#e2e-decode">Decode 端到端实测</a>
+  <p>单机服务实测与理论下限</p>
+  <a href="#e2e-prefill">Prefill 单机服务实测</a>
+  <a href="#e2e-decode">Decode 单机服务实测</a>
   <a href="#top15-prefill">Prefill Top-15 理论下限</a>
   <a href="#top15-decode">Decode Top-15 理论下限</a>
   <p>审计与边界</p>
@@ -121,7 +121,7 @@ table.wide th, table.wide td { padding: 8px 9px; }
 <section id="summary">
   <h2>核心结论、客户 SLO 达标与 B300 / GB300 最优 P/D 配比</h2>
   <div class="note info">
-    <p><b>术语说明 — 什么是 3P：</b>本文中的 <b>3P（Third-Party，第三方底层算子库）</b> 指独立于 <code>vLLM</code> 主仓维护的高性能 GPU 算子仓库。本次 K3.1 完整优化栈（<b>vLLM + 3P</b>）由 <code>maas/vllm</code> 的 11 个 CI 全绿 MR 与公司维护的 DeepGEMM 仓库 <a href="https://git.hpc-ai.com/maas/vllm-deepgemm"><code>maas/vllm-deepgemm</code></a>（基于 <code>vllm-project/DeepGEMM@466646c</code>，受保护 <code>prod</code> 分支 <code>1534dd6</code>，支持 HGX B300 <code>148 SMs</code> <code>EP8</code> 与 GB300 <code>152 SMs</code> <code>EP16</code>，通过 MR <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/52">!52</a> 在镜像构建时自动编译为外部 wheel 注入并接入周度上游巡检）共同构成。<i>注：下表 HGX B300 端到端实测亦叠加了 35 行 FlashInfer <code>prims_ts</code> 调优，其对端到端贡献 <code>&lt;0.2%</code>（32k 仅 <code>−1.45 ms</code>），因此不单独建 FlashInfer fork，生产交付 <code>maas/vllm</code> + <code>maas/vllm-deepgemm</code> 即可兑现 &gt;99.8% Prefill 与 100% Decode 主力收益。</i></p>
+    <p><b>术语说明 — 什么是 3P：</b>本文中的 <b>3P（Third-Party，第三方底层算子库）</b> 指独立于 <code>vLLM</code> 主仓维护的高性能 GPU 算子仓库。本次 K3.1 完整优化栈（<b>vLLM + 3P</b>）由 <code>maas/vllm</code> 的 11 个 CI 全绿 MR 与公司维护的 DeepGEMM 仓库 <a href="https://git.hpc-ai.com/maas/vllm-deepgemm"><code>maas/vllm-deepgemm</code></a>（基于 <code>vllm-project/DeepGEMM@466646c</code>，受保护 <code>prod</code> 分支 <code>1534dd6</code>，支持 HGX B300 <code>148 SMs</code> <code>EP8</code> 与 GB300 <code>152 SMs</code> <code>EP16</code>，通过 MR <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/52">!52</a> 在镜像构建时自动编译为外部 wheel 注入并接入周度上游巡检）共同构成。<i>注：下表 HGX B300 单机服务实测亦叠加了 35 行 FlashInfer <code>prims_ts</code> 调优，其对整机延迟贡献 <code>&lt;0.2%</code>（32k 仅 <code>−1.45 ms</code>），因此不单独建 FlashInfer fork，生产交付 <code>maas/vllm</code> + <code>maas/vllm-deepgemm</code> 即可兑现 &gt;99.8% Prefill 与 100% Decode 主力收益。</i></p>
   </div>
 
   <div class="lead">
@@ -444,7 +444,7 @@ table.wide th, table.wide td { padding: 8px 9px; }
       </tr>
       <tr>
         <td><b>FlashInfer 评估结论</b><br>（不单独建 Fork）</td>
-        <td>实测阶段亦验证了 2 项纯 Python CuTe-DSL 调优：(1) <code>SparseMLA prims_ts</code>（35 行，去冗余 L2 预取 + <code>184/152/48</code> 寄存器）；(2) 原生 <code>DS</code> 布局 <code>bf16</code> KDA Decode（达 <code>5.14 TB/s = 88.5%</code> HBM 下限）。因主力 <code>specialized_decode</code>（!48+!49）完全不走 FlashInfer KDA，而 <code>prims_ts</code> 端到端仅 <code>−1.45 ms</code>（<code>&lt;0.2%</code>），权衡高频 nightly 同步税后决定<b>不维护 FlashInfer fork</b>（<code>prims_ts</code> 可择机直接提交上游）。</td>
+        <td>实测阶段亦验证了 2 项纯 Python CuTe-DSL 调优：(1) <code>SparseMLA prims_ts</code>（35 行，去冗余 L2 预取 + <code>184/152/48</code> 寄存器）；(2) 原生 <code>DS</code> 布局 <code>bf16</code> KDA Decode（达 <code>5.14 TB/s = 88.5%</code> HBM 下限）。因主力 <code>specialized_decode</code>（!48+!49）完全不走 FlashInfer KDA，而 <code>prims_ts</code> 整机延迟贡献仅 <code>−1.45 ms</code>（<code>&lt;0.2%</code>），权衡高频 nightly 同步税后决定<b>不维护 FlashInfer fork</b>（<code>prims_ts</code> 可择机直接提交上游）。</td>
         <td><code>prims_ts</code>：32k 仅 <code>−1.45 ms</code>（<code>&lt;0.2%</code> E2E）。<br>主力 Decode 路径 <b>0%</b> 依赖 FlashInfer 改动。</td>
         <td><span class="pill ok">全部通过</span><br><code>prims_ts</code> <code>bitwise_tie</code>（0 diff）；KDA 16/16 <code>improvement</code></td>
       </tr>
@@ -581,8 +581,8 @@ export VLLM_ALLREDUCE_USE_FLASHINFER=1 VLLM_FLASHINFER_SHARE_GEMM_CACHE=1
 </section>
 
 <section id="e2e-prefill">
-  <h2>Prefill 端到端实测（8×B300 <code>vllm serve</code>）</h2>
-  <p>同配置（<code>TP8/EP8/DCP8, max_num_batched_tokens=16384, VLLM_KIMI_K3_AG_GEMM=1</code>）端到端实测对照：原版基线 <code>vllm_orig</code> vs. 完整优化栈（<b>vLLM + 3P</b>）：</p>
+  <h2>Prefill 单机服务实测（8×B300 真实 <code>vllm serve</code>，非跨机 PD）</h2>
+  <p>单机 8×B300 拉起完整 <code>vllm serve</code>（真实 HTTP <code>/v1/completions</code> 请求、98 层全链路，不含跨机 NIXL/Mooncake PD 传输），同配置（<code>TP8/EP8/DCP8, max_num_batched_tokens=16384, VLLM_KIMI_K3_AG_GEMM=1</code>）实测对照：原版基线 <code>vllm_orig</code> vs. 完整优化栈（<b>vLLM + 3P</b>）：</p>
   <div class="scroll"><table>
     <thead>
       <tr>
@@ -609,8 +609,11 @@ export VLLM_ALLREDUCE_USE_FLASHINFER=1 VLLM_FLASHINFER_SHARE_GEMM_CACHE=1
 </section>
 
 <section id="e2e-decode">
-  <h2>Decode 端到端实测（8×B300，2,032 MHz 零降频）</h2>
+  <h2>Decode 单机稳态服务实测（8×B300 真实 <code>vllm serve</code>，非跨机 PD，2,032 MHz 零降频）</h2>
   <p>全系列在 8×B300（<code>TP8/EP8/DCP8, nvfp4_ds_mla KV, mxfp4 indexer, DSpark q=5, VLLM_SSM_CONV_STATE_LAYOUT=DS</code>）上实测，<code>nvidia-smi</code> 确认 SM 主频全程锁定 <b><code>2,032.0 MHz</code></b>（功耗 <code>502–923 W &lt; 1,100 W</code> TDP，0% 降频）：</p>
+  <div class="note info">
+    <p><b>实测口径说明（单机真实 <code>vllm serve</code>，非 dummy-KV fake decode，亦非跨机真 PD）：</b>单机 8×B300 拉起完整 <code>vllm serve</code>（真实 HTTP <code>/v1/completions</code> 流式请求、调度器、CUDA Graph、98 层全链路 + 真实 DSpark <code>q=5</code> 投机校验与真实 <code>nvfp4_ds_mla</code> KV / <code>bf16</code> KDA 状态），不挂跨机 NIXL/Mooncake PD 连接器。为避免 chunked prefill 干扰纯 Decode，压测分两阶段按时间隔离：(1) <b>预热灌入阶段（不计时）</b>，通过真实 prefill 将上下文写入 HBM3e（<code>Shared</code> 档灌入 1 份共享长前缀；<code>Unique 32k</code> 档通过 <code>unique_resident</code> 模式为全部 <code>c</code> 条独立请求各跑一遍真实 prefill，占满 <code>c</code> 份零共享的独立 KV 块）；(2) <b>稳态 Decode 计时阶段</b>，同时并发 <code>c</code> 条带短后缀的流式请求命中各自常驻 KV 进入纯 Decode，输出吞吐按 <code>min(c, peak_running) / TPOT_p50 × 60</code> 计算（排除 TTFT，且以 <code>/metrics</code> 实测并发上限封顶）。与跨机真 PD 的剩余差异在于尚未叠加跨机 P→D NIXL RDMA KV 并发写入与 Dynamo 路由调度开销。</p>
+  </div>
   <div class="scroll"><table class="wide">
     <thead>
       <tr>
@@ -1033,7 +1036,7 @@ text{font-family:Segoe UI,Inter,Helvetica,Arial,sans-serif;fill:#1f2328}
   <h2>科学否决项与剩余硬件物理边界（避免重复试错）</h2>
   <ul>
     <li><b>已实证否决的优化假设：</b>(1) <code>KDA in_proj N=6288 → 6400</code>（128 对齐）：Prefill 反而慢 <code>+22.5 µs</code>、Decode 亦无收益；(2) <code>TP4/DP2/EP8/DCP4</code>：TPM 降 −39%、KV 容量暴跌 3×；(3) 全量 <code>EVICT_FIRST</code> 权重策略：Prefill 慢 <code>+54 µs/L</code>（仅 <code>num_m_blocks==1</code> 选择性启用有效），Decode Belady 缓存权重反而挤出 <code>l1/l2_acts</code> 慢 <code>+2.2~13.1 µs</code>；(4) <code>split_down_and_situ</code> / <code>kda_onorm</code> 中的 <code>fast_tanh</code> / <code>fast_sig</code>：未过严格 FP64；(5) 手写 CuTe-DSL NVLS <code>multimem</code> AG：比 <code>601 GB/s</code> <code>mnnvl_lamport_all_gather</code> 慢 <code>2.4–3.2 µs</code>；(6) 手写 CUDA <code>conv1d</code> 与 <code>rms_norm_gated_sigmoid</code>：慢于 L2 热的 Triton；(7) MQA-TopK 位图融合核与 <code>KDA in_proj tuned_bf16_mm</code>：在实测 TDP 下退化。</li>
-    <li><b>尚未覆盖的验证范围：</b>(1) 跨机 Mooncake/NIXL 真实 PD 联调传输（当前已全程锁定 <code>VLLM_SSM_CONV_STATE_LAYOUT=DS</code> 保证布局一致，但单机分别验证了 Prefill 与 Decode）；(2) H200（<code>sm_90a</code>）与 B200（<code>sm_100a</code>）跨架构回归；(3) 全量模型级精度评测集（MMLU-Pro / LiveCodeBench / AIME，本次已完成 26/26 内核级 FP64 审计、冷热前缀 <code>text_eq=True</code> 与 DSpark 接受率校验）；(4) GB300（<code>152 SMs</code>）<code>TP8×DP2 / EP16</code>（<code>maas/vllm-deepgemm 1534dd6</code> + <code>maas/dynamo-upstream!114</code>）：已完成宿主机 C++20 编译校验与 GitLab <code>validate:helm #66787</code> 渲染通过，仍待新镜像上线后在泰国 GB300 集群完成端到端实测及 <code>DG_MEGA_MOE_BLOCK_M</code>（<code>bm=96</code> vs <code>128</code>）最终档位实证。</li>
+    <li><b>尚未覆盖的验证范围：</b>(1) 跨机 Mooncake/NIXL 真实 PD 联调传输（当前已全程锁定 <code>VLLM_SSM_CONV_STATE_LAYOUT=DS</code> 保证布局一致，但单机分别验证了 Prefill 与 Decode）；(2) H200（<code>sm_90a</code>）与 B200（<code>sm_100a</code>）跨架构回归；(3) 全量模型级精度评测集（MMLU-Pro / LiveCodeBench / AIME，本次已完成 26/26 内核级 FP64 审计、冷热前缀 <code>text_eq=True</code> 与 DSpark 接受率校验）；(4) GB300（<code>152 SMs</code>）<code>TP8×DP2 / EP16</code>（<code>maas/vllm-deepgemm 1534dd6</code> + <code>maas/dynamo-upstream!114</code>）：已完成宿主机 C++20 编译校验与 GitLab <code>validate:helm #66787</code> 渲染通过，仍待新镜像上线后在泰国 GB300 集群完成真实 PD 实测及 <code>DG_MEGA_MOE_BLOCK_M</code>（<code>bm=96</code> vs <code>128</code>）最终档位实证。</li>
   </ul>
 </section>
 </main>
