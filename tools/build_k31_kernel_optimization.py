@@ -128,23 +128,24 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
 
 <main>
 <header>
-  <h1>Kimi-K3.1-Pro Prefill &amp; Decode Kernel 优化总览与 B300 理论下限</h1>
-  <p class="meta">更新于 2026-12-03（新加坡时间）· 完整优化栈：<code>maas/vllm</code>（<code>release/dataeye-k31</code>，11 个 CI 全绿 MR）+ <code>maas/vllm-deepgemm</code>（<code>prod</code> <code>c4ca45c</code>）· 4 节点专用 8× NVIDIA B300 SXM（<code>sm_103a</code>，TP8 / EP8 / DCP8，288 GB HBM3e，1,100 W TDP）· 保持 <code>VLLM_SSM_CONV_STATE_LAYOUT=DS</code>（Mooncake/NIXL PD 兼容）· 严格 FP64 审计 <b>26/26 全部通过</b></p>
+  <h1>Kimi-K3.1-Pro Prefill &amp; Decode Kernel 优化总览与 B300 / GB300 理论下限</h1>
+  <p class="meta">更新于 2026-12-03（新加坡时间）· 完整优化栈：<code>maas/vllm</code>（<code>release/dataeye-k31</code>，11 个 CI 全绿 MR）+ <code>maas/vllm-deepgemm</code>（<code>prod</code> <code>1534dd6</code>）· 实测平台：4 节点专用 8× NVIDIA HGX B300 SXM（<code>sm_103a</code>，148 SMs，TP8 / EP8 / DCP8）+ GB300 NVL72（152 SMs，Decode TP8×DP2 / EP16）物理推演 · 保持 <code>VLLM_SSM_CONV_STATE_LAYOUT=DS</code> · 严格 FP64 审计 <b>26/26 全部通过</b></p>
 </header>
 
 <section id="summary">
-  <h2>核心结论、客户 SLO 达标与无限 B300 池最优 P/D 配比</h2>
+  <h2>核心结论、客户 SLO 达标与 B300 / GB300 最优 P/D 配比</h2>
   <div class="note info">
-    <p><b>术语说明 — 什么是 3P：</b>本文中的 <b>3P（Third-Party，第三方底层算子库）</b> 指独立于 <code>vLLM</code> 主仓维护的高性能 GPU 算子仓库。本次 K3.1 完整优化栈（<b>vLLM + 3P</b>）由 <code>maas/vllm</code> 的 11 个 CI 全绿 MR 与公司维护的 DeepGEMM 仓库 <a href="https://git.hpc-ai.com/maas/vllm-deepgemm"><code>maas/vllm-deepgemm</code></a>（基于 <code>vllm-project/DeepGEMM@466646c</code>，受保护 <code>prod</code> 分支 <code>c4ca45c</code>，通过 MR <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/52">!52</a> 在镜像构建时自动编译为外部 wheel 注入并接入周度上游巡检）共同构成。<i>注：下表端到端实测亦叠加了 35 行 FlashInfer <code>prims_ts</code> 调优，其对端到端贡献 <code>&lt;0.2%</code>（32k 仅 <code>−1.45 ms</code>），因此不单独建 FlashInfer fork，生产交付 <code>maas/vllm</code> + <code>maas/vllm-deepgemm</code> 即可兑现 &gt;99.8% Prefill 与 100% Decode 主力收益。</i></p>
+    <p><b>术语说明 — 什么是 3P：</b>本文中的 <b>3P（Third-Party，第三方底层算子库）</b> 指独立于 <code>vLLM</code> 主仓维护的高性能 GPU 算子仓库。本次 K3.1 完整优化栈（<b>vLLM + 3P</b>）由 <code>maas/vllm</code> 的 11 个 CI 全绿 MR 与公司维护的 DeepGEMM 仓库 <a href="https://git.hpc-ai.com/maas/vllm-deepgemm"><code>maas/vllm-deepgemm</code></a>（基于 <code>vllm-project/DeepGEMM@466646c</code>，受保护 <code>prod</code> 分支 <code>1534dd6</code>，支持 HGX B300 <code>148 SMs</code> <code>EP8</code> 与 GB300 <code>152 SMs</code> <code>EP16</code>，通过 MR <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/52">!52</a> 在镜像构建时自动编译为外部 wheel 注入并接入周度上游巡检）共同构成。<i>注：下表 HGX B300 端到端实测亦叠加了 35 行 FlashInfer <code>prims_ts</code> 调优，其对端到端贡献 <code>&lt;0.2%</code>（32k 仅 <code>−1.45 ms</code>），因此不单独建 FlashInfer fork，生产交付 <code>maas/vllm</code> + <code>maas/vllm-deepgemm</code> 即可兑现 &gt;99.8% Prefill 与 100% Decode 主力收益。</i></p>
   </div>
 
   <div class="lead">
     <div><span class="big">Prefill +20.1% ~ +23.5%</span><span class="cap">单台 8×B300 未命中输入吞吐：<code>p32k</code> <code>2.20M → 2.64M TPM</code>（<code>36,644 → 44,010 tok/s</code>，<b>+20.1%</b>）；<code>p100k</code> <code>2.11M → 2.61M TPM</code>（<code>35,243 → 43,526 tok/s</code>，<b>+23.5%</b>）；<code>solo100k</code> <code>2.97 → 2.40 s</code>；32k 墙钟 <code>1,001 → 810 ms</code>（−19.1%）。</span></div>
     <div><span class="big">Decode +75.3% ~ +92.4%</span><span class="cap">单台 8×B300 输出吞吐：严格 <code>TPOT P50 ≤ 18 ms</code> <code>384.4k → 674.0k TPM</code>（<code>c=192</code>，<code>17.09 ms</code>，<b>+75.3%</b>）；<code>≤20 ms</code> <code>384.4k → 736.4k TPM</code>（<code>c=224</code>，<code>18.25 ms</code>，<b>+91.6%</b>）；100k 准入 <code>~330k → 635.0k TPM</code>（<b>+92.4%</b>）；<code>c=1</code> <code>5.16 → 3.63 ms</code>（−29.7%）。</span></div>
-    <div><span class="big">B300 池单机综合 +38% ~ +59%</span><span class="cap">因 D 侧增幅远大于 P 侧，无限 B300 池下的最优 P/D 配比全面向 P 侧右移（如 PPIO <code>1.86P:1D → 2.97P:1D</code>、DE 100k <code>2.34P:1D → 3.65P:1D</code>、Yanjia <code>0.28P:1D → 0.41P:1D</code>），大幅压缩 D 节点占比并抬升全池每台 B300 均摊产出。</span></div>
+    <div><span class="big">池单机综合：B300 +38%~59% · GB300 +21%~28%</span><span class="cap">B300 8 卡实测最优配比全面右移（PPIO <code>1.86P:1D → 2.97P:1D</code>、Yanjia <code>0.28P:1D → 0.41P:1D</code>）；GB300 16 卡 <code>EP16</code> NVLink5 推演单组 <code>D16</code> 达 <code>~1.48M–1.69M TPM</code>，72 卡整柜预期形态 PPIO/DE 为 <b><code>7×P8+1×D16</code></b>、Yanjia 为 <b><code>3×P8+3×D16</code></b>。</span></div>
     <div><span class="big">2.4% / 4.4% 距物理下限</span><span class="cap">Tier-2 满频单测与 knock-out 证明：<b>Decode R256 仅余 <code>2.4%</code> 开源软件差距</b>（MegaMoE 达 HBM3e 权重下限 <b>91.3%</b>）；<b>Prefill 仅余 <code>4.4%</code></b>（集中于 MegaMoE 路由偏斜与 HGX V/F 分档）。</span></div>
   </div>
 
+  <h3>HGX B300（单机 8 卡 <code>EP8</code> 实测）：客户 SLO、TPM 与无限池最优 P/D 配比</h3>
   <div class="scroll"><table class="wide">
     <colgroup>
       <col style="width:15%">
@@ -187,15 +188,59 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
     </tbody>
   </table></div>
 
+  <h3>GB300 NVL72（16 卡 <code>EP16</code> Decode 物理推演）：TPM 收益与预期部署形态</h3>
+  <p><b>注 — 建模推演与实测边界说明：</b>以下 GB300 NVL72 数据为<b>基于 8×B300（<code>sm_103a, 2,032 MHz</code>）实测 trace 的一阶物理推演</b>（尚待 GB300 现网实机压测校准）。GB300 将 72 卡（<code>18 托盘 × 4 卡</code>）置于同一 NVLink 5 域内，<b>Prefill</b> 沿用 8 卡实例（<code>1×P8 = 2 托盘</code>，<code>TP8/EP8/DCP8</code>，保守锚定 B300 实测未命中速率；152 SMs 与 1,400 W TDP 仍有额外余量），<b>Decode</b> 沿用现网 16 卡组（<code>1×D16 = 4 托盘</code>，<code>TP8×DP2/EP16/DCP8</code>）：路由专家减半（<code>112 → 56/卡</code>）使单卡权重降 <code>−84.2 GiB</code>（原版 <code>EP16</code> 即享 <code>~110+ GiB</code> KV，不受 B300 <code>c=88</code> KV 锁死），同时把 92 层 MegaMoE HBM3e 权重读下限从 <code>20.90 ms</code> 砍半至 <code>10.45 ms</code>（叠加 <code>maas/vllm-deepgemm prod 1534dd6</code> 与 <code>!41/!47–!49/!51</code> 后每步净降 <b><code>~9.6 ms</code></b>，<code>TPOT</code> 再降 <b><code>~2.4 ms</code></b>，将 <code>c=224–256/DP</code> 推入 <code>≤18 ms</code> 档）。</p>
+  <div class="scroll"><table class="wide">
+    <colgroup>
+      <col style="width:15%">
+      <col style="width:22%">
+      <col style="width:24%">
+      <col style="width:24%">
+      <col style="width:15%">
+    </colgroup>
+    <thead>
+      <tr>
+        <th>客户 / 流量形态</th>
+        <th>优化前：GB300 现网 Stock <code>EP16</code><br><span style="font-weight:400">（推演 · <code>GEMM_RS=0</code>, 原版内核）</span></th>
+        <th>优化后：GB300 <code>vLLM + 3P</code> <code>EP16</code><br><span style="font-weight:400">（推演 · <code>1534dd6 + !41/47–49/51</code>）</span></th>
+        <th>无限池最优比与 72 卡整柜预期部署形态<br><span style="font-weight:400">（1 柜 = 18 托盘；现网泰集为 <code>5×P8+2×D16</code>）</span></th>
+        <th>推演 TPM 收益</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Yanjia 新客户（最严档）</b><span class="sub-line"><code>32k / 1,000 / 95%</code>（<i>R</i> = 1.60）<br><code>TPOT P50 ≤ 18 ms</code></span></td>
+        <td><code>P8</code>：<code>2.20M</code> 未命中/min<br><code>D16</code>：<code>~1.32M</code> 输出/min（<code>~660k</code>/8卡，<code>c=192/DP = 384/组</code>，<code>P50 ~17.5 ms</code>）<span class="sub-line">池均摊/8卡：<code>445.9k</code> 输出（<code>14.72M</code> 总 TPM）</span></td>
+        <td><code>P8</code>：<b><code>2.64M</code></b> 未命中/min<br><code>D16</code>：<b><code>~1.69M</code></b> 输出/min（<code>~845k</code>/8卡，<code>c=224–256/DP = 448–512/组</code>，<code>P50 ~15.8–17.9 ms</code>）<span class="sub-line">池均摊/8卡：<b><code>558.8k</code></b> 输出（<b><code>18.44M</code></b> 总 TPM）</span></td>
+        <td>最优 GPU 比：<code>0.48P:1D → <b>0.51P:1D</b></code><br>实例比：<code>P8:D16 ≈ <b>1.0 : 1</b></code>（P 占 33.9%）<br>整柜推荐：<b><code>3×P8 + 3×D16</code></b>（<code>6P+12D</code> 托盘，单柜推演 <b><code>~163M</code></b> 总 TPM；现网 <code>10P8D</code> 在该形态缺 D）</td>
+        <td><span class="pill ok">推演超额达标</span><br>池均摊 <b>+25.3%</b><span class="sub-line">D16 +28.0% vs Stock<br>单卡 D +25.4% vs B300 优化</span></td>
+      </tr>
+      <tr>
+        <td><b>DE（DataEye）100k 准入 + 常规</b><span class="sub-line"><code>100k / 1,000 / 85%</code>（<i>R</i> = 15.0）<br><code>100k TPOT P99 ≤ 30 ms</code></span></td>
+        <td><code>P8</code>：<code>2.11M</code> 未命中/min<br><code>D16</code>：<code>~1.02M</code> 输出/min（<code>~510k</code>/8卡，<code>100k c=160/DP = 320/组</code>，<code>P99 ~29.5 ms</code>）<span class="sub-line">池均摊/8卡：<code>110.3k</code> 输出（<code>11.15M</code> 总 TPM）</span></td>
+        <td><code>P8</code>：<b><code>2.61M</code></b> 未命中/min<br><code>D16</code>：<b><code>~1.48M</code></b> 输出/min（<code>~740k</code>/8卡，<code>100k c=256/DP = 512/组</code>，<code>P99 ~27.5–28.5 ms</code>）<span class="sub-line">池均摊/8卡：<b><code>140.9k</code></b> 输出（<b><code>14.24M</code></b> 总 TPM）</span></td>
+        <td>最优 GPU 比：<code>3.62P:1D → <b>4.25P:1D</b></code><br>实例比：<code>P8:D16 ≈ <b>8.5 : 1</b></code>（P 占 81.0%）<br>整柜推荐：<b><code>7×P8 + 1×D16</code></b>（<code>14P+4D</code> 托盘，单柜推演 <b><code>~123M</code></b> 总 TPM；双柜可配 <code>15×P8+2×D16</code>）</td>
+        <td><span class="pill ok">推演全项通过</span><br>池均摊 <b>+27.7%</b><span class="sub-line">D16 +45.1% vs Stock<br>单卡 D +16.5% vs B300 优化</span></td>
+      </tr>
+      <tr>
+        <td><b>PPIO 吞吐档</b><span class="sub-line"><code>32k / 300 / 90%</code>（<i>R</i> = 10.67）<br><code>TPOT P50 &lt; 25 ms</code></span></td>
+        <td><code>P8</code>：<code>2.20M</code> 未命中/min<br><code>D16</code>：<code>~1.34M</code> 输出/min（<code>~670k</code>/8卡，<code>c=256/DP = 512/组</code>，<code>P50 ~22.1 ms</code>）<span class="sub-line">池均摊/8卡：<code>157.7k</code> 输出（<code>16.98M</code> 总 TPM）</span></td>
+        <td><code>P8</code>：<b><code>2.64M</code></b> 未命中/min<br><code>D16</code>：<b><code>~1.69M</code></b> 输出/min（<code>~845k</code>/8卡，<code>c=256/DP = 512/组</code>，<code>P50 ~17.9 ms</code>，仍余 ~7 ms 裕量待放宽 <code>c&gt;256</code>）<span class="sub-line">池均摊/8卡：<b><code>191.4k</code></b> 输出（<b><code>20.61M</code></b> 总 TPM）</span></td>
+        <td>最优 GPU 比：<code>3.25P:1D → <b>3.41P:1D</b></code><br>实例比：<code>P8:D16 ≈ <b>6.8 : 1</b></code>（P 占 77.3%）<br>整柜推荐：<b><code>7×P8 + 1×D16</code></b>（<code>14P+4D</code> 托盘，单柜推演 <b><code>~182M</code></b> 总 TPM；较现网 <code>10P8D</code> 释放 1 组 D 给 P）</td>
+        <td><span class="pill ok">推演全项通过</span><br>池均摊 <b>+21.4%</b><span class="sub-line">D16 +26.1% vs Stock<br>单卡 D +14.7% vs B300 优化</span></td>
+      </tr>
+    </tbody>
+  </table></div>
+
   <div class="math-box">
-    <b>无限 B300 池最优 P/D 配比与单机均摊吞吐换算口径（实测单机 TPM 与推定流量分离）：</b>
+    <b>无限 GPU 池最优 P/D 配比与单机均摊吞吐换算口径（实测数据与推演口径严格分离）：</b>
     <div class="math-eq">
       <span><i>R</i> = <span class="frac"><span class="num"><i>I</i> · (1 − <i>h</i>)</span><span class="den"><i>O</i></span></span></span>
-      <span><span class="frac"><span class="num"><i>n</i><sub>P</sub></span><span class="den"><i>n</i><sub>D</sub></span></span><sup>*</sup> = <span class="frac"><span class="num"><i>R</i> · <i>T</i><sub>D</sub></span><span class="den"><i>T</i><sub>P</sub></span></span></span>
-      <span>均摊每台 B300 输出 TPM = <span class="frac"><span class="num"><i>T</i><sub>P</sub> · <i>T</i><sub>D</sub></span><span class="den"><i>T</i><sub>P</sub> + <i>R</i> · <i>T</i><sub>D</sub></span></span></span>
-      <span>总计费 TPM/台 = <span class="frac"><span class="num"><i>I</i> + <i>O</i></span><span class="den"><i>O</i></span></span> · 输出 TPM/台</span>
+      <span><span class="frac"><span class="num"><i>n</i><sub>P</sub></span><span class="den"><i>n</i><sub>D</sub></span></span><sup>*</sup> = <span class="frac"><span class="num"><i>R</i> · <i>T</i><sub>D,8</sub></span><span class="den"><i>T</i><sub>P,8</sub></span></span></span>
+      <span>GB300 实例比 <span class="frac"><span class="num"><i>N</i><sub>P8</sub></span><span class="den"><i>N</i><sub>D16</sub></span></span><sup>*</sup> = 2 · <span class="frac"><span class="num"><i>n</i><sub>P</sub></span><span class="den"><i>n</i><sub>D</sub></span></span><sup>*</sup></span>
+      <span>均摊每 8 卡输出 TPM = <span class="frac"><span class="num"><i>T</i><sub>P,8</sub> · <i>T</i><sub>D,8</sub></span><span class="den"><i>T</i><sub>P,8</sub> + <i>R</i> · <i>T</i><sub>D,8</sub></span></span></span>
     </div>
-    其中 <i>I</i> 为请求总输入长度、<i>h</i> 为前缀缓存命中率、<i>O</i> 为输出长度（十进制 1k = 1,000），<i>T</i><sub>P</sub> 为单台 8×B300 Prefill 节点实测未命中输入 TPM（<code>p32k</code> <code>2.20M → 2.64M</code>、<code>p100k</code> <code>2.11M → 2.61M</code>，与基线 2P2D 实测单 P <code>2.15M</code> 一致），<i>T</i><sub>D</sub> 为单台 8×B300 Decode 节点在该客户 TPOT SLO 内实测最大输出 TPM。<i>注：PPIO（<code>32k/300/90%</code>）与 DE 的 <code>100k/85%</code> 为飞书群实测/明确指标，DE 输出 <code>1,000</code> 与 Yanjia 形态（<code>32k/1,000/95%</code>）为基于飞书历史基线的推定值；实网 P/D 配比还需叠加跨机 NIXL KV 传输与突发排队余量。</i>
+    其中 <i>I</i> 为总输入长度、<i>h</i> 为缓存命中率、<i>O</i> 为输出长度（1k = 1,000），<i>T</i><sub>P,8</sub> 与 <i>T</i><sub>D,8</sub> 均以<b>每 8 GPU 当量</b>计：B300 表全部采用实测单机 8×B300 数据（<code>p32k 2.20M → 2.64M</code>、<code>p100k 2.11M → 2.61M</code>）；GB300 表为物理推演（<code>1×D16 = 2 × T<sub>D,8</sub></code>），72 卡 NVL72 整柜部署按 <code>2·N<sub>P8</sub> + 4·N<sub>D16</sub> = 18</code> 托盘量子化取总吞吐最大档。<i>注：PPIO（<code>32k/300/90%</code>）与 DE <code>100k/85%</code> 为飞书群实测/明确指标，DE 输出 <code>1,000</code> 与 Yanjia（<code>32k/1,000/95%</code>）为推定流量；实网还需计入跨机 NIXL KV 传输与突发排队余量。</i>
   </div>
 
   <div class="two-col">
@@ -221,8 +266,8 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
 </section>
 
 <section id="parallelism">
-  <h2>Decode 并行策略与显存容量定论（单机 8×B300）</h2>
-  <p>在锁定最严客户 SLO（<code>TPOT P50 ≤ 18 ms</code>、<code>100k P99 ≤ 30 ms</code>）与单机 8×B300（<code>275,040 MiB/GPU</code>，<code>gmu=0.95</code>）条件下，三种并行/显存切分策略的端到端实测对照如下：</p>
+  <h2>Decode 并行策略与显存容量定论（HGX B300 8 卡 vs GB300 16 卡）</h2>
+  <p>在锁定最严客户 SLO（<code>TPOT P50 ≤ 18 ms</code>、<code>100k P99 ≤ 30 ms</code>）与单卡 <code>275,040 MiB</code> 显存条件下，HGX B300 实测对照与 GB300 NVL72（152 SMs / 72 卡统一 NVLink 5 域）16 卡推演结论如下：</p>
   <div class="scroll"><table>
     <thead>
       <tr>
@@ -261,7 +306,25 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
         <td class="num"><b><code>256</code></b>（2.9× 扩容）</td>
         <td class="num"><b><code>674.0k</code></b>（<code>c=192</code>，+75.3%）</td>
         <td class="num"><b><code>492.6k TPM</code></b>（<code>c=128</code>，<code>36.2k</code>）</td>
-        <td><span class="pill ok">唯一最优解</span>（兼得 2.9× 容量与满载吞吐）</td>
+        <td><span class="pill ok">B300 唯一最优解</span>（8 卡 NVLink 域内兼得 2.9× 容量与吞吐）</td>
+      </tr>
+      <tr>
+        <td><b>HGX B300 跨机 16 卡</b>（<code>TP8×DP2 / EP16</code>，<code>deepep_v2</code>，飞书基线实测）</td>
+        <td class="num"><code>~132 GiB</code></td>
+        <td class="num"><code>~110+ GiB</code></td>
+        <td class="num"><code>c=16</code> 即破 SLO</td>
+        <td class="num">TPOT <b>+40%</b></td>
+        <td class="num">严重受限</td>
+        <td><span class="pill bad">B300 实测否决</span>（<code>MegaMoE</code> 跨 IB 无法启动，跨机 IB A2A 每步 <code>+3 ms</code>）</td>
+      </tr>
+      <tr>
+        <td><b>GB300 NVL72 主力推演（vLLM + 3P <code>1534dd6</code>）：<code>TP8×DP2 / EP16</code>（4 托盘 16 卡，<code>SHARD=0/1</code> 可选）</b></td>
+        <td class="num"><b><code>~132 / 112 GiB</code></b></td>
+        <td class="num"><b><code>~110–130 GiB</code></b></td>
+        <td class="num"><b><code>512/组</code></b>（<code>256/DP</code>）</td>
+        <td class="num"><b><code>~1.69M/组</code></b>（推演 <code>~845k/8卡</code>）</td>
+        <td class="num">KV 无瓶颈</td>
+        <td><span class="pill ok">GB300 推荐主力</span>（NVLink5 域内权重减半、<code>1534dd6</code> 解锁 152 SM <code>EP16</code>）</td>
       </tr>
     </tbody>
   </table></div>
@@ -388,8 +451,8 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
     </thead>
     <tbody>
       <tr>
-        <td><b><a href="https://git.hpc-ai.com/maas/vllm-deepgemm"><code>maas/vllm-deepgemm</code></a></b><br><code>dev == prod == c4ca45c</code><br>基线 <code>vllm-project/DeepGEMM@466646c</code><br>（13 个源码文件）</td>
-        <td><b>Prefill MegaMoE：</b><code>bm=240, sbm=24, 6s</code>（门控 <code>M≥490</code>）+ 零栅栏 Combine + Bresenham <code>24:14</code>（<code>W=5</code>）+ L2 <code>16dp256b2x</code> + <code>st.global.wt.v4</code> + 融合 <code>kWithRMSNorm</code>。<br><b>Decode MegaMoE：</b><code>union(expert_token_count, smem_d)</code> 省 <code>4 KB</code> SMEM，解锁 11 级 <code>bm=16/32</code>、10 级 <code>bm=80</code>、9 级 <code>bm=96</code> + 紧凑 TMA 参数（<code>−7.9 KB CONSTANT[0]</code>）+ <b><code>−948.44 MiB/GPU</code> SymmBuffer 瘦身</b>（<code>token_align=16</code> when <code>num_shared==0</code>）+ <code>kOptRMSNorm</code>。<br><b>DSA Indexer：</b>4-WG SM103a <code>sm100_mqa_logits</code>（<code>BLOCK_Q=3, SPLIT_KV=512, s=5, EVICT_LAST</code>）+ <code>A_nws_2x_fix</code> Weyl 抖动全局 8192 <code>bf16_gvr_topk</code>。</td>
+        <td><b><a href="https://git.hpc-ai.com/maas/vllm-deepgemm"><code>maas/vllm-deepgemm</code></a></b><br><code>dev == prod == 1534dd6</code><br>基线 <code>vllm-project/DeepGEMM@466646c</code><br>（13 个源码文件）</td>
+        <td><b>Prefill MegaMoE：</b><code>bm=240, sbm=24, 6s</code>（门控 <code>M≥490</code>）+ 零栅栏 Combine + Bresenham <code>24:14</code>（<code>W=5</code>）+ L2 <code>16dp256b2x</code> + <code>st.global.wt.v4</code> + 融合 <code>kWithRMSNorm</code>。<br><b>Decode MegaMoE：</b><code>union(expert_token_count, smem_d)</code> 省 <code>4 KB</code> SMEM，<code>num_sms ≥ 148</code>（兼顾 B300 148 &amp; GB300 152 SM）+ 按 <code>num_expected_tokens</code> 缩放适配 <code>EP8/EP16/EP32</code>，解锁 11 级 <code>bm=16/32</code>、10 级 <code>bm=80</code>、9 级 <code>bm=96</code>、8 级 <code>bm=128</code> + 紧凑 TMA 参数（<code>−7.9 KB CONSTANT[0]</code>）+ <b><code>−948.44 MiB/GPU</code> SymmBuffer 瘦身</b>（<code>token_align=16</code> when <code>num_shared==0</code>）+ <code>kOptRMSNorm</code>。<br><b>DSA Indexer：</b>4-WG SM103a <code>sm100_mqa_logits</code>（<code>BLOCK_Q=3, SPLIT_KV=512, s=5, EVICT_LAST</code>）+ <code>A_nws_2x_fix</code> Weyl 抖动全局 8192 <code>bf16_gvr_topk</code>。</td>
         <td>Prefill <code>real_code</code>：<code>1,175 → 990 µs/L</code>（<b>−15.8%</b>）；GEMM <b><code>2,972 TFLOPS</code></b>（82% TDP 峰值），Combine <b><code>7.35 TB/s</code></b>（94% HBM3e）。<br>Decode <code>M=1..160</code>：<b>−20.2% ~ −30.2%</b> vs vendored（实测 <code>c=256</code> <code>32.81 → 22.89 ms</code>，达多块 HBM3e 权重下限 <b>91.3%</b>）。<br>4-WG MQA：<b><code>3,975 TFLOPS</code></b>（<b>86.3%</b> 原始 FP8×FP4 峰值）；Top-K <code>0</code> 回退。</td>
         <td><span class="pill ok">全部通过</span><br>Prefill 64/64 <code>improvement</code>；Decode 8/8 <code>passed: true</code>；MQA+TopK <code>0.982×</code> max_abs 改善</td>
       </tr>
@@ -416,7 +479,7 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
       </tr>
       <tr>
         <td><a href="https://git.hpc-ai.com/maas/vllm-deepgemm"><code>maas/vllm-deepgemm</code></a>（项目 <code>#107</code>）</td>
-        <td><code>dev == prod == c4ca45c0e43d</code><br>基线 <code>vllm-project/DeepGEMM@466646c</code></td>
+        <td><code>dev == prod == 1534dd6e6109</code><br>基线 <code>vllm-project/DeepGEMM@466646c</code></td>
         <td>私有仓库，<code>dev</code> 默认不保护，<code>prod</code> 受保护（仅 Maintainer，禁止强推），<code>maas/vllm</code> 已加入 CI job-token 白名单，根目录含完整 <code>MAAS_FORK.md</code>。后续上游同步采用 <code>merge</code>（不 rebase）保持 <code>prod</code> 可快进。</td>
       </tr>
       <tr>
@@ -433,10 +496,10 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
 
 # 2. 在 GitLab CI 手动触发 build:runtime-image（默认自动解析 maas/vllm-deepgemm prod）：
 #    - 常规滚动构建（跟随 prod）：保留 VLLM_DEEPGEMM_BRANCH=prod、VLLM_DEEPGEMM_COMMIT=""
-#    - 冻结发布分支固定 SHA：设置 VLLM_DEEPGEMM_COMMIT=c4ca45c0e43da4d276f6a480c1e8137fbb10c19a
+#    - 冻结发布分支固定 SHA：设置 VLLM_DEEPGEMM_COMMIT=1534dd6e61095b7b26485b443b9594cbb25a3e9f
 #    构建阶段自动通过 BuildKit secret (CI_JOB_TOKEN) 拉取 maas/vllm-deepgemm，
 #    在复用缓存的 base 阶段编出 cp310-abi3 wheel，安装至 maas-verified-runtime 并盖章：
-#      LABEL ai.vllm_deepgemm.build.commit="c4ca45c0e43da4d276f6a480c1e8137fbb10c19a"
+#      LABEL ai.vllm_deepgemm.build.commit="1534dd6e61095b7b26485b443b9594cbb25a3e9f"
 #    且在镜像导出前强制断言 deep_gemm 解析自 site-packages（而非 vendored third_party）。
 
 # 3. 镜像内快速校验（容器启动前/后均可执行）：
@@ -460,7 +523,11 @@ export VLLM_ALLREDUCE_USE_FLASHINFER=1 VLLM_FLASHINFER_SHARE_GEMM_CACHE=1
 # vllm serve 额外参数：
 #   --mamba-ssm-cache-dtype bfloat16 --use-replayssm --max-num-batched-tokens 1280 --max-num-seqs 256
 #   --max-cudagraph-capture-size 1280 --additional-config '{{"decode_backend":"latency_specialized"}}'
-# max_num_batched_tokens=1280 -> 自动跳过 Prefill 专用 W_UV_all 与 Frost 预热，省 0.76 GiB/GPU KV + 2.5 min 启动</code></pre>
+# max_num_batched_tokens=1280 -> 自动跳过 Prefill 专用 W_UV_all 与 Frost 预热，省 0.76 GiB/GPU KV + 2.5 min 启动
+
+# 3. GB300 NVL72 Decode 16 卡差异（4 托盘 TP8×DP2 / EP16，需 maas/vllm-deepgemm prod >= 1534dd6）
+#   - 拓扑/显存：data-parallel-size=2，nodeCount=4，gpu-memory-utilization=0.92，all2all-backend=allgather_reducescatter
+#   --additional-config '{{"decode_backend":"latency_specialized"}}' 即可，其余 GEMM_RS=1 等开关完全通用</code></pre>
 </section>
 
 <section id="e2e-prefill">
