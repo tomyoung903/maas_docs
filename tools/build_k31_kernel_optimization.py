@@ -115,7 +115,7 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
   <a href="#vllm-mrs">vLLM 侧 MR 清单（11 个）</a>
   <a href="#third-party">3P 算子库核心改动</a>
   <a href="#repro-3p">仓库 Fork 与构建复现</a>
-  <a href="#switches">上线前提、开关与 Helm 配置</a>
+  <a href="#switches">上线前提与部署入口</a>
   <p>单机服务实测与理论下限</p>
   <a href="#e2e-prefill">Prefill 单机服务实测</a>
   <a href="#e2e-decode">Decode 单机服务实测</a>
@@ -490,7 +490,7 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
       <tr>
         <td><a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/114"><code>maas/dynamo-upstream!114</code></a>（部署 Helm）</td>
         <td><code>release/dataeye-k3</code>（<code>f379e65</code>）<br>CI <code>validate:helm #66787</code> / <code>#66788</code> 全绿</td>
-        <td>在 <code>_vllm.tpl</code>、<code>values.yaml</code> 与 <code>render-vllm-infx-parity.py</code> 接入 <code>vllmKimiK3AgGemm</code>；更新 GB300 <code>EP16</code> 配置（<code>prod-kimi-k31-gb300-tai-pd-mxfp4-4p2d.yaml</code>、<code>dev-kimi-k31-gb300-tai-pd-mxfp4-4p4d.yaml</code>）；新增 HGX B300 <code>EP8</code> 配置（<code>dev-kimi-k31-b300-shanghai-pd-mxfp4-1p1d.yaml</code>）。</td>
+        <td>在 <code>_vllm.tpl</code>、<code>values.yaml</code> 与 <code>render-vllm-infx-parity.py</code> 接入 <code>vllmKimiK3AgGemm</code>；更新 GB300 <code>EP16</code> 配置（<code>prod-kimi-k31-gb300-taiguo-pd-mxfp4-10p8d-wideep.yaml</code>、<code>dev-kimi-k31-gb300-taiguo-pd-mxfp4-4p4d-wideep.yaml</code>）；新增 HGX B300 <code>EP8</code> 配置（<code>dev-kimi-k31-b300-shanghai-pd-mxfp4-1p1d.yaml</code>）。</td>
       </tr>
     </tbody>
   </table></div>
@@ -517,81 +517,11 @@ python3 -c 'import importlib.metadata as m, deep_gemm; print(m.version("deep_gem
 </section>
 
 <section id="switches">
-  <h2>上线前提、开关与 Helm 部署配置</h2>
+  <h2>上线前提与部署入口</h2>
   <div class="note">
     <p><b>严格分阶段上线前提（Rollout Prerequisites）：</b>必须按顺序完成前置构建后再变更 Helm 配置——<b>(1)</b> 合入全部 11 个 <code>maas/vllm</code> MR（<code>!40–!45</code>、<code>!47–!49</code>、<code>!51</code>、<code>!52</code>）至 <code>release/dataeye-k31</code>；<b>(2)</b> 使用 <code>maas/vllm-deepgemm</code> <code>prod &gt;= 1534dd6</code> 重新构建统一运行时镜像；<b>(3)</b> 确认新镜像就绪后，再合入部署 <a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/114"><code>maas/dynamo-upstream!114</code></a>（严格先 <code>dev-*</code> 验证，后 <code>prod-*</code> 灰度）。<b>兼容告警：</b>在未合入上述 MR 的旧镜像上提前启用 Decode <code>additionalConfig: {{"decode_backend": "latency_specialized"}}</code> 或 <code>vllmEnableGemmRs="1"</code>，容器启动将直接抛出 <code>ValueError</code> 并终止。</p>
   </div>
-  <div class="note info">
-    <p><b>全量复用现有 <code>maas/vllm</code> 开关（零新增必填 flag）：</b>本次部署未引入任何新的必填启动参数；核心 Kernel 优化在合入分支中默认开启，且保留 <code>=0</code> kill switch 用于快速回退。Helm MR <code>maas/dynamo-upstream!114</code> 仅通过既有 <code>_vllm.tpl</code> / <code>values.yaml</code> 字段按机型下发并行度与环境变量。</p>
-  </div>
-  <div class="scroll"><table class="wide">
-    <colgroup>
-      <col style="width:17%">
-      <col style="width:31%">
-      <col style="width:31%">
-      <col style="width:21%">
-    </colgroup>
-    <thead>
-      <tr>
-        <th>Helm / 启动维度</th>
-        <th>GB300 NVL72 · <code>EP16</code><br><span class="sub-line"><code>prod-*-tai-pd-mxfp4-4p2d</code> / <code>dev-*-4p4d</code></span></th>
-        <th>HGX B300 SXM · <code>EP8</code><br><span class="sub-line"><code>dev-kimi-k31-b300-shanghai-pd-mxfp4-1p1d.yaml</code></span></th>
-        <th>说明与生效前置</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><b>节点与并行拓扑</b></td>
-        <td>Decode <code>nodeCount: 4</code>（4 托盘×4 GPU = 16 卡），<code>TP8 × DP2 / EP16</code>（<code>data-parallel-size: 2</code>）</td>
-        <td>Decode <code>nodeCount: 1</code>（单机 8× SXM GPU），<code>TP8 / EP8 / DCP8</code>（<code>DP=1</code>）</td>
-        <td>依据机器 NVLink 域划分；GB300 需 <code>1534dd6</code> 适配 <code>152 SMs</code> 与 <code>EP16</code></td>
-      </tr>
-      <tr>
-        <td><b>All2All 与显存配额</b></td>
-        <td><code>all2all-backend: allgather_reducescatter</code>；<code>gpu-memory-utilization: 0.92</code></td>
-        <td><code>all2all-backend: allgather_reducescatter</code>；<code>gpu-memory-utilization: 0.95</code></td>
-        <td>Decode <code>max-num-batched-tokens: 1280</code> 自动跳过 Prefill 预热</td>
-      </tr>
-      <tr>
-        <td><b>AG+GEMM 融合开关</b></td>
-        <td><code>vllmKimiK3AgGemm: "1"</code>（渲染 <code>VLLM_KIMI_K3_AG_GEMM=1</code>）</td>
-        <td><code>vllmKimiK3AgGemm: "1"</code>（渲染 <code>VLLM_KIMI_K3_AG_GEMM=1</code>）</td>
-        <td>复用 <code>maas/vllm</code> 既有环境变量（<code>!43</code>/<code>!44</code>，Prefill 主生效）</td>
-      </tr>
-      <tr>
-        <td><b>Decode 专化后端 &amp; GEMM-RS</b></td>
-        <td><code>additionalConfig: {{"decode_backend": "latency_specialized"}}</code> + <code>vllmEnableGemmRs: "1"</code></td>
-        <td><code>additionalConfig: {{"decode_backend": "latency_specialized"}}</code> + <code>vllmEnableGemmRs: "1"</code></td>
-        <td><b>强依赖新镜像</b>；旧镜像触发启动 <code>ValueError</code></td>
-      </tr>
-      <tr>
-        <td><b>共享专家分片 / 直连通信 / SSM</b></td>
-        <td><code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT=1</code>、<code>VLLM_USE_DIRECT_DCP_*=1</code>、<code>VLLM_ALLREDUCE_USE_FLASHINFER=1</code>、<code>VLLM_SSM_CONV_STATE_LAYOUT=DS</code></td>
-        <td>同左，配合 <code>--mamba-ssm-cache-dtype bfloat16 --use-replayssm</code> 与 <code>--max-cudagraph-capture-size 1280</code></td>
-        <td>全部默认开启（均含 <code>=0</code> kill switch），锁定 <code>DS</code> 保证 PD 状态兼容</td>
-      </tr>
-    </tbody>
-  </table></div>
-  <pre><code># 1. Prefill 节点推荐配置（基于 maas/vllm + maas/vllm-deepgemm 统一镜像，无需额外 PYTHONPATH）
-export VLLM_SSM_CONV_STATE_LAYOUT=DS
-export VLLM_KIMI_K3_AG_GEMM=1
-export VLLM_FASTSAFETENSORS_QUEUE_SIZE=-1
-# max_num_batched_tokens=16384 -> 自动启用 KDA Frost 预热 (!40)、W_UV_all 预反分片 (!42) 与融合 kWithRMSNorm (!51)
-
-# 2. Decode 节点推荐主力配置（HGX B300 EP8 / dev-kimi-k31-b300-shanghai-pd-mxfp4-1p1d.yaml）
-export VLLM_SSM_CONV_STATE_LAYOUT=DS
-export VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT=1
-export VLLM_ENABLE_GEMM_RS=1
-export VLLM_USE_DIRECT_DCP_A2A=1 VLLM_USE_DIRECT_DCP_KV_GATHER=1 VLLM_USE_DIRECT_DCP_Q_GATHER=1
-export VLLM_ALLREDUCE_USE_FLASHINFER=1 VLLM_FLASHINFER_SHARE_GEMM_CACHE=1
-# vllm serve 额外参数（需已合入 11 MR 的新镜像，否则 additional-config / GEMM_RS 触发启动 ValueError）：
-#   --mamba-ssm-cache-dtype bfloat16 --use-replayssm --max-num-batched-tokens 1280 --max-num-seqs 256
-#   --max-cudagraph-capture-size 1280 --additional-config '{{"decode_backend":"latency_specialized"}}'
-# max_num_batched_tokens=1280 -> 自动跳过 Prefill 专用 W_UV_all 与 Frost 预热，省 0.76 GiB/GPU KV + 2.5 min 启动
-
-# 3. GB300 NVL72 Decode 16 卡 Helm 差异（prod-*-4p2d / dev-*-4p4d，需 maas/vllm-deepgemm prod >= 1534dd6）
-#   - 拓扑/显存：nodeCount=4，data-parallel-size=2，EP16，gpu-memory-utilization=0.92，all2all-backend=allgather_reducescatter
-#   - 通过 maas/dynamo-upstream!114 统一下发 vllmKimiK3AgGemm="1"、vllmEnableGemmRs="1" 与 latency_specialized</code></pre>
+  <p><b>部署配置单一事实来源：</b>全部运行时开关（均复用 <code>maas/vllm</code> 既有 flag，零新增必填参数；核心 Kernel 优化默认开启且保留 <code>=0</code> kill switch）及机型拓扑差异已统一收敛至 <a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/114"><code>maas/dynamo-upstream!114</code></a>，直接以其中的 release YAML 为准，本文不再重复维护环境变量与 CLI 拷贝：GB300 NVL72（<code>EP16</code>）见 <code>prod-kimi-k31-gb300-taiguo-pd-mxfp4-10p8d-wideep.yaml</code> 与 <code>dev-kimi-k31-gb300-taiguo-pd-mxfp4-4p4d-wideep.yaml</code>；HGX B300（<code>EP8</code>）见 <code>dev-kimi-k31-b300-shanghai-pd-mxfp4-1p1d.yaml</code>。</p>
 </section>
 
 <section id="e2e-prefill">
