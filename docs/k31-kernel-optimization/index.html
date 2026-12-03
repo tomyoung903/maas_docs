@@ -100,8 +100,7 @@ table.wide th, table.wide td { padding: 8px 9px; }
   <p>完整工程交付</p>
   <a href="#vllm-mrs">vLLM 侧 MR 清单（11 个）</a>
   <a href="#third-party">3P 算子库核心改动</a>
-  <a href="#repro-3p">仓库 Fork 与构建复现</a>
-  <a href="#switches">上线前提与部署入口</a>
+  <a href="#repro-3p">仓库交付与上线步骤</a>
   <p>单机服务实测与理论下限</p>
   <a href="#e2e-prefill">Prefill 单机服务实测</a>
   <a href="#e2e-decode">Decode 单机服务实测</a>
@@ -453,7 +452,7 @@ table.wide th, table.wide td { padding: 8px 9px; }
 </section>
 
 <section id="repro-3p">
-  <h2>仓库 Fork 治理、镜像构建与复现指南</h2>
+  <h2>仓库交付与上线步骤</h2>
   <p>全部优化均以正式 GitLab 仓库、受保护分支与 CI 全绿 MR 交付，彻底取代手工补丁与临时 <code>PYTHONPATH</code> 覆盖：</p>
   <div class="scroll"><table>
     <thead><tr><th>仓库 / 组件</th><th>分支与修订</th><th>治理与自动化策略</th></tr></thead>
@@ -480,34 +479,16 @@ table.wide th, table.wide td { padding: 8px 9px; }
       </tr>
     </tbody>
   </table></div>
-  <pre><code># 1. 在 maas/vllm 合入全部 11 个 CI 全绿 MR 至目标分支 release/dataeye-k31：
-#    Prefill: !40, !41, !42, !43, !44, !45
-#    Decode:  !47, !48, !49
-#    3P 接入: !51 (kWithRMSNorm 特性自探测), !52 (build_runtime.sh 外部 wheel 构建)
-
-# 2. 在 GitLab CI 手动触发 build:runtime-image（默认自动解析 maas/vllm-deepgemm prod）：
-#    - 常规滚动构建（跟随 prod）：保留 VLLM_DEEPGEMM_BRANCH=prod、VLLM_DEEPGEMM_COMMIT=""
-#    - 冻结发布分支固定 SHA：设置 VLLM_DEEPGEMM_COMMIT=1534dd6e61095b7b26485b443b9594cbb25a3e9f
-#    构建阶段自动通过 BuildKit secret (CI_JOB_TOKEN) 拉取 maas/vllm-deepgemm，
-#    在复用缓存的 base 阶段编出 cp310-abi3 wheel，安装至 maas-verified-runtime 并盖章：
-#      LABEL ai.vllm_deepgemm.build.commit="1534dd6e61095b7b26485b443b9594cbb25a3e9f"
-#    且在镜像导出前强制断言 deep_gemm 解析自 site-packages（而非 vendored third_party）。
-
-# 3. 镜像内快速校验（容器启动前/后均可执行）：
-python3 -c 'import importlib.metadata as m, deep_gemm; print(m.version("deep_gemm"), deep_gemm.__file__)'
-
-# 4. 严格按前置依赖分阶段部署 maas/dynamo-upstream!114（切勿在旧镜像上先行上线）：
-#    Stage A: 合入全部 11 个 maas/vllm MR（!40-!45, !47-!49, !51, !52）至 release/dataeye-k31
-#    Stage B: 使用 maas/vllm + maas/vllm-deepgemm prod (>= 1534dd6) 重建并发布统一运行时镜像
-#    Stage C: 新镜像就绪后，再合入 maas/dynamo-upstream!114，先部署 dev-* 验证通过再推 prod-*</code></pre>
-</section>
-
-<section id="switches">
-  <h2>上线前提与部署入口</h2>
+  <h3 id="switches">上线步骤（严格按序执行）</h3>
+  <ol>
+    <li><b>合入 <code>maas/vllm</code> 11 个 MR：</b>将 <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/40">!40</a>–<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/45">!45</a>、<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/47">!47</a>–<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/49">!49</a>、<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/51">!51</a>、<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/52">!52</a> 合并至 <code>release/dataeye-k31</code>（核心优化默认开启，均复用既有开关且保留 <code>=0</code> kill switch）。</li>
+    <li><b>构建并发布新运行时镜像：</b>在 <code>maas/vllm</code> 的 <code>release/dataeye-k31</code> GitLab CI 手动触发 <code>build:runtime-image</code>，流水线默认自动拉取 <code>maas/vllm-deepgemm</code> <code>prod</code>（当前 <code>1534dd6</code>）编入新镜像（如需冻结固定版本可传 <code>VLLM_DEEPGEMM_COMMIT=1534dd6e61095b7b26485b443b9594cbb25a3e9f</code>）。</li>
+    <li><b>合入部署 MR 并先发 <code>dev-*</code> 验证：</b>新镜像就绪后，将 <a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/114"><code>maas/dynamo-upstream!114</code></a> 合入 <code>release/dataeye-k3</code>，更新镜像 tag 后部署 dev 验证（GB300 <code>EP16</code>：<code>dev-kimi-k31-gb300-taiguo-pd-mxfp4-4p4d-wideep.yaml</code>；HGX B300 <code>EP8</code>：<code>dev-kimi-k31-b300-shanghai-pd-mxfp4-1p1d.yaml</code>）。</li>
+    <li><b>部署 <code>prod-*</code> 灰度上线：</b>dev 验证通过后，部署 <code>prod-kimi-k31-gb300-taiguo-pd-mxfp4-10p8d-wideep.yaml</code>。</li>
+  </ol>
   <div class="note">
-    <p><b>严格分阶段上线前提（Rollout Prerequisites）：</b>必须按顺序完成前置构建后再变更 Helm 配置——<b>(1)</b> 合入全部 11 个 <code>maas/vllm</code> MR（<code>!40–!45</code>、<code>!47–!49</code>、<code>!51</code>、<code>!52</code>）至 <code>release/dataeye-k31</code>；<b>(2)</b> 使用 <code>maas/vllm-deepgemm</code> <code>prod &gt;= 1534dd6</code> 重新构建统一运行时镜像；<b>(3)</b> 确认新镜像就绪后，再合入部署 <a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/114"><code>maas/dynamo-upstream!114</code></a>（严格先 <code>dev-*</code> 验证，后 <code>prod-*</code> 灰度）。<b>兼容告警：</b>在未合入上述 MR 的旧镜像上提前启用 Decode <code>additionalConfig: {"decode_backend": "latency_specialized"}</code> 或 <code>vllmEnableGemmRs="1"</code>，容器启动将直接抛出 <code>ValueError</code> 并终止。</p>
+    <p><b>依赖告警：</b>切勿跳过步骤 1–2 直接部署 <code>maas/dynamo-upstream!114</code>——在旧镜像上启用 Decode <code>additionalConfig: {"decode_backend": "latency_specialized"}</code> 或 <code>vllmEnableGemmRs="1"</code> 会直接触发启动 <code>ValueError</code>。</p>
   </div>
-  <p><b>部署配置单一事实来源：</b>全部运行时开关（均复用 <code>maas/vllm</code> 既有 flag，零新增必填参数；核心 Kernel 优化默认开启且保留 <code>=0</code> kill switch）及机型拓扑差异已统一收敛至 <a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/114"><code>maas/dynamo-upstream!114</code></a>，直接以其中的 release YAML 为准，本文不再重复维护环境变量与 CLI 拷贝：GB300 NVL72（<code>EP16</code>）见 <code>prod-kimi-k31-gb300-taiguo-pd-mxfp4-10p8d-wideep.yaml</code> 与 <code>dev-kimi-k31-gb300-taiguo-pd-mxfp4-4p4d-wideep.yaml</code>；HGX B300（<code>EP8</code>）见 <code>dev-kimi-k31-b300-shanghai-pd-mxfp4-1p1d.yaml</code>。</p>
 </section>
 
 <section id="e2e-prefill">
