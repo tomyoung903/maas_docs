@@ -119,12 +119,12 @@ table.wide th, table.wide td { padding: 8px 9px; }
 <main>
 <header>
   <h1>Kimi-K3.1-Pro 1P1D PD 开销优化、MR 清单与部署 Flags 指南</h1>
-  <p class="meta"><b>架构：</b>8×B300 Prefill + 8×B300 Decode（TP8/EP8/DCP8 + DSpark + NixlConnector Push + 8×800G IB） · <b>代码基准：</b><code>maas/vllm</code> <code>release/dataeye-k31</code> · <b>验证时间：</b>2026-12-15 ~ 12-16（SGT）</p>
+  <p class="meta"><b>架构：</b>8×B300 Prefill + 8×B300 Decode（TP8/EP8/DCP8 + DSpark + NixlConnector Push + 8×800G IB） · <b>代码基准：</b><code>maas/vllm</code> <code>release/dataeye-k31</code> · <code>maas/dynamo-upstream</code> <code>release/dataeye-k3</code> · <b>验证时间：</b>2026-12-15 ~ 12-17（SGT）</p>
 </header>
 
 <section id="summary">
   <h2>核心结论、客户 SLO 达标与单机基线对比</h2>
-  <p>在完成单机 Prefill / Decode Kernel 优化（见 <a href="../k31-kernel-optimization/">Kimi-K3.1-Pro 单机 Kernel 优化总览</a>）之后，本文档聚焦于<b>真实双机 1P1D PD 分离场景下隐藏的系统与调度开销</b>（NIXL 同歩推进停顿、Decode 端 DFlash 假回退导致的 0% 本地前缀命中、DCP ShardQ workspace 并发上限、Prefill 冗余共享专家通信与 Python GC 尖刺）。通过 <b>3 个新开源侧 MR（<code>!86</code> / <code>!87</code> / <code>!88</code>，联测 <code>!83</code>）</b> 叠加精准的 <b>Prefill / Decode 差异化 Flags</b>，在同集群 8×B300 1P1D 上消除了几乎全部跨机 PD 吞吐损耗。</p>
+  <p>在完成单机 Prefill / Decode Kernel 优化（见 <a href="../k31-kernel-optimization/">Kimi-K3.1-Pro 单机 Kernel 优化总览</a>）之后，本文档聚焦于<b>真实双机 1P1D PD 分离场景下隐藏的系统与调度开销</b>（NIXL 同歩推进停顿、Decode 端 DFlash 假回退导致的 0% 本地前缀命中、DCP ShardQ workspace 并发上限、Prefill 冗余共享专家通信与 Python GC 尖刺）。通过 <b>3 个 <code>maas/vllm</code> MR（<code>!86</code> / <code>!87</code> / <code>!88</code>，联测 <code>!83</code>）+ 1 个 <code>maas/dynamo-upstream</code> MR（<code>!163</code>）</b> 叠加精准的 <b>Prefill / Decode 差异化 Flags</b>，在同集群 8×B300 1P1D 上消除了几乎全部跨机 PD 吞吐损耗。</p>
 
   <div class="lead">
     <div>
@@ -199,13 +199,13 @@ table.wide th, table.wide td { padding: 8px 9px; }
 </section>
 
 <section id="mrs">
-  <h2>PD 开销优化完整 MR 清单（<code>maas/vllm → release/dataeye-k31</code>）</h2>
-  <p>本次直接解决跨机 PD 分离性能损耗的 3 个新 MR（<code>!86</code>、<code>!87</code>、<code>!88</code>）全部基于最新 <code>origin/release/dataeye-k31</code> 拉出并通过容器内单元测试；此外联测包含同阶段关联 MR <code>!83</code> 及 1 项待合入运行时 GC 补丁。</p>
+  <h2>PD 开销优化完整 MR 清单（<code>maas/vllm</code> + <code>maas/dynamo-upstream</code>）</h2>
+  <p>本次直接解决跨机 PD 分离性能损耗包含 3 个 <code>maas/vllm</code> MR（<code>!86</code>、<code>!87</code>、<code>!88</code>，基于 <code>origin/release/dataeye-k31</code>）与 1 个纯 Dynamo 侧 GC 冻结 MR（<a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/163"><code>maas/dynamo-upstream!163</code></a>，基于 <code>origin/release/dataeye-k3</code>，<code>maas/vllm</code> 零改动），均已通过单元测试与 CI 检查；此外联测包含同阶段关联 MR <code>!83</code>。</p>
   <div class="scroll"><table class="wide">
     <thead>
       <tr>
         <th>角色</th>
-        <th>MR（<code>maas/vllm</code>）</th>
+        <th>仓库 / MR</th>
         <th>分支 / Head SHA</th>
         <th>改动文件与核心机制</th>
         <th>开关 / 生效方式</th>
@@ -215,7 +215,7 @@ table.wide th, table.wide td { padding: 8px 9px; }
     <tbody>
       <tr>
         <td><span class="pill info">Prefill</span><br>NIXL Push</td>
-        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/86"><b>!86</b></a></td>
+        <td><code>maas/vllm</code><br><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/86"><b>!86</b></a></td>
         <td><code>tom/k31-nixl-same-step-push</code><br><code>dcbf98d314</code></td>
         <td>
           5 个源码 + 1 个单测：<br>
@@ -228,7 +228,7 @@ table.wide th, table.wide td { padding: 8px 9px; }
       </tr>
       <tr>
         <td><span class="pill ok">Decode</span><br>Prefix Cache</td>
-        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/87"><b>!87</b></a></td>
+        <td><code>maas/vllm</code><br><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/87"><b>!87</b></a></td>
         <td><code>tom/k31-fix-dflash-decode-prefix-hit</code><br><code>f48283d5fa</code></td>
         <td>
           1 个源码 + 1 个单测：<br>
@@ -239,7 +239,7 @@ table.wide th, table.wide td { padding: 8px 9px; }
       </tr>
       <tr>
         <td><span class="pill info">Prefill</span><br>ShardQ 并发</td>
-        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/88"><b>!88</b></a></td>
+        <td><code>maas/vllm</code><br><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/88"><b>!88</b></a></td>
         <td><code>tom/k31-dcp-shardq-workspace-env</code><br><code>61cb7949d1</code></td>
         <td>
           2 个源码 + 1 个单测：<br>
@@ -251,7 +251,7 @@ table.wide th, table.wide td { padding: 8px 9px; }
       </tr>
       <tr>
         <td><span class="pill info">Prefill</span><br>同测关联 MR</td>
-        <td><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/83"><b>!83</b></a></td>
+        <td><code>maas/vllm</code><br><a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/83"><b>!83</b></a></td>
         <td><code>yhs/k31-shardq-no-sync</code><br><code>fdb04ff8c8</code><br>（作者 <code>yanghesen</code>）</td>
         <td>
           • <code>vllm/v1/attention/ops/shardq.py</code>：预建并缓存 NumPy/async-H2D <code>_push_rows()</code> 索引张量，移除每层 <code>torch.tensor</code> / <code>torch.cat</code> 引发的 D2H 主线程同步（保留双缓冲奇偶 slot 屏障）。
@@ -260,14 +260,17 @@ table.wide th, table.wide td { padding: 8px 9px; }
         <td><span class="pill ok">CI #70322 全绿</span><br>Bundle 1–3 实测已包含此改动</td>
       </tr>
       <tr>
-        <td><span class="pill warn">P + D</span><br>未提 MR 补丁</td>
-        <td><i>待决定归属仓库</i></td>
-        <td>运行时注入<br>（<code>EngineCore.__init__</code>）</td>
+        <td><span class="pill ok">P + D</span><br>三进程 GC 冻结</td>
+        <td><code>maas/dynamo-upstream</code><br><a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/163"><b>!163</b></a></td>
+        <td><code>tom/vllm-serving-gc-policy</code><br><code>ff4b985629</code></td>
         <td>
-          • <code>vllm/v1/engine/core.py</code>：在 <code>freeze_gc_heap()</code> 后安全尝试调用 <code>dynamo.vllm.gc_policy.start_gc_policy()</code>（配合 CLI <code>FpmGcWorkerExtension</code> 将 EngineCore 主进程 GC 也冻结，避免仅冻结 Worker 却漏掉 EngineCore 进程导致 25–75 ms 偶发卡顿）。
+          3 个源码 + 2 个单测（纯 Dynamo 侧实现，<code>maas/vllm</code> 零改动，对齐 <code>maas/dynamo!333</code> 边界并完全取代原 <code>vllm/v1/engine/core.py</code> 运行时补丁）：<br>
+          • <code>components/src/dynamo/vllm/gc_policy.py</code>：新增可选非负整数环境变量 <code>DYN_FPM_GC_YOUNG_THRESHOLD</code> / <code>DYN_FPM_GC_GEN1_THRESHOLD</code>（适配 Python 3.14 增量 gen1 停顿，停止时恢复完整 3-tuple 阈值）。<br>
+          • <code>components/src/dynamo/vllm/gc_scheduler.py</code>：新增 <code>FpmGcScheduler(AsyncScheduler)</code> 在 <code>EngineCore</code> 启动时按 env 冻结 GC（兼容 sync/async 模式，异常非致命降级）。<br>
+          • <code>components/src/dynamo/vllm/main.py</code>：<code>setup_vllm_engine()</code> 在非 <code>benchmark_mode</code> 下启动 <code>MainProcess</code> GC 策略，覆盖 Worker + EngineCore + MainProcess 三进程。
         </td>
-        <td><b>需配合 Flag</b>：<br><code>DYN_FPM_GC_POLICY="freeze"</code> + <code>--worker-extension-cls</code></td>
-        <td><span class="pill ok">线上验证</span><br>Decode <code>40,406</code> 步 <code>99.93% ≤ 50 ms</code>，<code>100% ≤ 75 ms</code></td>
+        <td><b>需在 P + D 设 Flags</b>：<br><code>DYN_FPM_GC_POLICY="freeze"</code><br>+ <code>--worker-extension-cls dynamo.vllm.gc_policy.FpmGcWorkerExtension</code><br>+ <code>--scheduler-cls dynamo.vllm.gc_scheduler.FpmGcScheduler</code><br><span style="color:var(--muted);font-size:12px">Python 3.14 可选调优：<code>DYN_FPM_GC_YOUNG_THRESHOLD="20000"</code>，<code>DYN_FPM_GC_GEN1_THRESHOLD="0"</code></span></td>
+        <td><span class="pill ok">CI #71558 全绿</span><br><code>test_gc_policy.py</code>（14/14）与 <code>test_vllm_unit.py</code> <code>MainProcess</code> 用例在 WSL Py 3.12 与 Pod Py 3.14 + 真 <code>vllm</code> 全过；<code>validate:lightweight</code> ✅。<br>线上 1P1D：Decode <code>40,406</code> 步 <code>99.93% ≤ 50 ms</code>，<code>100% ≤ 75 ms</code></td>
       </tr>
     </tbody>
   </table></div>
@@ -305,9 +308,9 @@ table.wide th, table.wide td { padding: 8px 9px; }
       <tr>
         <td><span class="pill info">新增 (ADD)</span></td>
         <td><b>Prefill + Decode</b></td>
-        <td><code>--worker-extension-cls</code><br>+ Env <code>DYN_FPM_GC_POLICY</code></td>
-        <td>无 → <code>dynamo.vllm.gc_policy.FpmGcWorkerExtension</code><br>+ Env <b><code>"freeze"</code></b></td>
-        <td>冻结推理 Worker（及配合补丁后的 <code>EngineCore</code>）Python 分代垃圾回收，消除 <code>50–150 ms+</code> Stop-the-World GC 尖刺，确保 Decode TPOT P99 稳定在 <code>9–10.6 ms</code>（<code>40,406</code> 步 <code>99.93% ≤ 50 ms</code>）。</td>
+        <td><code>--worker-extension-cls</code><br>+ <code>--scheduler-cls</code><br>+ Env <code>DYN_FPM_GC_POLICY</code></td>
+        <td>无 → <code>dynamo.vllm.gc_policy.FpmGcWorkerExtension</code><br>+ <code>dynamo.vllm.gc_scheduler.FpmGcScheduler</code><br>+ Env <b><code>"freeze"</code></b><br><span style="color:var(--muted);font-size:12px">（Python 3.14 可选：<code>DYN_FPM_GC_YOUNG_THRESHOLD="20000"</code>，<code>DYN_FPM_GC_GEN1_THRESHOLD="0"</code>）</span></td>
+        <td>依赖 <a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/163"><b>maas/dynamo-upstream!163</b></a>。通过 <code>--worker-extension-cls</code>（Worker）、<code>--scheduler-cls FpmGcScheduler</code>（<code>EngineCore</code>）与 <code>setup_vllm_engine()</code>（<code>MainProcess</code>）在纯 Dynamo 侧完成<b>三进程全覆盖 GC 冻结</b>（<code>maas/vllm</code> 零改动），消除 <code>50–150 ms+</code> Stop-the-World 与 <code>25–75 ms</code> EngineCore/增量 gen1 尖刺，确保 Decode TPOT P99 稳定在 <code>9–10.6 ms</code>（<code>40,406</code> 步 <code>99.93% ≤ 50 ms</code>）。</td>
       </tr>
       <tr>
         <td><span class="pill ok">开启 (TURN ON)</span></td>
@@ -340,7 +343,7 @@ table.wide th, table.wide td { padding: 8px 9px; }
 
 <section id="yaml-diff">
   <h2>完整部署 YAML Diff（对比基线）</h2>
-  <p>以下为 <code>prefill</code> 与 <code>decode</code> 两个 <code>mainContainer</code> 相对于标准上海 1P1D 基线 YAML 的最小增量 Diff（合并 <code>!86</code>/<code>!87</code>/<code>!88</code>/<code>!83</code> 后直接生效）：</p>
+  <p>以下为 <code>prefill</code> 与 <code>decode</code> 两个 <code>mainContainer</code> 相对于标准上海 1P1D 基线 YAML 的最小增量 Diff（合并 <code>maas/vllm</code> <code>!86</code>/<code>!87</code>/<code>!88</code>/<code>!83</code> 与 <code>maas/dynamo-upstream!163</code> 后直接生效）：</p>
   <div class="two-col">
     <div class="card">
       <h3>Prefill（8×B300）Diff</h3>
@@ -351,6 +354,7 @@ table.wide th, table.wide td { padding: 8px 9px; }
       ...
       --enable-cumem-allocator \
 +     --worker-extension-cls dynamo.vllm.gc_policy.FpmGcWorkerExtension \
++     --scheduler-cls dynamo.vllm.gc_scheduler.FpmGcScheduler \
       --trust-remote-code \
       ...
 -     --kernel-config '{"enable_flashinfer_autotune":false,"sparse_indexer_topk_backend":"deep_select"}' \
@@ -361,6 +365,10 @@ table.wide th, table.wide td { padding: 8px 9px; }
 +     value: "0"
 +   - name: DYN_FPM_GC_POLICY
 +     value: "freeze"
++   - name: DYN_FPM_GC_YOUNG_THRESHOLD    # Python 3.14 可选调优
++     value: "20000"
++   - name: DYN_FPM_GC_GEN1_THRESHOLD     # Python 3.14 可选调优（禁自动 gen1）
++     value: "0"
 +   - name: VLLM_DCP_SHARDQ_WORKSPACE_MAX_TOKENS
 +     value: "4194304"</code></pre>
     </div>
@@ -373,6 +381,7 @@ table.wide th, table.wide td { padding: 8px 9px; }
       ...
       --enable-cumem-allocator \
 +     --worker-extension-cls dynamo.vllm.gc_policy.FpmGcWorkerExtension \
++     --scheduler-cls dynamo.vllm.gc_scheduler.FpmGcScheduler \
       --trust-remote-code \
       ...
 -     --kernel-config '{"enable_flashinfer_autotune":false,"sparse_indexer_topk_backend":"deep_select"}' \
@@ -381,7 +390,11 @@ table.wide th, table.wide td { padding: 8px 9px; }
     - name: VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT
       value: "1"    # ⚠ Decode 必须保留 "1"！
 +   - name: DYN_FPM_GC_POLICY
-+     value: "freeze"</code></pre>
++     value: "freeze"
++   - name: DYN_FPM_GC_YOUNG_THRESHOLD    # Python 3.14 可选调优
++     value: "20000"
++   - name: DYN_FPM_GC_GEN1_THRESHOLD     # Python 3.14 可选调优（禁自动 gen1）
++     value: "0"</code></pre>
     </div>
   </div>
 </section>
@@ -790,10 +803,10 @@ table.wide th, table.wide td { padding: 8px 9px; }
       <ul>
         <li>优先合入已全绿的 <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/87"><code>!87</code></a>（Decode 前缀命中修复）及关联 <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/83"><code>!83</code></a>；</li>
         <li>对 <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/86"><code>!86</code></a> 与 <a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/88"><code>!88</code></a> 各补跑一次 <code>ruff check &amp;&amp; ruff format</code> 使 <code>validate:python-lint</code> 转绿后合入；</li>
-        <li>确认 <code>dynamo.vllm.gc_policy.start_gc_policy()</code> 在 <code>EngineCore.__init__</code>（或 Dynamo 侧入口）保持启用以配合 <code>DYN_FPM_GC_POLICY="freeze"</code>。</li>
+        <li>合入 <code>maas/dynamo-upstream</code>（<code>release/dataeye-k3</code>）的 <a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/163"><code>!163</code></a>（CI <code>#71558</code> 已全绿），使纯 Dynamo 侧覆盖 Worker、<code>EngineCore</code> 与 <code>MainProcess</code> 三进程 GC 冻结。</li>
       </ul>
     </li>
-    <li><b>更新部署 Values / YAML Flags：</b>按上节 Diff 为 Prefill 开启 <code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT="0"</code> 与 <code>VLLM_DCP_SHARDQ_WORKSPACE_MAX_TOKENS="4194304"</code>，双端添加 <code>FpmGcWorkerExtension</code> + <code>DYN_FPM_GC_POLICY="freeze"</code>，开启 <code>enable_flashinfer_autotune: true</code> 并默认保持 <code>--gpu-memory-utilization 0.92–0.93</code>（仅在 Prefill L1 命中率确认为瓶颈且经多模态/1M 长文 soak test 验证后再考虑单独上调 Prefill 至 <code>0.95</code>；切记保留 Decode <code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT="1"</code>）。</li>
+    <li><b>更新部署 Values / YAML Flags：</b>按上节 Diff 为 Prefill 开启 <code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT="0"</code> 与 <code>VLLM_DCP_SHARDQ_WORKSPACE_MAX_TOKENS="4194304"</code>，双端添加 <code>--worker-extension-cls dynamo.vllm.gc_policy.FpmGcWorkerExtension</code>、<code>--scheduler-cls dynamo.vllm.gc_scheduler.FpmGcScheduler</code> 与 <code>DYN_FPM_GC_POLICY="freeze"</code>（Python 3.14 可选附带 <code>DYN_FPM_GC_YOUNG_THRESHOLD="20000"</code> / <code>DYN_FPM_GC_GEN1_THRESHOLD="0"</code>），开启 <code>enable_flashinfer_autotune: true</code> 并默认保持 <code>--gpu-memory-utilization 0.92–0.93</code>（仅在 Prefill L1 命中率确认为瓶颈且经多模态/1M 长文 soak test 验证后再考虑单独上调 Prefill 至 <code>0.95</code>；切记保留 Decode <code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT="1"</code>）。</li>
     <li><b>上线后 Prometheus / Grafana 核对项：</b>
       <ul>
         <li>Decode <code>vllm:prefix_cache_hits_total / queries_total</code> 脱离 <code>0%</code>（在缓存会话场景可稳定命中）；</li>
