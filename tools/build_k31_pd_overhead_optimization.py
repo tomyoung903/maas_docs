@@ -307,7 +307,7 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
         <td><b>仅 Prefill</b><br><span class="pill warn nowrap">Decode 必须保持 1</span></td>
         <td><code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT</code></td>
         <td><code>"1"</code> → <b><code>"0"</code></b><br>（Decode 仍维持 <code>"1"</code>）</td>
-        <td>Prefill 为 SP 长序列（8k–16k token/step），设为 <code>0</code> 复制轻量 <code>shared_expert</code> 权重后每层零集合通信，整网每步省去 <b>120 次 NVLink AllGather/ReduceScatter</b>：<code>solo_cold_100k −8.7%</code>（2,759→2,519 ms），<code>cached_64k+4k −12.5%</code>，<code>cold_32k</code> 跃升至 <b>44,526 tok/s</b>。Decode 批量小需带宽分摊，<b>必须维持 <code>"1"</code></b>。</td>
+        <td>Prefill 为 SP 长序列（8k–16k token/step），设为 <code>0</code> 复制轻量 <code>shared_expert</code> 权重后每层零集合通信，整网每步省去 <b>120 次 NVLink AllGather/ReduceScatter</b>：<code>solo_cold_100k −8.7%</code>（2,759→2,519 ms），<code>cached_64k+4k −12.5%</code>，<code>cold_32k</code> 跃升至 <b>44,526 tok/s</b>。Decode 批量小需带宽分摊，<b>必须维持 <code>"1"</code></b>。<br><span style="color:var(--muted);font-size:12.5px"><b>与前文一致性与容量权衡：</b>上游 <code>vllm/envs.py</code> 默认值即为 <code>"0"</code> 且明确注释该开关仅面向 P/D 中的 Decode 实例（<i>"intended for decode instances in a P/D disaggregated deployment, not for prefill"</i>）；<code>k31-kernel-optimization</code> 也仅在 Decode 并行选型中推荐 <code>=1</code>，因此此处仅对 Prefill 改回 <code>"0"</code> 是纠正基线 YAML 的误抄，与前文推荐<b>零矛盾</b>。需留意 Prefill 复制权重会多占约 <code>20–22.6 GiB/GPU</code> 显存并等量压缩本地 L1 prefix-cache 池：除非线上工作集恰好卡在该 L1 容量悬崖且缺乏高速 L2/L3 卸载（例如 95% 命中区间 <code>+1%</code> 命中率可抵消约 <code>20%</code> 未命中算力，足以超过 <code>~9–12%</code> 单步延迟优势），否则无论冷启动还是高缓存流量均应设为 <code>"0"</code>。</span></td>
       </tr>
       <tr>
         <td><span class="pill info">新增 (ADD)</span></td>
@@ -331,11 +331,11 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
         <td>允许 FlashInfer 在 warmup / CUDA Graph 捕获期间选择最优核配置，消除部分默认回退慢路径（注意与共享编译缓存目录配合避免重复搜索）。</td>
       </tr>
       <tr>
-        <td><span class="pill warn">调大 (TUNE UP)</span></td>
+        <td><span class="pill ok">保持默认 (KEEP / 可选)</span></td>
         <td><b>Prefill + Decode</b></td>
         <td><code>--gpu-memory-utilization</code></td>
-        <td><code>0.93</code> → <b><code>0.95</code></b></td>
-        <td>释放额外 2% HBM（约 5.7 GB/卡），在预留 <code>4M</code> ShardQ workspace 后，仍使 Prefill KV 容量达 <b>11.95M tokens（11.39×）</b>、Decode KV 容量达 <b>26.76M tokens（25.52×）</b>，完全杜绝高并发驱逐与抢占。</td>
+        <td><b>保持 <code>0.92–0.93</code></b><br>（<code>0.95</code> 仅作可选）</td>
+        <td><b>不建议盲目上调至 <code>0.95</code></b>：本文所有 PD 开销 MR（<code>!86</code>/<code>!87</code>/<code>!88</code>/<code>!83</code>）收益均不依赖 <code>0.95</code>。保持 <code>0.92–0.93</code>（对齐泰国线上 <code>Decode=0.92</code>）可为 275 GiB B300 留足 <code>7–8%</code>（约 <code>19–22 GiB/GPU</code>）运行时余量，而非压缩至 <code>5%</code>（约 <code>13.8 GiB/GPU</code>）。由于 <code>profile_run(..., skip_attn=True)</code> 跳过注意力，以下 4 类真实流量在 <code>0.95</code> 下存在 OOM 风险：<br>① <b>多模态/重视频突发</b>（线上 <code>languageModelOnly: false</code> 且开启 <code>VLLM_KIMI_K3_DEVICE_VIDEO_PREPROCESS="1"</code>，纯文本 1P1D 未覆盖 GPU 视频像素/ViT 与编码器缓存峰值）；② <b>极端长上下文真实 Attention 临时区</b>（最高 <code>1M</code> 并发下稀疏 indexer / MLA workspace 及滞后分配的 DCP/NCCL 回退缓冲）；③ <b><code>enable_flashinfer_autotune=true</code> 遇到未缓存大 shape</b>（Prefill <code>maxNumBatchedTokens=16384</code>；InferenceX <code>#4322</code> 曾记录大 bucket <code>2.9 GiB</code> workspace 在 <code>0.92</code> 下仍触及 OOM）；④ <b>多对端 P/D + Mooncake L3 抖动叠加 <code>DYN_FPM_GC_POLICY="freeze"</code></b>（冻结 Gen2 循环 GC 降低异常请求循环引用张量泄漏的容错余量）。<br><span style="color:var(--muted);font-size:12.5px">注：我们纯文本 1P1D 候选实验在 <code>0.95</code> 下实测 Prefill / Decode KV 容量分别为 <b>11.95M</b> / <b>26.76M tokens</b>；Decode 退回 <code>0.92–0.93</code> 仍保有 <code>&gt;20M</code> token 容量、无抢占风险。仅在确认 Prefill L1 命中率成为瓶颈、且通过最坏多模态/视频 + 1M 长文 soak test 后，再考虑单独微调 Prefill。</span></td>
       </tr>
       <tr>
         <td><span class="pill ok">必须保持 (KEEP)</span></td>
@@ -348,7 +348,7 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
   </table></div>
 
   <div class="note warn">
-    <p><b>避坑提示：</b>切勿把 Decode 的 <code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT</code> 一并改为 <code>"0"</code>，也不要在未同步更新 <code>--worker-extension-cls</code> 或未合并 <code>!88</code> 的镜像里提前写入 <code>VLLM_DCP_SHARDQ_WORKSPACE_MAX_TOKENS</code> 期望生效。此外，<code>!87</code> 解锁高 Decode 本地前缀命中后，请确保 P/D 两侧保持一致的 <code>--prefix-match-unit 128</code> 与 <code>--kv-cache-dtype nvfp4_ds_mla</code>。</p>
+    <p><b>避坑提示：</b>切勿把 Decode 的 <code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT</code> 一并改为 <code>"0"</code>，也不要在未同步更新 <code>--worker-extension-cls</code> 或未合并 <code>!88</code> 的镜像里提前写入 <code>VLLM_DCP_SHARDQ_WORKSPACE_MAX_TOKENS</code> 期望生效。此外，<code>!87</code> 解锁高 Decode 本地前缀命中后，请确保 P/D 两侧保持一致的 <code>--prefix-match-unit 128</code> 与 <code>--kv-cache-dtype nvfp4_ds_mla</code>；在混合多模态或高波动线上流量中，勿盲目将 <code>--gpu-memory-utilization</code> 从 <code>0.92–0.93</code> 调升至 <code>0.95</code>。</p>
   </div>
 </section>
 
@@ -361,8 +361,7 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
       <pre><code>  args:
     exec ${{numa_prefix}} python3 -m dynamo.vllm \\
       ...
--     --gpu-memory-utilization 0.93 \\
-+     --gpu-memory-utilization 0.95 \\
+      --gpu-memory-utilization 0.93 \\    # 默认保持 0.92–0.93（勿盲目升至 0.95）
       ...
       --enable-cumem-allocator \\
 +     --worker-extension-cls dynamo.vllm.gc_policy.FpmGcWorkerExtension \\
@@ -384,8 +383,7 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
       <pre><code>  args:
     exec ${{numa_prefix}} python3 -m dynamo.vllm \\
       ...
--     --gpu-memory-utilization 0.93 \\
-+     --gpu-memory-utilization 0.95 \\
+      --gpu-memory-utilization 0.93 \\    # 保持 0.92–0.93（对齐生产 Decode 0.92）
       ...
       --enable-cumem-allocator \\
 +     --worker-extension-cls dynamo.vllm.gc_policy.FpmGcWorkerExtension \\
@@ -572,7 +570,7 @@ table.wide th, table.wide td {{ padding: 8px 9px; }}
         <li>确认 <code>dynamo.vllm.gc_policy.start_gc_policy()</code> 在 <code>EngineCore.__init__</code>（或 Dynamo 侧入口）保持启用以配合 <code>DYN_FPM_GC_POLICY="freeze"</code>。</li>
       </ul>
     </li>
-    <li><b>更新部署 Values / YAML Flags：</b>按上节 Diff 为 Prefill 开启 <code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT="0"</code> 与 <code>VLLM_DCP_SHARDQ_WORKSPACE_MAX_TOKENS="4194304"</code>，双端添加 <code>FpmGcWorkerExtension</code> + <code>DYN_FPM_GC_POLICY="freeze"</code>，开启 <code>enable_flashinfer_autotune: true</code> 并调升 <code>--gpu-memory-utilization 0.95</code>（切记保留 Decode <code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT="1"</code>）。</li>
+    <li><b>更新部署 Values / YAML Flags：</b>按上节 Diff 为 Prefill 开启 <code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT="0"</code> 与 <code>VLLM_DCP_SHARDQ_WORKSPACE_MAX_TOKENS="4194304"</code>，双端添加 <code>FpmGcWorkerExtension</code> + <code>DYN_FPM_GC_POLICY="freeze"</code>，开启 <code>enable_flashinfer_autotune: true</code> 并默认保持 <code>--gpu-memory-utilization 0.92–0.93</code>（仅在 Prefill L1 命中率确认为瓶颈且经多模态/1M 长文 soak test 验证后再考虑单独上调 Prefill 至 <code>0.95</code>；切记保留 Decode <code>VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT="1"</code>）。</li>
     <li><b>上线后 Prometheus / Grafana 核对项：</b>
       <ul>
         <li>Decode <code>vllm:prefix_cache_hits_total / queries_total</code> 脱离 <code>0%</code>（在缓存会话场景可稳定命中）；</li>
