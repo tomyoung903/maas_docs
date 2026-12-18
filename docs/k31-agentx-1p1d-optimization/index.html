@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kimi-K3.1-Pro AgentX 1P1D 全链路优化、MR 清单与单一生产安全 YAML 指南</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --ink: #1b2130; --muted: #5a6474; --line: #dde2e9;
+  --accent: #0b6b6f; --accent-soft: #e2f1f1;
+  --ok: #1d7a4c; --ok-soft: #e3f3ea; --warn: #9a5800; --warn-soft: #fbefd9; --bad: #b3261e; --bad-soft: #fbe6e4;
+  --code-bg: #eef1f5;
+  --font-text: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-head: "Space Grotesk", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --surface: #1a1f28; --ink: #e7eaf0; --muted: #9ba5b5; --line: #2c3440;
+  --accent: #56c7c9; --accent-soft: #173638;
+  --ok: #63d49b; --ok-soft: #173326; --warn: #f1b45c; --warn-soft: #3a2c12; --bad: #ff8f85; --bad-soft: #3d1c19;
+  --code-bg: #232a35; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1f28; --ink: #e7eaf0; --muted: #9ba5b5; --line: #2c3440;
+  --accent: #56c7c9; --accent-soft: #173638;
+  --ok: #63d49b; --ok-soft: #173326; --warn: #f1b45c; --warn-soft: #3a2c12; --bad: #ff8f85; --bad-soft: #3d1c19;
+  --code-bg: #232a35; color-scheme: dark }
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: 15px; line-height: 1.7; }
+.wrap { max-width: 1360px; margin: 0 auto; padding-block: 28px 68px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; grid-template-columns: 215px minmax(0, 1fr); gap: 32px; }
+nav.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 20px); align-self: start; font-size: 13px;
+  max-height: calc(100vh - 40px); overflow-y: auto; }
+nav.toc p { margin: 14px 0 4px; color: var(--muted); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+nav.toc a { display: block; padding: 3px 0 3px 10px; color: var(--ink); text-decoration: none; border-left: 2px solid var(--line); }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); border-left-color: var(--accent); outline: none; }
+main { min-width: 0; display: flex; flex-direction: column; gap: 46px; }
+header h1 { font-family: var(--font-head); font-size: 30px; line-height: 1.25; margin: 0 0 8px; text-wrap: balance; }
+header .meta { color: var(--muted); font-size: 13px; margin: 0; }
+h2 { font-family: var(--font-head); font-size: 22px; line-height: 1.3; margin: 0 0 12px; padding-bottom: 8px;
+  border-bottom: 1px solid var(--line); text-wrap: balance; }
+h3 { font-family: var(--font-head); font-size: 17px; margin: 4px 0 6px; text-wrap: balance; }
+section { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 20px; }
+section > p, section > ul, section > ol { margin: 0; max-width: 86ch; }
+ul, ol { padding-left: 22px; } li { margin: 4px 0; }
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: .86em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.nowrap { white-space: nowrap; }
+table.wide th { white-space: nowrap; }
+table.wide td:nth-child(1), table.wide td:nth-child(2) { white-space: nowrap; }
+#flags table.wide td:nth-child(3) code, #mrs table.wide td:nth-child(3) code { white-space: nowrap; overflow-wrap: normal; }
+pre { margin: 0; max-width: 100%; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px;
+  overflow-x: auto; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; }
+pre code { background: none; padding: 0; overflow-wrap: normal; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--muted); font-size: 12.5px; line-height: 1.4; background: var(--surface); }
+tr:last-child td { border-bottom: none; }
+td.num, th.num { text-align: right; }
+table.wide { width: 100%; font-size: 13px; }
+table.wide th, table.wide td { padding: 8px 9px; }
+.lead { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.lead div { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+.lead .big { font-family: var(--font-head); font-size: 21px; line-height: 1.2; display: block; margin-bottom: 6px; color: var(--accent); }
+.lead .cap { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+.two-col > * { min-width: 0; }
+.card { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
+.card h3 { margin: 0; font-size: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+.pill { display: inline-block; font-size: 11.5px; line-height: 1.45; padding: 1px 8px; border-radius: 999px; white-space: nowrap; font-weight: 500; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.info { background: var(--accent-soft); color: var(--accent); }
+.note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 11px 16px; border-radius: 0 8px 8px 0; }
+.note p { margin: 0; }
+.note.ok { border-left-color: var(--ok); background: var(--ok-soft); }
+.note.info { border-left-color: var(--accent); background: var(--accent-soft); }
+.math-box { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; font-size: 13.5px; line-height: 1.7; }
+.math-eq { font-family: "Times New Roman", "STIX Two Math", Georgia, serif; font-size: 15px; display: flex; flex-wrap: wrap; gap: 10px 26px; margin: 4px 0 8px; }
+.math-eq .frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; line-height: 1.15; margin: 0 3px; font-size: 0.92em; }
+.math-eq .frac .num { border-bottom: 1px solid currentColor; padding: 0 4px 1px; }
+.math-eq .frac .den { padding: 1px 4px 0; }
+.sub-line { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.chart { background: #ffffff; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; padding: 8px; }
+.chart svg { display: block; min-width: 820px; width: 100%; height: auto; }
+@media (max-width: 860px) {
+  .wrap { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  nav.toc { position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  nav.toc p { width: 100%; margin: 8px 0 0; } nav.toc a { border-left: none; padding: 2px 0; }
+  header h1 { font-size: 24px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc" aria-label="目录">
+  <p>总览与验证</p>
+  <a href="#summary">核心结论与 KPI</a>
+  <a href="#validation">Alex 1P1D 实测对比</a>
+  <p>MR 与单一配置</p>
+  <a href="#mrs">完整 MR 清单</a>
+  <a href="#yaml-diff">单一生产安全 YAML 改动</a>
+  <a href="#rationale">为何剔除 Benchmark Overlay</a>
+  <p>关联文档</p>
+  <a href="../k31-pd-overhead-optimization/">PD 开销优化（Phase 1）↗</a>
+  <a href="../k31-kernel-optimization/">单机 Kernel 优化总览 ↗</a>
+</nav>
+
+<main>
+<header>
+  <h1>Kimi-K3.1-Pro AgentX 1P1D 全链路优化、MR 清单与单一生产安全 YAML 指南</h1>
+  <p class="meta"><b>架构：</b>8×B300 Prefill + 8×B300 Decode（TP8/EP8/DCP8 + DSpark + NixlPush + Mooncake Store + 8×800G IB） · <b>代码：</b><code>maas/vllm!96–!99</code> + <code>maas/dynamo-upstream!168</code>（基于 <code>!164</code>） · <b>验证时间：</b>2026-12-17 ~ 12-18（SGT）</p>
+</header>
+
+<section id="summary">
+  <h2>核心结论：Single Prod-Safe YAML 落地 + 全套可合入 MR</h2>
+  <p>在 Phase 1 消除基础跨机 PD 损耗（见 <a href="../k31-pd-overhead-optimization/">PD 开销优化指南</a>）的基础上，本文档记录面向 <b>AgentX 高并发长上下文负载（<code>C=244</code>）</b> 的下一阶段端到端优化，并将全部运行时调优收口进<b>单一生产安全 Release/Cluster YAML（无独立 benchmark-only overlay）</b>，配合 <b>4 个 opt-in <code>maas/vllm</code> MR（<code>!96</code>–<code>!99</code>）</b> 与 <b>1 个栈式 <code>maas/dynamo-upstream</code> Helm MR（<code>!168</code>，基于 <code>!164</code>）</b>。</p>
+
+  <div class="lead">
+    <div>
+      <span class="big">55.31M TPM（1H 基准）</span>
+      <span class="cap">B9.1 1 小时 AgentX <code>C=244</code>：Prometheus <b>55.31M</b>（Alex <b>54.74M</b>，较 Lifa <b>33.65M</b> 提升 <b>+62.7%</b>），<code>96.35%</code> Cache Hit，0 抢占 / 0 NIXL 过期。</span>
+    </div>
+    <div>
+      <span class="big">36.70M（10m 验证）</span>
+      <span class="cap">单一生产配置实测（<code>run-5cd04048</code>，<code>0.99</code>/<code>0.985</code>，多模态开启）在同 0–10m 爬坡窗达 B9.1 同期（<code>39.29M @ 9m35s</code>）的 <b>93.4%</b>，TTFT P50 降 <b>−20.3%</b>（<code>8.22s</code> vs <code>10.31s</code>）。</span>
+    </div>
+    <div>
+      <span class="big">4 + 1 个洁净 MR</span>
+      <span class="cap"><code>maas/vllm!96–!99</code> 默认全 <code>"0"</code> opt-in、零合并冲突且实容器单测全过；<code>!168</code> 提供无 benchmark overlay 的单一 Helm 配置，7 项渲染检查全过。</span>
+    </div>
+    <div>
+      <span class="big">0.833 GiB 多模态权重</span>
+      <span class="cap">实测 K3.1 视觉分支仅 <b>0.833 GiB</b>（168 keys）+ <b>0.6 GiB</b> 编码缓存，生产安全配置保持多模态常开，彻底移除 <code>--language-model-only</code> 与启动清盘 wipe。</span>
+    </div>
+  </div>
+</section>
+
+<section id="validation">
+  <h2>Shanghai 8×B300（Nodes 65 &amp; 67）Alex Replay <code>C=244</code> 实测对比</h2>
+  <p>为快速验证“单一生产安全配置（<code>multimodal ON</code>、<code>--language-model-only</code> 移除、<code>allow_evict_soft_pinned_objects=true</code>）”在高压 AgentX 下的稳定性，我们在 Nodes 65 &amp; 67 上运行两轮 10 分钟真实 Alex Replay（<code>duration=600s, C=244</code>），并与 B9.1 1 小时完整基线及其同时间点（<code>t=9m35s</code>）截面严格对齐：</p>
+
+  <div class="scroll"><table class="wide">
+    <thead>
+      <tr>
+        <th>运行 / 口径</th>
+        <th class="num">Total TPM</th>
+        <th class="num">Output TPM</th>
+        <th class="num">Cache Hit</th>
+        <th class="num">TTFT P50 / P99</th>
+        <th class="num">TPOT P50 / P99</th>
+        <th class="num">成功率 / 429</th>
+        <th>集群稳定性与配置要点</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Lifa 1H 基线</b>（<code>C=244</code>）</td>
+        <td class="num">33.65M</td>
+        <td class="num">—</td>
+        <td class="num">—</td>
+        <td class="num">—</td>
+        <td class="num">—</td>
+        <td class="num">—</td>
+        <td>优化前 1P1D 参考基线</td>
+      </tr>
+      <tr>
+        <td><b>B9.1 1H 冠军</b><br><code>run-34051123</code>（3600s）</td>
+        <td class="num"><b>54.74M</b>（Alex）<br><b>55.31M</b>（Prom）</td>
+        <td class="num">405.9k</td>
+        <td class="num"><b>96.22%</b><br>（Prom 96.35%）</td>
+        <td class="num">3.98s / 23.68s</td>
+        <td class="num">18.90 / 21.76 ms</td>
+        <td class="num">98.81%<br>（24,963 ok, <b>0 429</b>）</td>
+        <td><code>threshold=1.0</code>, <code>D=0.99</code>, <code>queueWait=1800s</code>；0 抢占 / 0 NIXL 过期 / 0 Mooncake 失败</td>
+      </tr>
+      <tr>
+        <td><b>B9.1 同窗截面 @ 9m35s</b><br><code>run-34051123</code>（t=575s）</td>
+        <td class="num"><b>39.29M</b><br>（654,834 tok/s）</td>
+        <td class="num">300.3k</td>
+        <td class="num">（爬坡期）</td>
+        <td class="num">10.31s / 25.49s</td>
+        <td class="num">18 / 21 ms</td>
+        <td class="num">99.12%<br>（3,738 ok / 33 err）</td>
+        <td>10 分钟 AgentX 仍在多轮命中率爬坡期（第 10–60 分钟才拉升至 &gt;96% 命中）</td>
+      </tr>
+      <tr>
+        <td><b>ProdVal Run 1（10m）</b><br><code>run-d0e5ae1f</code>（<code>0.97</code>/<code>0.98</code>）</td>
+        <td class="num">36.99M<br>（1m 峰值 <b>52.26M</b>）</td>
+        <td class="num">294.5k</td>
+        <td class="num">83.30%<br>（1m 峰值 89.05%）</td>
+        <td class="num">8.40s / 74.36s</td>
+        <td class="num">17.88 / 22.13 ms</td>
+        <td class="num">97.95%<br>（4,088 ok / <b>55 429</b>）</td>
+        <td>多模态开启；第 8 分钟触发 <code>0.97</code> Decode 过载保护导致 55 次 429；profiling 期 0 NIXL 过期</td>
+      </tr>
+      <tr>
+        <td><b>ProdVal Run 2（10m 验证版）</b><br><code>run-5cd04048</code>（<code>0.99</code>/<code>0.985</code>）</td>
+        <td class="num"><b>36.70M</b><br>（1m 峰值 <b>47.94M</b>）</td>
+        <td class="num">296.2k</td>
+        <td class="num">83.12%<br>（drain 91.6%）</td>
+        <td class="num"><b>8.22s</b> / 75.76s</td>
+        <td class="num"><b>17.66 / 22.12 ms</b></td>
+        <td class="num"><b>98.55%</b><br>（4,067 ok / <b>33 429</b>）</td>
+        <td><span class="pill ok">0 抢占 / 0 NIXL 过期 / 0 Mooncake 失败</span>；<code>peak_kv=89.66%</code>，min free <code>861 MiB</code>，<code>accept_len=3.348</code></td>
+      </tr>
+    </tbody>
+  </table></div>
+
+  <div class="note info">
+    <p><b>实测口径与线上配置差异说明：</b><br>
+    1. <b>为何 10 分钟跑分低于 1 小时基准？</b>AgentX cold-start 预热结束后，profiling 前 10 分钟命中率从早期轮次逐步爬升至 ~89%，即使 B9.1 自己在第 <code>9m35s</code> 也仅为 <b>39.29M</b>（<code>54.74M</code> 来自后 50 分钟高复用期）。在开启多模态的情况下，ProdVal Run 2 达到 B9.1 同窗的 <b>93.4%</b>，且 <b>TTFT P50 降低 20.3%</b>、<b>TPOT P50 降至 17.66ms</b>。<br>
+    2. <b>真实推理精度保障：</b>Nodes 65 &amp; 67 实测 Pod 为对齐 B9.1/Lifa 的 AgentX 重放参数保留了 <code>rejection_sample_method: synthetic</code>（<code>3.363</code>）及测试环境 Mooncake <code>enable_offload=true</code>；而合入 <code>maas/dynamo-upstream!168</code> 的<b>单一生产 YAML</b>明确保留 <code>rejection_sample_method: block</code>、多模态常开（<code>languageModelOnly: false</code>）、<code>allowEvictSoftPinnedObjects: true</code> 与 <code>offload.enabled: false</code>。</p>
+  </div>
+</section>
+
+<section id="mrs">
+  <h2>完整 MR 清单（4 个 Opt-in <code>maas/vllm</code> MR + <code>!168</code> Helm MR）</h2>
+  <p>以下 4 个 <code>maas/vllm</code> MR 已从共享补丁包拆分为独立、默认全关（<code>"0"</code>）、<code>git merge-tree --write-tree</code> 零冲突（与 <code>!86</code>/<code>!87</code>/<code>!88</code> 并存）的可审阅 MR，并全部在真实 <code>vllm</code>/<code>torch</code>/<code>zmq</code> 容器内通过单元测试：</p>
+
+  <div class="scroll"><table class="wide">
+    <thead>
+      <tr>
+        <th>仓库 / MR</th>
+        <th>分支 / 目标</th>
+        <th>改动内容与新增开关（默认 <code>"0"</code> / 不启用）</th>
+        <th>单测与合并验证</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>maas/vllm</code><br><a href="https://git.luchentech.com/maas/vllm/-/merge_requests/96"><b>!96</b></a></td>
+        <td><code>tom/k31-mooncake-parallel-lookup-staging</code><br>→ <code>release/dataeye-k31</code></td>
+        <td>并行 Mooncake 前缀查重工作线程/分片与独立 host 暂存池预算：<br><code>VLLM_MOONCAKE_PARALLEL_LOOKUP</code>、<code>VLLM_MOONCAKE_LOOKUP_WORKERS</code>、<code>VLLM_MOONCAKE_LOOKUP_SUB_WORKERS</code>、<code>VLLM_MOONCAKE_LOOKUP_CHUNK_SIZE</code>、<code>VLLM_MOONCAKE_DISK_STAGING_BUFFER_BYTES</code></td>
+        <td><span class="pill ok">4/4 单测通过</span><br>tree <code>bafb035779</code>，零冲突</td>
+      </tr>
+      <tr>
+        <td><code>maas/vllm</code><br><a href="https://git.luchentech.com/maas/vllm/-/merge_requests/97"><b>!97</b></a></td>
+        <td><code>tom/k31-nixl-homo-ssm-coalesce</code><br>→ <code>release/dataeye-k31</code></td>
+        <td>同构 TP 下 NIXL Push 合并 SSM/KDA 描述符（减少 RDMA 元数据描述符数与同步开销）：<br><code>VLLM_NIXL_HOMO_SSM_COALESCE</code></td>
+        <td><span class="pill ok">1/1 单测通过</span><br>tree <code>809723498b</code>，零冲突</td>
+      </tr>
+      <tr>
+        <td><code>maas/vllm</code><br><a href="https://git.luchentech.com/maas/vllm/-/merge_requests/98"><b>!98</b></a></td>
+        <td><code>tom/k31-multi-connector-split-pre-forward</code><br>→ <code>tom/k31-nixl-same-step-push</code>（栈于 <code>!86</code>）</td>
+        <td>在 <code>MultiConnector</code> 下拆分 Push 子连接器 <code>pre_forward</code> 准备阶段，不阻塞 MooncakeStore：<br><code>VLLM_MULTI_CONNECTOR_SPLIT_PRE_FORWARD</code></td>
+        <td><span class="pill ok">2/2 参数化单测通过</span><br>tree <code>7fba1735bb</code>，零冲突</td>
+      </tr>
+      <tr>
+        <td><code>maas/vllm</code><br><a href="https://git.luchentech.com/maas/vllm/-/merge_requests/99"><b>!99</b></a></td>
+        <td><code>tom/k31-async-output-and-stat-logger</code><br>→ <code>release/dataeye-k31</code></td>
+        <td>非阻塞 <code>AsyncOutput</code> CUDA 事件同步与异步指标日志线程：<br><code>VLLM_ASYNC_OUTPUT_NONBLOCKING_EVENT</code>、<code>VLLM_ASYNC_STAT_LOGGER</code></td>
+        <td><span class="pill ok">2/2 单测通过</span><br>tree <code>4895cb624f</code>，零冲突</td>
+      </tr>
+      <tr>
+        <td><code>maas/dynamo-upstream</code><br><a href="https://git.luchentech.com/maas/dynamo-upstream/-/merge_requests/168"><b>!168</b></a></td>
+        <td><code>tom/k31-agentx-1p1d-serving-config</code><br>→ <code>tom/k31-pd-overhead-flags</code>（栈于 <code>!164</code>）</td>
+        <td>Chart 新增上述 9 个 <code>!96–!99</code> 键 + <code>dynVllmDisableLocalIndexer</code>；<code>enablePrefixCaching</code> 升级为 <code>enableNo</code>（<code>false</code> → <code>--no-enable-prefix-caching</code>）；更新单一生产安全 1P1D Release + Mooncake Values、<code>docs/luchen/runtime-parameters.md</code> 及 <code>render-agentx-1p1d-config.py</code></td>
+        <td><span class="pill ok">7 项 Helm 校验全过</span><br>commit <code>31596e99</code></td>
+      </tr>
+    </tbody>
+  </table></div>
+  <p>Phase 1 前置基础 MR：<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/86"><code>vllm!86</code></a>、<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/87"><code>vllm!87</code></a>、<a href="https://git.hpc-ai.com/maas/vllm/-/merge_requests/88"><code>vllm!88</code></a>、<a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/163"><code>dynamo!163</code></a>、<a href="https://git.hpc-ai.com/maas/dynamo-upstream/-/merge_requests/164"><code>dynamo!164</code></a>。</p>
+</section>
+
+<section id="yaml-diff">
+  <h2>单一生产安全 YAML 配置明细（无 Benchmark Overlay）</h2>
+  <p>相比 <code>!164</code> 基线，<code>!168</code> 直接更新 <code>deploy/helm/values/luchen/mooncake/clusters/dev-kimi-k31-b300-shanghai-1p1d.yaml</code> 与 <code>deploy/helm/values/luchen/dynamo-vllm/releases/dev-kimi-k31-b300-shanghai-pd-mxfp4-1p1d.yaml</code>，不再维护任何独立的 benchmark-only YAML：</p>
+
+  <div class="scroll"><table class="wide">
+    <thead>
+      <tr>
+        <th>作用域</th>
+        <th>配置项</th>
+        <th><code>!164</code> 基线值</th>
+        <th><code>!168</code> 生产安全值</th>
+        <th>核心作用</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Mooncake Master</b></td>
+        <td><code>master.allowEvictSoftPinnedObjects</code></td>
+        <td><code>false</code></td>
+        <td><code>true</code>（<code>offload.enabled</code> 保持 <code>false</code>）</td>
+        <td>防止 DRAM 高水位后永久 soft-pin 分配失败，无需启动清盘</td>
+      </tr>
+      <tr>
+        <td rowspan="4"><b>Frontend Router</b></td>
+        <td><code>routerQueueThreshold</code> / <code>queueMaxWaitSecs</code></td>
+        <td><code>30</code> / <code>30</code></td>
+        <td><code>256</code> / <code>300</code></td>
+        <td>兼容 AgentX 高并发波峰同时保留 5 分钟请求超时兜底</td>
+      </tr>
+      <tr>
+        <td><code>DYN_ACTIVE_DECODE_BLOCKS_THRESHOLD</code></td>
+        <td><code>"0.93"</code></td>
+        <td><code>"0.99"</code></td>
+        <td>避免 Decode KV 在 93–97% 区间过早触发 FE 429 拒流</td>
+      </tr>
+      <tr>
+        <td><code>DYN_DECODE_OVERLOAD_PHYSICAL_KV_ONLY</code></td>
+        <td>未配置</td>
+        <td><code>"1"</code>（FE + Decode）</td>
+        <td>仅按真实物理 KV 块占用判定 Decode 过载</td>
+      </tr>
+      <tr>
+        <td><code>DYN_ROUTER_PREFILL_PROGRESS</code></td>
+        <td>未配置</td>
+        <td><code>"1"</code>（FE + Prefill）</td>
+        <td>上报分块 Prefill 进度避免队列估时失真</td>
+      </tr>
+      <tr>
+        <td rowspan="3"><b>Workers Defaults</b></td>
+        <td><code>all2allBackend</code> / <code>streamInterval</code></td>
+        <td>默认 / <code>10</code></td>
+        <td><code>allgather_reducescatter</code> / <code>1</code></td>
+        <td>B300 A2A 与单步流式输出延迟优化</td>
+      </tr>
+      <tr>
+        <td><code>vllmMooncakeDiskStagingUsableRatio</code></td>
+        <td><code>"0.1"</code></td>
+        <td><code>"0.85"</code></td>
+        <td>释放 85% host staging 配额消除 L3 回填阻塞</td>
+      </tr>
+      <tr>
+        <td><code>dynVllmDisableLocalIndexer</code> + <code>!98</code>/<code>!99</code> envs</td>
+        <td>未配置</td>
+        <td>全设 <code>"1"</code></td>
+        <td>关闭冗余 Worker 本地索引并开启 <code>SplitPreForward</code> / 异步输出与日志</td>
+      </tr>
+      <tr>
+        <td rowspan="4"><b>Prefill</b></td>
+        <td><code>kvTransferConfig</code></td>
+        <td><code>num_threads: 4</code>, <code>prefetch: 16</code></td>
+        <td><code>num_threads: 8</code>, <code>engine_ttl: 0</code>, <code>prefetch: 256</code></td>
+        <td>提升并行 RDMA Push 与 Mooncake L3 预取批量深度</td>
+      </tr>
+      <tr>
+        <td><code>engine</code> 调度与图模式</td>
+        <td><code>mem=0.95</code>, <code>seqs=32</code>, <code>tokens=16384</code>, <code>loads=16/4</code>, <code>FULL_AND_PIECEWISE</code></td>
+        <td><code>mem=0.93</code>, <code>seqs=96</code>, <code>tokens=24576</code>, <code>loads=96/32</code>, <code>cudagraph_mode: NONE</code></td>
+        <td>Prefill 无 CUDA Graph 显存开销，提升并发加载吞吐（<code>96</code> seqs / <code>96</code> inflight）</td>
+      </tr>
+      <tr>
+        <td><code>env</code>（<code>!96</code> + <code>!97</code>）</td>
+        <td>未配置</td>
+        <td><code>DiskStaging=4GiB</code>, <code>ParallelLookup=1</code> (<code>2×4, chunk=4096</code>), <code>HomoSsmCoalesce=1</code></td>
+        <td>加速高命中前缀树查重并合并 NIXL SSM 传输描述符</td>
+      </tr>
+      <tr>
+        <td><code>extraEnv</code></td>
+        <td>继承 6 项 defaults</td>
+        <td>完整保留 6 项 + <code>DYN_ROUTER_PREFILL_PROGRESS="1"</code> + <code>DYN_VLLM_PREFILL_BUDGET_REFILL="1"</code></td>
+        <td>显式延续 Helm 列表覆盖下的默认媒体/GEMM 配置并开启预算重填</td>
+      </tr>
+      <tr>
+        <td rowspan="5"><b>Decode</b></td>
+        <td><code>kvTransferConfig</code></td>
+        <td><code>kv_both</code>, <code>num_threads: 4</code></td>
+        <td><code>kv_role: kv_consumer</code>, <code>num_threads: 0</code>, <code>engine_ttl: 0</code></td>
+        <td>移除 Decode 侧未使用的主动发送线程与心跳轮询开销</td>
+      </tr>
+      <tr>
+        <td><code>enablePrefixCaching</code></td>
+        <td><code>true</code>（继承）</td>
+        <td><code>false</code>（通过 <code>enableNo</code> 输出 <code>--no-enable-prefix-caching</code>）</td>
+        <td>Pure consumer Decode 不再做冗余本地前缀匹配与树维护</td>
+      </tr>
+      <tr>
+        <td><code>gpuMemoryUtilization</code> / <code>maxNumSeqs</code> / <code>Batched</code></td>
+        <td><code>0.92</code> / <code>128</code> / <code>512</code></td>
+        <td><code>0.985</code> / <code>256</code> / <code>1280</code>（CUDA Graph 48 档至 <code>1280</code>）</td>
+        <td>KV 容量升至 <b>37.11M tokens（35.39×）</b>，仍留 <b>9,147 MiB/GPU</b> 空闲显存</td>
+      </tr>
+      <tr>
+        <td><code>additionalConfig</code> / <code>kernelConfig</code></td>
+        <td>注释关闭 / 未配置</td>
+        <td><code>decode_backend: latency_specialized</code>, <code>sparse_indexer_topk_backend: auto</code></td>
+        <td>启用专用低延迟 Decode 图路径与自动 Top-K 索引后端</td>
+      </tr>
+      <tr>
+        <td><code>extraEnv</code></td>
+        <td>含 39 项 <code>K31_*</code></td>
+        <td>保留全套 39 项 <code>K31_*</code> + <code>DYN_DECODE_OVERLOAD_PHYSICAL_KV_ONLY="1"</code></td>
+        <td>与 Frontend 一致的物理 KV 过载保护阈值</td>
+      </tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="rationale">
+  <h2>为什么取消 Benchmark-Only Overlay 并收敛为单一 YAML</h2>
+  <ul>
+    <li><b>保持多模态开启（去掉 <code>--language-model-only</code>）：</b>实测 K3.1 模型权重中 <code>vision_tower</code> / <code>mm_projector</code> 全部 168 个张量合计仅 <b>0.833 GiB</b>（外加 <code>0.6 GiB</code> encoder cache），占单卡 274 GiB HBM3e 不足 0.6%，通过 Decode <code>0.985</code> 即可全额覆盖真实线上图文请求需求。</li>
+    <li><b>取消启动 SSD Offload Wipe：</b>线上多实例/重启不应在启动脚本清盘；通过在 Mooncake Master 启用 <code>--allow_evict_soft_pinned_objects=true</code> 直接解决长期运行后 DRAM 满载的软锁定分配失败问题，同时保留 <code>offload.enabled=false</code> 与线上一致性。</li>
+    <li><b>保留真实 <code>rejection_sample_method: block</code>：</b>仅在评测对比时临时使用 <code>synthetic</code> 对齐接受率，生产 YAML 必须维持真实投机采样校验以保证输出正确性，且不再分叉维护第二套易过时的 benchmark YAML。</li>
+  </ul>
+</section>
+</main>
+</div>
+  <script defer src="../assets/maas-annotator.js" data-maas-annotator data-page-key="/k31-agentx-1p1d-optimization/"></script>
+</body>
+</html>
