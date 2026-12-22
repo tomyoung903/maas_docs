@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Kimi K3.1 Pro 的 B300 MegaMoE 实例。用 Lean 证明按专家补齐行数达到下界，构造分块数与远端激活读取的反例。含交互图、完整证明与复算脚本。">
+<title>用 Lean 检查 K3.1 MegaMoE 的最优性｜B300 分块与远端读取</title>
+<style>
+:root{--ink:#182837;--muted:#526574;--subtle:#657484;--line:#dbe3e8;--shade:#f4f7fa;--teal:#006d61;--teal-ink:#05594f;--tint:#e2f4ef;--blue:#4155ae;--blue-tint:#e9edff;--warm:#914d11;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;--sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+*{box-sizing:border-box}
+html{scroll-padding-top:26px;overflow-x:clip}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.84 var(--sans);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+a{color:var(--teal);text-underline-offset:4px;text-decoration-thickness:1px}
+a:hover{color:#003e37}
+:focus-visible{outline:3px solid #279e96;outline-offset:4px}
+::selection{background:#bce6db;color:#132c29}
+code,kbd,pre,.mono{font-family:var(--mono);font-variant-ligatures:none}
+p,ul,ol{margin:0 0 16px}
+p:last-child{margin-bottom:0}
+b,strong{font-weight:670}
+code{font-size:.9em;background:#f0f4f7;border-radius:4px;padding:.12em .32em;overflow-wrap:anywhere}
+a code{color:inherit;background:#e6f3ef}
+a.proof{font:600 13px/1.65 var(--mono);display:inline-block;text-decoration:none;border-bottom:1px dotted currentColor}
+small,.small,figcaption{font-size:14px;line-height:1.75;color:var(--muted)}
+button,input{font:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.55}
+button{border:1px solid #cdd8de;border-radius:6px;background:white;color:var(--ink);font-weight:570;font-size:14px;padding:6px 12px;line-height:1.4}
+button:hover{border-color:var(--teal);color:var(--teal)}
+button[aria-pressed=true]{border-color:var(--teal);color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal);background:#f2faf8}
+header{border-bottom:1px solid var(--line)}
+.top{display:flex;gap:12px;align-items:center;max-width:1190px;margin:auto;padding:16px 25px;line-height:1.25;font-size:14px;color:var(--muted)}
+.top a{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;text-decoration:none;color:var(--ink)}
+.top .slash{color:#b4c1c8;margin:0 3px}
+.top .right{margin-left:auto;display:flex;align-items:center;gap:7px;font:12px var(--mono)}
+.grid{max-width:1190px;padding:46px 25px 115px;margin:auto;display:grid;grid-template-columns:206px minmax(0,870px);justify-content:space-between;gap:40px}
+nav{position:sticky;top:38px;align-self:start;max-height:calc(100vh - 68px);overflow:auto;padding-bottom:20px;font-size:14px}
+nav .over{font-size:12px;letter-spacing:.1em;font-weight:650;color:var(--subtle);margin:0 0 13px 13px}
+nav a{display:flex;align-items:baseline;gap:13px;white-space:nowrap;padding:8px 8px 8px 13px;text-decoration:none;color:var(--muted);line-height:1.5;border-left:2px solid #dfe6eb}
+nav a[aria-current=location]{color:var(--teal);font-weight:670;border-color:var(--teal);background:linear-gradient(90deg,#edf8f5,transparent)}
+nav a span,.kicker,.figno,.num{font:600 12px/1.4 var(--mono);letter-spacing:.055em}
+nav a span{color:#81929d}
+nav a[aria-current] span{color:var(--teal)}
+nav .navfoot{border-top:1px solid var(--line);margin-top:22px;padding:18px 0 0 13px}
+nav .navfoot a{display:inline-flex;border:none;align-items:center;font-weight:600;gap:9px;padding:0;color:var(--teal)}
+nav .navfoot small{display:block;font-size:12px;margin-top:7px}
+main{min-width:0}
+.kicker{display:flex;gap:11px;align-items:center;color:var(--teal);letter-spacing:.065em;font-size:13px}
+.kicker:before{content:"";display:block;width:29px;height:3px;background:var(--teal)}
+h1,h2,h3{font-weight:700;line-height:1.4;margin:0;text-wrap:balance;letter-spacing:-.018em}
+h1{font-size:clamp(31px,3.15vw,42px);margin:11px 0 14px;letter-spacing:-.035em}
+.lead{font-size:18px;line-height:1.8;color:#415765;margin:0 0 24px}
+.lead strong{color:var(--ink)}
+section+section{border-top:1px solid var(--line);padding-top:36px;margin-top:42px}
+h2{display:flex;align-items:baseline;gap:13px;margin-bottom:15px;font-size:26px}
+h3{font-size:19px;margin:24px 0 10px}
+.num{flex:none;color:var(--teal);font-size:15px}
+figure{margin:20px 0 24px;min-width:0}
+.lab{border:1px solid #cfdce2;border-radius:12px;padding:20px 24px 18px;background:linear-gradient(#f6f9fb 0%,#fff 100%)}
+.fighead,.between{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.fighead strong{font-size:16px}
+.figno{font-weight:550;color:var(--muted);font-size:12px}
+.fighead .figno{display:inline-block;margin-right:10px;color:var(--teal)}
+.fighead small{font-size:13px}
+.controls{display:flex;gap:20px;align-items:center;margin:18px 0 20px}
+.range{flex:1;min-width:115px;accent-color:var(--teal);cursor:pointer;margin:0;height:22px}
+.controls label{white-space:nowrap;color:var(--muted);font-size:14px}
+.controls output{font:700 19px var(--mono);color:var(--ink);display:inline-block;text-align:center;min-width:3ch}
+.presets{display:flex;gap:5px}
+.presets button{font:600 13px var(--mono);padding:6px 9px}
+.legend{display:flex;align-items:center;gap:15px;font-size:12px;color:var(--muted)}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{display:inline-block;width:14px;height:12px;border:1px solid #c4d1da;border-radius:2px}
+.legend i.valid{background:#657e92;border-color:#657e92}
+.pad{background:repeating-linear-gradient(135deg,#eaf0f4 0px,#eaf0f4 4px,#a3b3be 4px,#a3b3be 6px)}
+.track-row{display:grid;grid-template-columns:89px minmax(0,1fr) 95px;align-items:center;gap:16px;margin:14px 0;color:var(--blue)}
+.track-row.green{color:var(--teal)}
+.track-label{font:700 17px var(--mono)}
+.track-label small{font:13px var(--sans);display:block;margin-top:4px;color:currentColor}
+.blocks{display:flex;align-items:center;gap:5px;min-width:0}
+.block{position:relative;display:flex;height:47px;overflow:hidden;border-radius:5px;isolation:isolate}
+.real{background:currentColor}
+.block span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:white;font:600 14px var(--mono);text-shadow:0 1px 2px #001a2b69}
+.block:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(to right,transparent 0,transparent calc(100% / var(--cells) - 1px),rgba(255,255,255,.38) calc(100% / var(--cells) - 1px),rgba(255,255,255,.38) calc(100% / var(--cells)));pointer-events:none}
+.track-sum{text-align:right;font-size:14px;font-weight:680}
+.track-sum small{display:block;font-size:13px;line-height:1.4;font-weight:420}
+.track-label,.track-sum{line-height:1.35}
+.lab-note{border-top:1px solid var(--line);margin-top:18px;padding-top:12px;color:var(--ink);font-size:15px;line-height:1.75}
+.lab-note strong{color:var(--teal)}
+.note{border-left:3px solid var(--teal);padding:12px 18px;background:#f0f8f6;font-size:15px;line-height:1.8;margin:18px 0}
+.note strong{color:var(--teal-ink)}
+.warn{border-left-color:#bc792a;background:#fff8ed}
+.warn strong{color:var(--warm)}
+.formula{background:#f6f8fb;border-radius:8px;text-align:center;overflow:auto;padding:13px 16px;margin:17px 0;font-family:Cambria,"Times New Roman","Microsoft YaHei",serif;font-size:21px;line-height:1.75;font-variant-numeric:tabular-nums}
+.formula small{display:block;font:13px/1.8 var(--sans);margin-top:6px}
+.eq{white-space:nowrap}
+.eq sub,.eq sup{font-size:.68em}
+.eqs{display:flex;justify-content:center;gap:12px 26px;flex-wrap:wrap}
+.scroll{overflow:auto;margin:16px 0 21px}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.65}
+td,th{padding:11px 13px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:14px;color:#425565;background:#f3f6f9;font-weight:660}
+td:first-child,th:first-child{white-space:nowrap}
+.numeric th:not(:first-child),.numeric td:not(:first-child){text-align:right;white-space:nowrap}
+th:first-child{border-radius:6px 0 0 0}
+th:last-child{border-radius:0 6px 0 0}
+.accent{font-weight:680;color:var(--teal)}
+.compare{color:var(--blue);font-weight:660}
+dl.steps{counter-reset:step;padding:0;margin:12px 0 18px}
+dl.steps dt{font-weight:660;margin:18px 0 2px;position:relative;padding-left:34px}
+dl.steps dt:before{counter-increment:step;content:counter(step);font:600 13px/24px var(--mono);text-align:center;position:absolute;left:0;top:2px;width:23px;border-radius:50%;background:var(--tint);color:var(--teal)}
+dl.steps dd{margin:0 0 0 34px;color:#3c5260}
+.flow{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin:12px 0 6px}
+.owner{background:#fff;min-width:0;border:1px solid var(--line);border-radius:7px;text-align:center;padding:11px 2px 8px;font-size:12px;line-height:1.7}
+.owner b{display:block;font:650 13px/1.5 var(--mono)}
+.owner .ids{display:flex;justify-content:center;gap:4px;margin:10px 0}
+.ids span{padding:2px 4px;border-radius:4px;background:var(--blue-tint);color:#364896;font:600 12px/1.7 var(--mono)}
+.owner .count{font-size:14px;color:var(--teal);font-weight:700}
+.owner.local{background:var(--tint);border-color:#8dc7b9;color:var(--teal-ink)}
+.local .ids span{background:#fff;color:var(--teal-ink)}
+.owner .detail{font-size:11px;color:var(--muted)}
+details{border:1px solid var(--line);margin:16px 0;border-radius:8px}
+summary{cursor:pointer;font-weight:640;padding:13px 16px;font-size:15px}
+summary::marker{color:var(--teal)}
+.inner{padding:0 16px 15px;font-size:15px}
+.inner .scroll{margin:5px 0}
+pre{margin:14px 0;overflow:auto;border-radius:8px;padding:15px 17px;font:13.5px/1.8 var(--mono);background:#15263a;color:#f2f6fc;tab-size:2}
+pre code{color:inherit;background:none;padding:0;font:inherit;overflow-wrap:normal}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin:16px 0 14px}
+.actions a{display:inline-flex;align-items:center;gap:9px;font-size:14px;font-weight:680;line-height:1.5;padding:9px 14px;border-radius:7px;background:#fff;border:1px solid #a9c7c3;text-decoration:none}
+.actions a.main{background:var(--teal);color:white;border-color:var(--teal)}
+.actions a:hover{box-shadow:0 0 0 2px #c0e2d9}
+.source{overflow:hidden}
+.source pre{border-radius:0;margin:0;padding:12px 0 15px;max-height:62vh;scroll-padding-top:50px;line-height:1.65}
+.source .line{display:block;min-width:max-content;padding:0 18px 0 0;border-left:3px solid transparent}
+.line b{font-weight:400;font-size:12px;color:#93aabe;display:inline-block;width:4.9em;text-align:right;padding-right:1.4em;user-select:none}
+.line.cm{color:#a8ddca}
+.line.hl{background:#244b61;border-left-color:#70ecd3}
+.line.kw{color:#bce2ff}
+.tools{background:#edf3f7;padding:10px 13px;font-size:13px}
+.tools button{padding:5px 10px;font-size:13px}
+#copyState{margin-right:auto;color:var(--teal)}
+.foot{border-top:1px solid var(--line);color:var(--muted);padding-top:16px;margin-top:30px;font-size:13px}
+.refs li{margin-bottom:8px}
+ol,ul{padding-left:1.45em}
+.sources td{overflow-wrap:anywhere}
+.sources td:first-child{white-space:normal;width:48%}
+@media(max-width:1040px){.grid{grid-template-columns:164px minmax(0,1fr);gap:27px;padding:32px 21px 90px}.flow{grid-template-columns:repeat(4,minmax(0,1fr))}.lab{padding:17px}.controls{gap:12px}}
+@media(max-width:850px){.grid{display:block;max-width:810px;padding:24px 18px 75px}nav{position:static;max-height:none;display:flex;flex-wrap:wrap;gap:6px 15px;padding-bottom:25px}nav a{padding:1px;border:0;font-size:13px;gap:6px}nav a[aria-current=location]{background:none}nav .navfoot,nav .over,.top .right{display:none}.top{padding:13px 18px}.lead{font-size:17px}.controls{flex-wrap:wrap}.controls .presets{flex:auto}.track-row{grid-template-columns:71px minmax(0,1fr) 77px;gap:10px}.track-label{font-size:15px}.track-label small{font-size:12px}h2{font-size:23px}}
+@media(max-width:560px){body{font-size:15px}.track-row{grid-template-columns:1fr auto}.blocks{grid-column:1 / -1;grid-row:2}.track-label small,.track-sum small{display:inline;margin:0 0 0 6px}.block{height:38px}.block span{font-size:12px}.lab{padding:14px}.controls{gap:12px}.controls .range{min-width:80px}.flow{grid-template-columns:repeat(2,1fr)}h1{font-size:29px}h2{font-size:21px}td,th{padding:9px 8px}section+section{margin-top:32px;padding-top:28px}.formula{font-size:18px}}
+@media print{nav,.top .right,.controls,.tools,.actions{display:none}.grid{display:block;padding:0}.source pre{max-height:none;white-space:pre-wrap}.lab,.formula,tr{break-inside:avoid}body{font-size:11pt}*{print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<header><div class="top">
+<a href="../"><svg width="24" height="23" viewBox="0 0 24 23" aria-hidden="true"><path fill="#006d61" d="M1 1h9v9H1zm12 0h10v9H13zM1 13h9v9H1z"/><path fill="#405caf" d="M13 13h10v9H13z"/></svg>MaaS Docs</a>
+<span class="slash">/</span><span>推理内核</span>
+<span class="right"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.5" fill="#d1eee6"/><path d="m4.5 8 2.2 2.2L11.5 5.5" stroke="#006d61" stroke-width="1.7" fill="none"/></svg>Lean 4.37.1 · Std</span>
+</div></header>
+<div class="grid">
+<nav aria-label="本文目录">
+<div class="over">本文目录</div>
+<a href="#intro" aria-current="location"><span>01</span>从 92 行看问题</a>
+<a href="#rows"><span>02</span>证明行数下界</a>
+<a href="#tiles"><span>03</span>构造分块反例</a>
+<a href="#dispatch"><span>04</span>检查远端读取</a>
+<a href="#limits"><span>05</span>假设与性能边界</a>
+<a href="#implementation"><span>06</span>实现与实测</a>
+<a href="#source"><span>07</span>下载与复跑</a>
+<a href="#references"><span>08</span>核对实现</a>
+<div class="navfoot"><a href="MegaMoE.lean" download>↓ 下载 Lean 源码</a><small>34 条关键定理已检查</small></div>
+</nav>
+<main>
+<section id="intro">
+<div class="kicker">KIMI K3.1 PRO　/　B300　/　EP8</div>
+<h1>MegaMoE 的行数最少，分块也最少吗？</h1>
+<p class="lead">一个专家收到 92 行输入。两种方案都只计算 96 行，其中一种在计数模型里却要发出两倍的矩阵乘加指令。用 Lean 把<strong>行数、分块数和远端读取次数</strong>分别写成命题，就能看出内核还可以在哪些地方改进。</p>
+<figure class="lab" aria-labelledby="lab1title">
+<div class="fighead"><strong id="lab1title"><span class="figno">图 01</span>同一个专家，两种分块容量</strong><div class="legend"><span><i class="valid"></i>有效行</span><span><i class="pad"></i>补齐行</span></div></div>
+<div class="controls">
+<label for="tokens">有效行数 <output for="tokens" id="nOut">92</output></label>
+<input class="range" id="tokens" type="range" min="1" max="160" step="1" value="92">
+<div class="presets" aria-label="行数示例"><button data-n="80">80</button><button data-n="81">81</button><button data-n="92" aria-pressed="true">92</button><button data-n="97">97</button></div>
+</div>
+<div class="track-row"><div class="track-label">B = 80<small>默认容量</small></div>
+<div class="blocks" id="b80">48 行 + 44 行</div><div class="track-sum" id="s80">2 块 · 96 行<small>补齐 4 行</small></div></div>
+<div class="track-row green"><div class="track-label">B = 96<small>候选容量</small></div>
+<div class="blocks" id="b96">92 行</div><div class="track-sum" id="s96">1 块 · 96 行<small>补齐 4 行</small></div></div>
+<figcaption class="lab-note" id="rowNote" aria-live="polite">两种方案都处理 96 行。容量为 80 时分成两块，容量为 96 时一块就能装下。</figcaption>
+<p class="small" style="margin-top:7px">拖动滑块只重算整数模型。每小格对应 16 行，留白分隔不同的块。这里固定每卡 80 个输入 token，只改变单个专家收到的路由行数。</p>
+</figure>
+<p><a href="#implementation">直接看实现和实测结果</a>　·　<a href="#source">下载 Lean 和 CUDA 源码</a></p>
+<p>这项分析针对 DeepGEMM 的融合内核。它在一次内核调用中完成路由分发、两次专家矩阵乘法、SiTU 激活和结果合并。模型使用 8 张 GPU、896 个专家，每个 token 选 16 个不同的专家。<strong>一条 token 到专家的分配记作一行。</strong>同一个 token 可以贡献 16 行。</p>
+<div class="scroll"><table><thead><tr><th>检查的目标</th><th>结论</th><th>证明范围</th></tr></thead><tbody>
+<tr><td>每个专家的计算行数</td><td class="accent">已达下界</td><td>专家独立，矩阵指令按 16 行对齐。</td></tr>
+<tr><td>分块和矩阵指令数</td><td class="compare">存在反例</td><td>构造的 640 个 token 让默认方案多发一倍指令。</td></tr>
+<tr><td>远端激活读取次数</td><td class="compare">存在反例</td><td>同一张目标卡可以保留并复用一份输入。</td></tr>
+<tr><td>整个内核的执行时间</td><td>尚无结论</td><td>还要计入流水线、并发、访存与同步开销。</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="rows">
+<h2><span class="num">02</span>先证明行数已经最少</h2>
+<p>固定一个专家，记它的有效行数为 <i>n</i>，每个分块最多容纳 <i>B</i> 行。内核用两个协作线程块（CTA）执行矩阵乘法，交换了操作数的布局，让 token 行数落在矩阵指令的 <i>N</i> 维。这里使用的指令形状要求该维度为 16 的倍数。<a href="#ref-nvidia">核对 NVIDIA 规格</a></p>
+<div class="formula"><div class="eq"><i>A</i>(<i>n</i>) = 16 ⌈<i>n</i> / 16⌉</div><small>任何覆盖全部输入的方案都至少要处理这么多行。⌈·⌉ 表示向上取整。</small></div>
+<p>关键在于调度器会按最后一块的有效行数修改矩阵指令。直接用“分块数 × 最大容量”估算计算量，会把并未参与乘法的空位也算进去。</p>
+<dl class="steps">
+<dt>先算需要几块</dt><dd>对 <i>n</i> &gt; 0，取 <i>k</i> = ⌈<i>n</i> / <i>B</i>⌉。92 行、容量 80，需要 2 块。</dd>
+<dt>再把行均匀分配给各块</dt><dd>步长 <i>s</i> = <i>A</i>(⌈<i>n</i> / <i>k</i>⌉)。每块平均 46 行，向上对齐到 48 行。前面的 <i>k</i> − 1 块都填满这个步长，末块剩 44 行。</dd>
+<dt>只有最后一块可能需要补齐</dt><dd>令 <i>p</i> = (<i>k</i> − 1)<i>s</i>。由于 <i>p</i> 已经是 16 的倍数，末块补齐后的总行数正好等于整批一次性补齐的结果。零行时无需调度。</dd>
+</dl>
+<div class="formula"><div class="eq"><i>p</i> + <i>A</i>(<i>n</i> − <i>p</i>) = <i>A</i>(<i>n</i>)</div><small>在本例中，48 + 16 × ⌈44 / 16⌉ = 96。</small></div>
+<p><a class="proof" href="#proof-rowCost">rowCost</a> 证明当前算法达到下界。<a class="proof" href="#proof-rowOptimal">rowOptimal</a> 将它与任意覆盖 <i>n</i> 行、每块按 16 对齐的替代方案比较。这两条证明对任意正的 16 倍数容量都成立。换一种指令布局或允许跨专家打包，就需要重新推导下界。</p>
+<div class="note"><strong>这一步怎样改变优化方向？</strong> 继续调整同一专家的行划分，无法再省掉末尾那 4 行。于是把问题改成“同样多的行，是否能用更少次发射来计算？”</div>
+</section>
+
+<section id="tiles">
+<h2><span class="num">03</span>用一批合法路由推翻“分块总是最少”</h2>
+<p>此处考察 SM103、至少 148 个 SM、MXFP8 激活与 MXFP4 权重的推理分支。没有手动覆盖分块大小时，调度器根据平均负载选择容量。每卡输入 80 个 token，8 卡共 640 个。每个专家平均收到约 11.43 行，因此该分支选 <i>B</i> = 80。实现也支持 <i>B</i> = 96。</p>
+<div class="formula"><span class="eq">640 × 16 / 896 ≈ 11.43</span><small>这个均值包含没有收到任何行的专家。它无法告诉调度器有多少专家刚好超过 80 行。</small></div>
+<h3>第一个分歧区间出现在 81 至 96 行</h3>
+<p>若 1 ≤ <i>n</i> ≤ 80，两种容量都能一次装下。若 81 ≤ <i>n</i> ≤ 96，容量 80 需要两块，容量 96 只需一块。<a class="proof" href="#proof-threshold">threshold</a> 证明区间内两者都只计算 96 行。现在需要构造一批符合 top-16 规则、让所有活跃专家都落入这个区间的输入。</p>
+<p>把 640 个 token 顺序分成 7 组，前 6 组各 92 个，最后一组 88 个。每组选一套独立的 16 个专家，每张 GPU 上各选 2 个。同组 token 使用相同专家，不同组互不重叠。</p>
+<div class="scroll"><table class="numeric"><thead><tr><th>分组</th><th>token 数</th><th>活跃专家</th><th>每位专家的行数</th><th>分配行数</th></tr></thead><tbody>
+<tr><td>前 6 组</td><td>6 × 92</td><td>96</td><td>92</td><td>8,832</td></tr>
+<tr><td>最后一组</td><td>88</td><td>16</td><td>88</td><td>1,408</td></tr>
+<tr><td><strong>合计</strong></td><td>640</td><td>112</td><td>88 或 92</td><td>10,240</td></tr>
+</tbody></table></div>
+<details><summary>展开路由公式，检查每个 token 的 16 个专家是否互异</summary><div class="inner">
+<p>设全局 token 行号 <i>t</i> ∈ {0,…,639}，槽位 <i>j</i> ∈ {0,…,15}。每卡拥有连续编号的 112 个专家。源卡编号为 ⌊<i>t</i>/80⌋，目标卡编号为 ⌊<i>j</i>/2⌋。</p>
+<div class="formula"><span class="eq"><i>e</i>(<i>t</i>, <i>j</i>) = 112 ⌊<i>j</i> / 2⌋ + 2 ⌊<i>t</i> / 92⌋ + (<i>j</i> mod 2)</span></div>
+<p>第一项选目标卡，第二项选组内的一对专家，末项选这对中的一位。专家编号都在 0 到 895 之间。<a class="proof" href="#proof-different">different</a> 证明同一 token 的不同槽位不会重复。<a class="proof" href="#proof-exact_owner_group">exact_owner_group</a> 和 <a class="proof" href="#proof-summarize">summarize</a> 把分组与汇总公式对应起来。这个输入满足索引约束，实际模型产生这种分布的频率未知。</p>
+</div></details>
+<h3>固定同一批输入，只改变容量</h3>
+<div class="scroll"><table class="numeric"><thead><tr><th>单层、8 卡合计</th><th class="compare">默认 B = 80</th><th class="accent">候选 B = 96</th><th>变化</th></tr></thead>
+<tbody>
+<tr><td>有效行数</td><td>10,240</td><td>10,240</td><td>相同</td></tr>
+<tr><td>补齐后的行数</td><td>10,752</td><td>10,752</td><td>相同</td></tr>
+<tr><td>专家 M 分块</td><td>224</td><td>112</td><td class="accent">−50%</td></tr>
+<tr><td>CTA 对任务</td><td>8,512</td><td>4,256</td><td class="accent">−50%</td></tr>
+<tr><td>矩阵指令发射次数（模型值）</td><td>903,168</td><td>451,584</td><td class="accent">−50%</td></tr>
+</tbody></table></div>
+<p>有 112 位活跃专家，每位至少占用一块。<a class="proof" href="#proof-minimal">minimal</a> 证明在这批输入上 96 达到分块数下界，其他容量也可能并列最优。<a class="proof" href="#proof-fewer">fewer</a> 用这个反例推翻默认容量总能最小化分块数的命题。</p>
+<details><summary>为什么一个 M 分块对应 38 个 CTA 对任务、4,032 次矩阵指令发射？</summary><div class="inner">
+<p>只计路由专家的两次投影。双 CTA 每次覆盖 256 个输出通道，每次矩阵乘加指令沿归约维度推进 32 个元素。每个分块的有效行数会影响指令宽度。下表给出模型里的发射次数。</p>
+<div class="scroll"><table class="numeric"><thead><tr><th>投影</th><th>CTA 对任务</th><th>每任务发射</th><th>合计</th></tr></thead><tbody>
+<tr><td>门控与上投影</td><td>6,144 / 256 = 24</td><td>3,584 / 32 = 112</td><td>2,688</td></tr>
+<tr><td>下投影</td><td>3,584 / 256 = 14</td><td>3,072 / 32 = 96</td><td>1,344</td></tr>
+</tbody></table></div>
+<p>合计 38 个任务和 4,032 次发射。<a class="proof" href="#proof-issues">issues</a> 核对上述乘积。该值来自源码循环的计数模型，未使用 GPU 性能计数器。单次指令做的乘加量随宽度变化，不能把指令数的比例直接套到 FLOPs 或时间上。</p>
+</div></details>
+<div class="note warn"><strong>反例有多典型？</strong> 另取 92 层均匀合成路由，容量 80 和 96 都是 82,430 块，分块数没有减少。实际选型前，应先检查真实路由里有多少位专家会因为改变容量而少分一块。</div>
+</section>
+
+<section id="dispatch">
+<h2><span class="num">04</span>16 个专家需要 16 份激活吗？</h2>
+<p>再看同一批路由的分发阶段。内核按专家为每条路由生成一张任务票。追踪这张票访问的地址，会发现<strong>门控权重随槽位而变，激活向量与缩放因子只随源 token 而变</strong>。当同一张目标卡上的两位专家需要同一个 token，两个任务可以共用这份输入。</p>
+<figure class="lab" aria-labelledby="lab2title">
+<div class="fighead"><strong id="lab2title"><span class="figno">图 02</span>同一 token 的 16 条路由</strong><small id="src">源卡 GPU 0</small></div>
+<div class="controls">
+<label for="tokenId">全局行号 <output for="tokenId" id="tOut">0</output></label>
+<input class="range" id="tokenId" type="range" min="0" max="639" value="0" step="1">
+<div class="presets" aria-label="选择一个 token"><button data-t="0" aria-pressed="true">0</button><button data-t="80">80</button><button data-t="92">92</button><button data-t="639">639</button></div>
+</div>
+<div class="flow" id="owners">GPU 0 上的专家 0 和 1 直接读取本地输入。其余 7 张卡各有两位专家，每张卡只需取回一份远端激活。</div>
+<figcaption class="lab-note" id="netNote" aria-live="polite">逐路由取回 14 份，按目标卡复用只需 7 份。每条路由仍使用自己的专家编号、槽位和门控权重。</figcaption>
+<p class="small" style="margin-top:7px">框内的两个数字是专家编号，箭头表示复用前后的远端载荷请求数。行号从 0 变到 80 时，源卡改变。变到 92 时，整组专家也随之改变。</p>
+</figure>
+<h3>把“可以复用”写成两个可检查的命题</h3>
+<p>在同一层、同一次分发内，用三元组 <code>（源卡，token 行号，目标卡）</code> 标识一份远端载荷。每个键代表一份完整、不可变的输入，目标卡可以把它保留到最后一个本地消费者读完。每个目标一开始都没有源卡的副本。模型逐个目标计数，不考虑预存副本、压缩编码或跨卡多播。</p>
+<dl class="steps">
+<dt>每条路由看到的数据能否保持一致？</dt>
+<dd><a class="proof" href="#proof-preserve">preserve</a> 证明，只对载荷键去重，按原顺序保留完整路由记录，任意确定性的逐路由函数都会得到与直接访问源输入相同的结果。这一步没有模拟 GPU 的并发写入和浮点归约顺序。</dd>
+<dt>还能再少取一份吗？</dt>
+<dd><a class="proof" href="#proof-optimalPulls">optimalPulls</a> 证明，在一次请求只覆盖一个键的模型内，任何能给每条路由提供输入的计划都要包含全部不同的远端键。每个键只取一次就达到这个下界。</dd>
+</dl>
+<p>行号 0 的 16 位专家均不相同，其中 2 位在本卡，14 位分布在另外 7 张卡。<a class="proof" href="#proof-witness">witness</a> 直接检查了这条路由。<a class="proof" href="#proof-two_per_owner">two_per_owner</a> 证明反例中每个 token 在每张卡上都恰好选中两个专家。</p>
+<div class="formula"><span class="eq">3,584 + 3,584 / 32 = 3,696 字节</span><small>每份输入有 3,584 个 FP8 元素，每 32 个元素共用 1 字节 UE8M0 缩放因子。此处不计门控权重、路由元数据和返回结果。</small></div>
+<div class="scroll"><table class="numeric"><thead><tr><th>统计范围</th><th>逐路由读取</th><th>按目标卡复用</th></tr></thead><tbody>
+<tr><td>行号 0 的远端请求数</td><td>14</td><td>7</td></tr>
+<tr><td>行号 0 的逻辑载荷</td><td>51,744 字节</td><td>25,872 字节</td></tr>
+<tr><td>640 个 token 的远端请求数</td><td>8,960</td><td>4,480</td></tr>
+</tbody></table></div>
+<h3>换一批路由，哪一项仍有优化空间？</h3>
+<p>复算脚本另外生成了 92 层均匀合成路由，每层 640 个 token，每个 token 在 896 位专家中不放回地抽取 16 位。各层独立计数，共有 942,080 条路由。这个对照用来检查结论对输入分布的敏感程度。</p>
+<div class="scroll"><table class="numeric"><thead><tr><th>同一份合成样本</th><th>原方案</th><th>候选方案</th><th>降幅</th></tr></thead><tbody>
+<tr><td>M 分块数，80 与 96</td><td>82,430</td><td>82,430</td><td>0%</td></tr>
+<tr><td>远端请求数，逐路由与按目标卡</td><td>824,423</td><td>364,545</td><td class="accent">55.78%</td></tr>
+</tbody></table></div>
+<p>逻辑载荷相差 459,878 × 3,696 = 1,699,709,088 字节。Python 生成样本并计数，<a class="proof" href="#proof-synthetic">synthetic</a> 仅核对给定计数的差值、字节数和比例区间。缓存、请求合并和本地暂存会改变实际开销，<strong>55.78% 是逻辑请求数的降幅，NVLink 流量与耗时仍需实测。</strong></p>
+</section>
+
+<section id="limits">
+<h2><span class="num">05</span>这些证明能帮我们少做哪些实验？</h2>
+<p>这里最有用的线索来自写命题时必须作出的选择。要证明“最优”，先要说清楚哪些方案可以互相比较，以及拿什么量比较。沿着源码分别写出三个目标，就能看见原先混在一起的开销。</p>
+<div class="scroll"><table><thead><tr><th>证明的前提</th><th>从证明中得出的决策</th><th>需要重新检查的情形</th></tr></thead><tbody>
+<tr><td>每位专家独立计算<br>指令按 16 行对齐</td><td>同一布局下，停止搜索能减少补齐行数的分法。</td><td>改用更细的指令粒度，或允许跨专家打包。</td></tr>
+<tr><td>固定投影形状<br>两种容量都可选</td><td>先按真实的专家负载直方图计算分块数差值，再决定是否测试容量 96。</td><td>更改 CTA 形状、专家维度或调度分支。</td></tr>
+<tr><td>输入不变且能安全保留<br>一次传递覆盖一个键</td><td>只去重激活和缩放因子。优先量化真实路由中同卡复用的机会。</td><td>目标卡存储不足、出现并发覆盖，或硬件已合并请求。</td></tr>
+</tbody></table></div>
+<h3>证明怎样帮助发现反例</h3>
+<p>最初的猜测是“容量 80 需要两块，会浪费很多补齐行”。逐块写出 <a class="proof" href="#proof-executedRows">executedRows</a> 后，末块动态缩短的细节让这个猜测失效。换成分块数，向上取整的第一个跳变点正好是 81。选定 81 至 96 的区间，再反推满足 top-16 的路由，就能用一批确定的输入推翻普遍最优性。远端读取同理，写出保证语义不变所需的最小信息后，专家槽位可以从载荷键里移除。</p>
+<p>研究者负责读源码、提出模型和选择反例。Lean 检查这些前提下的推导，能指出一个证明在哪一步还缺条件。源码、编译器、GPU 和计时数据之间的对应关系仍需单独验证。</p>
+<h3>少了 4,256 个任务，什么时候才会更快？</h3>
+<p>作一个有意简化的假设。两种方案共有相同的基础时间，每个 CTA 对任务在关键路径上都增加相同的成本 <i>c</i>，其余时间记为 <i>p</i><sub>80</sub> 和 <i>p</i><sub>96</sub>。在这个可加模型中，候选方案更快的充要条件为</p>
+<div class="formula"><span class="eq"><i>p</i><sub>96</sub> &lt; <i>p</i><sub>80</sub> + 4,256 <i>c</i></span><small><a class="proof" href="#proof-crossing">crossing</a> 使用同一单位的非负整数证明这个等价关系。它没有为这些量指定 B300 实测值。</small></div>
+<p>GPU 会并行执行任务，较宽的指令可能改变流水线占用和并发度。模型把这些差异都留在了未知项里。复用激活还需要缓冲区和同步。参考实现按全局行号直接寻址，每张目标卡为这批输入预留 640 × 3,696 = 2,365,440 字节，约 2.26 MiB，仅用于激活与缩放因子。</p>
+<div class="note"><strong>最小验证方案</strong>　先固定真实路由、权重和输入，离线计算每层少了几块、重复了多少远端键。只对有差异的层分别测试改变容量和复用激活，核对输出误差、同步正确性、最慢一张卡的耗时及实测链路字节数。最后再用相同请求负载检查端到端吞吐。本文没有给出 B300 加速比。</div>
+</section>
+
+<section id="implementation">
+<h2><span class="num">06</span>实现一个同时达到三个下界的方案</h2>
+<p>我们把目标限定为三个可数的量。给定一批已确定的 top-16 路由，保持每条路由的输入、专家编号、门控权重和归约顺序。每位专家独立调度，每块最多容纳 96 行，计算宽度是 16 的倍数。每张卡为需要的远端 token 保留一份只读副本。路由表、缓冲区和源卡地址在本次分发期间保持有效。</p>
+<div class="formula"><div class="eqs"><span class="eq">分块数 = ∑<sub>e</sub> ⌈<i>n</i><sub>e</sub> / 96⌉</span><span class="eq">计算行数 = ∑<sub>e</sub> 16 ⌈<i>n</i><sub>e</sub> / 16⌉</span></div>
+<small>远端载荷数等于所有不同远端键的数量。<i>n</i><sub>e</sub> 为专家 <i>e</i> 收到的行数，求和覆盖所有专家。</small></div>
+<p><a class="proof" href="#proof-jointOptimal">jointOptimal</a> 同时给出三项逐项下界。任何满足这些限制的替代方案都无法减少其中一项。这样就不需要为三项预设权重。若允许每块超过 96 行，通用的分块结论需要重算。对前面那批 88 和 92 行的反例，<a class="proof" href="#proof-smallOptimal">smallOptimal</a> 证明即使放宽容量，每位活跃专家也仍需一块。</p>
+<h3>两版实现分别验证什么？</h3>
+<div class="scroll"><table><thead><tr><th>步骤</th><th>可执行的 Lean 实现</th><th>CUDA 参考实现</th></tr></thead><tbody>
+<tr><td>复用输入</td><td><code>cache</code> 和 <code>fetch</code> 物化键值表，<a class="proof" href="#proof-cacheOptimal">cacheOptimal</a> 证明取值正确且表长最小。</td><td><code>stage</code> 在每张目标卡检查 16 个槽位。需要时由 128 个线程分摊 231 个 16 字节片段。<a class="proof" href="#proof-stageExact">stageExact</a> 和 <a class="proof" href="#proof-stripe">stripe</a> 分别核对目标卡条件和复制索引。</td></tr>
+<tr><td>生成分块</td><td><code>pack96</code> 先取满 96 行，末块按 16 行补齐。<a class="proof" href="#proof-packing">packing</a> 证明把分块拼回去恰好还原输入。</td><td><code>make_tiles</code> 每位专家用一个 warp 按原顺序收集路由索引。<a class="proof" href="#proof-tileSlice">tileSlice</a> 核对第 <i>i</i> 块从第 96<i>i</i> 行开始的切片公式。</td></tr>
+<tr><td>计算与合并</td><td><a class="proof" href="#proof-executeCorrect">executeCorrect</a> 证明对相同的确定性专家函数和合并函数，分块、复用前后结果一致。</td><td><code>project</code>、<code>down</code> 和 <code>combine</code> 实现两次投影、SiTU 及按原槽位顺序的加权和。数值由独立的 NumPy FP64 程序比对。</td></tr>
+</tbody></table></div>
+<p>与默认调度器的均衡切法不同，参考实现把满块放在前面。举例来说，128 行可以分成 96 + 32，也可以分成 64 + 64。两者都达到行数和块数下界，负载均衡程度却可能不同。<a class="proof" href="#proof-optimal96">optimal96</a> 证明前一种切法的计数最优性。</p>
+<div class="note warn"><strong>证明止于算法和索引公式。</strong> Lean 里的专家函数与归约函数是参数。CUDA 版使用 MXFP8 输入、MXFP4 权重、FP32 累加和中间值，采用独立的行主序存储，省略生产路径中的中间再量化。没有复刻双 CTA 的 Tensor Core 指令序列。上文的 451,584 次发射只对应原投影形状的模型。CUDA 版还需要调用方保证跨卡可见性与同步，不能直接替换生产内核。</div>
+<h3>已经跑过的检查</h3>
+<p>用 CUDA 13.0 编译了 B300 的 <code>sm_103a</code> 目标文件。下表的运行结果来自一张 RTX 4090 Laptop GPU，使用 CUDA 12.6 编译。8 组独立的显存地址模拟 8 张卡，未经过 NVLink。所有输入和权重均为合成数据。</p>
+<div class="scroll"><table><thead><tr><th>用例</th><th>检查范围</th><th>实际结果</th></tr></thead><tbody>
+<tr><td>640 个 token 的反例</td><td>10,240 条路由的顺序、每块的起点与宽度、目标缓冲区全部字节</td><td>112 块，10,752 行，4,480 份远端载荷，逐项一致。</td></tr>
+<tr><td>极端倾斜</td><td>所有 token 都选 GPU 0 上相同的 16 位专家，每位收到 640 行</td><td>每位专家 6 个满块和 1 个尾块，共 112 块、560 份远端载荷。</td></tr>
+<tr><td>全部路由的数值测试</td><td>两层维度缩至 32，含 SiTU 和 16 个槽位的加权归约，20,480 个输出</td><td>最大绝对误差 8.13 × 10<sup>−8</sup>。</td></tr>
+<tr><td>原始尺寸的单条路由</td><td>3,584 → 3,072 → 3,584，使用结构化稀疏权重，检查合并前的 3,584 个输出</td><td>最大绝对误差 1.56 × 10<sup>−7</sup>。</td></tr>
+</tbody></table></div>
+<p>这组测试验证了特定输入上的行为。真实 8 卡执行、生产权重精度、跨卡同步与端到端延迟还没有在这份实现上验证。</p>
+</section>
+
+<section id="source">
+<h2><span class="num">07</span>下载源码并复跑</h2>
+<p>源码只依赖 Lean 标准库 <code>Std</code>。下载下面三个文件，放在同一目录。安装了 elan 的环境会按 <code>lean-toolchain</code> 选择 Lean 4.37.1。基础复算只需 Python 3，Lean 和 Python 复算都不需要 GPU 或模型权重。</p>
+<div class="actions">
+<a class="main" href="MegaMoE.lean" download>↓ MegaMoE.lean</a>
+<a href="lean-toolchain" download>↓ lean-toolchain</a>
+<a href="replay.py" download>↓ replay.py</a>
+</div>
+<pre aria-label="本地检查命令"><code>lean --version
+lean --run MegaMoE.lean
+python3 replay.py</code></pre>
+<p>运行 Lean 会得到 <code>routes=10240 tiles=112 rows=10752 pulls=4480</code>。对两个 token 的确定性示例，直接计算和调度后计算的校验值均为 <code>6148560</code>。这里使用简单的整数函数验证调用过程。</p>
+<p>Lean 检查了整个文件，并通过 <code>#print axioms</code> 列出 34 条关键定理的公理依赖。此次检查只出现标准的 <code>propext</code>、<code>Classical.choice</code>、<code>Quot.sound</code> 或其子集。没有使用 <code>sorry</code>、自定义公理或 <code>native_decide</code>。本文中的硬件假设体现在模型定义和定理前提里。</p>
+<p>基础脚本检查 8 种容量与 0 至 1,280 行的全部 10,248 个组合，并枚举 640 个 token 的反例。在装有 NumPy 1.26.4 的环境中，可再运行以下命令复算合成样本。</p>
+<pre aria-label="复算合成样本"><code>python3 replay.py --uniform</code></pre>
+<details><summary>查看合成样本的生成方法及预期结果</summary><div class="inner">
+<p>每层使用 <code>default_rng([314159, 80, layer])</code>，层号从 0 至 91。先随机排列 896 个专家编号，再为每个 token 生成 896 个独立的指数分布样本，取最小的 16 个位置。去重范围限制在同一层、同一 token、同一目标卡内。</p>
+<pre><code>NumPy 1.26.4 合成样本分块数 82430 82430
+远端请求 824,423 → 364,545，减少 55.7818%
+逻辑载荷差 1,699,709,088 字节</code></pre>
+</div></details>
+<h3>逐行阅读 Lean 证明</h3>
+<details class="source" id="leanViewer">
+<summary>查看完整 Lean 源码（599 行）</summary>
+<div class="tools between"><span id="copyState" role="status">MegaMoE.lean</span><button id="copyCode">复制全部代码</button><a href="MegaMoE.lean" download>下载</a></div>
+<pre id="listing" tabindex="0" aria-label="Lean 证明全文"><code><span class="line" id="L1"><b aria-hidden="true">1</b>import Std</span><span class="line" id="L2"><b aria-hidden="true">2</b></span><span class="line cm" id="L3"><b aria-hidden="true">3</b>/-!</span><span class="line cm" id="L4"><b aria-hidden="true">4</b># K3.1 MegaMoE 的最优性边界</span><span class="line cm" id="L5"><b aria-hidden="true">5</b>Lean 4.37.1，唯一依赖为 Std。运行方式为 lean MegaMoE.lean。</span><span class="line cm" id="L6"><b aria-hidden="true">6</b></span><span class="line cm" id="L7"><b aria-hidden="true">7</b>本文件手工抽象了 SM103 上的双 CTA 调度与远端激活读取。</span><span class="line cm" id="L8"><b aria-hidden="true">8</b>证明对象是整数模型和路由数据语义。CUDA 源码到模型的对应关系由人检查。</span><span class="line cm" id="L9"><b aria-hidden="true">9</b>不假设任何访存延迟、链路吞吐、实际缓存命中率或 GPU 调度时长。</span><span class="line cm" id="L10"><b aria-hidden="true">10</b></span><span class="line cm" id="L11"><b aria-hidden="true">11</b>## 1. 按专家独立调度时的行数下界</span><span class="line cm" id="L12"><b aria-hidden="true">12</b>cd 为向上整除，align 将行数向上补齐到 16 的倍数。</span><span class="line cm" id="L13"><b aria-hidden="true">13</b>b 为每个 M 分块的最大行数，n 为当前专家的有效行数。</span><span class="line cm" id="L14"><b aria-hidden="true">14</b>-/</span><span class="line kw" id="L15"><b aria-hidden="true">15</b>namespace K31</span><span class="line kw" id="L16"><b aria-hidden="true">16</b>def cd (n d : Nat) : Nat := (n + d - 1) / d</span><span class="line kw" id="L17"><b aria-hidden="true">17</b>def align (n : Nat) : Nat := cd n 16 * 16</span><span class="line kw" id="proof-cd_le"><b aria-hidden="true">18</b>theorem cd_le {n d k : Nat} (hd : 0 &lt; d) : cd n d ≤ k ↔ n ≤ k*d := by</span><span class="line" id="L19"><b aria-hidden="true">19</b>  unfold cd</span><span class="line" id="L20"><b aria-hidden="true">20</b>  rw [Nat.div_le_iff_le_mul hd]</span><span class="line" id="L21"><b aria-hidden="true">21</b>  omega</span><span class="line kw" id="proof-cd_covers"><b aria-hidden="true">22</b>theorem cd_covers {n d : Nat} (hd : 0 &lt; d) : n ≤ cd n d * d :=</span><span class="line" id="L23"><b aria-hidden="true">23</b>  (cd_le hd).mp (Nat.le_refl _)</span><span class="line kw" id="proof-positive"><b aria-hidden="true">24</b>theorem positive {n d : Nat} (hn : 0 &lt; n) (hd : 0 &lt; d) : 0 &lt; cd n d := by</span><span class="line" id="L25"><b aria-hidden="true">25</b>  have h := cd_covers (n := n) hd</span><span class="line" id="L26"><b aria-hidden="true">26</b>  apply Nat.pos_of_ne_zero</span><span class="line" id="L27"><b aria-hidden="true">27</b>  intro he</span><span class="line" id="L28"><b aria-hidden="true">28</b>  rw [he, Nat.zero_mul] at h</span><span class="line" id="L29"><b aria-hidden="true">29</b>  omega</span><span class="line" id="L30"><b aria-hidden="true">30</b></span><span class="line cm" id="L31"><b aria-hidden="true">31</b>-- 先确定分块数，再取 16 对齐的均衡步长。末块按剩余有效行数单独对齐。</span><span class="line kw" id="L32"><b aria-hidden="true">32</b>def stride (n b : Nat) := max (align (cd n (max (cd n b) 1))) 16</span><span class="line kw" id="L33"><b aria-hidden="true">33</b>def headRows (n b : Nat) := (cd n b - 1) * stride n b</span><span class="line kw" id="L34"><b aria-hidden="true">34</b>def issued (n b : Nat) := if n = 0 then 0 else</span><span class="line" id="L35"><b aria-hidden="true">35</b>  headRows n b + align (min (n - headRows n b) (stride n b))</span><span class="line" id="L36"><b aria-hidden="true">36</b></span><span class="line cm" id="L37"><b aria-hidden="true">37</b>-- 前 k−1 块严格覆盖少于 n 行，剩下的有效行必定能放入末块。</span><span class="line kw" id="proof-split"><b aria-hidden="true">38</b>theorem split {n b : Nat} (hn : 0 &lt; n) (hb : 0 &lt; b) (ha : 16 ∣ b) :</span><span class="line" id="L39"><b aria-hidden="true">39</b>    16 ∣ stride n b ∧ stride n b ≤ b ∧</span><span class="line" id="L40"><b aria-hidden="true">40</b>    headRows n b &lt; n ∧ n ≤ headRows n b + stride n b := by</span><span class="line" id="L41"><b aria-hidden="true">41</b>  have hc := positive hn hb</span><span class="line" id="L42"><b aria-hidden="true">42</b>  have h1 := positive hn hc</span><span class="line" id="L43"><b aria-hidden="true">43</b>  have h2 : 16 ≤ align (cd n (cd n b)) := by</span><span class="line" id="L44"><b aria-hidden="true">44</b>    unfold align</span><span class="line" id="L45"><b aria-hidden="true">45</b>    have h := positive h1 (by decide : 0 &lt; 16)</span><span class="line" id="L46"><b aria-hidden="true">46</b>    omega</span><span class="line" id="L47"><b aria-hidden="true">47</b>  have hs : stride n b = align (cd n (cd n b)) := by</span><span class="line" id="L48"><b aria-hidden="true">48</b>    unfold stride</span><span class="line" id="L49"><b aria-hidden="true">49</b>    rw [Nat.max_eq_left hc, Nat.max_eq_left h2]</span><span class="line" id="L50"><b aria-hidden="true">50</b>  have h3 : cd n (cd n b) ≤ b := (cd_le hc).mpr (by</span><span class="line" id="L51"><b aria-hidden="true">51</b>    rw [Nat.mul_comm b]</span><span class="line" id="L52"><b aria-hidden="true">52</b>    exact cd_covers hb)</span><span class="line" id="L53"><b aria-hidden="true">53</b>  have h4 : stride n b ≤ b := by</span><span class="line" id="L54"><b aria-hidden="true">54</b>    rw [hs]</span><span class="line" id="L55"><b aria-hidden="true">55</b>    unfold align cd</span><span class="line" id="L56"><b aria-hidden="true">56</b>    have hm := Nat.mod_eq_zero_of_dvd ha</span><span class="line" id="L57"><b aria-hidden="true">57</b>    unfold cd at h3</span><span class="line" id="L58"><b aria-hidden="true">58</b>    omega</span><span class="line" id="L59"><b aria-hidden="true">59</b>  have h5 : headRows n b &lt; n := by</span><span class="line" id="L60"><b aria-hidden="true">60</b>    have ht : cd n b - 1 &lt; cd n b := by omega</span><span class="line" id="L61"><b aria-hidden="true">61</b>    have hk : (cd n b - 1)*b &lt; n := by</span><span class="line" id="L62"><b aria-hidden="true">62</b>      apply Nat.lt_of_not_ge</span><span class="line" id="L63"><b aria-hidden="true">63</b>      intro he</span><span class="line" id="L64"><b aria-hidden="true">64</b>      have h := (cd_le hb).mpr he</span><span class="line" id="L65"><b aria-hidden="true">65</b>      omega</span><span class="line" id="L66"><b aria-hidden="true">66</b>    exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ h4) hk</span><span class="line" id="L67"><b aria-hidden="true">67</b>  refine ⟨by rw [hs]; exact Nat.dvd_mul_left 16 _, h4, h5, ?_⟩</span><span class="line" id="L68"><b aria-hidden="true">68</b>  unfold headRows</span><span class="line" id="L69"><b aria-hidden="true">69</b>  rw [← Nat.succ_mul, show (cd n b - 1).succ = cd n b by omega, Nat.mul_comm]</span><span class="line" id="L70"><b aria-hidden="true">70</b>  apply (cd_le hc).mp</span><span class="line" id="L71"><b aria-hidden="true">71</b>  rw [hs]</span><span class="line" id="L72"><b aria-hidden="true">72</b>  exact cd_covers (by decide : 0 &lt; 16)</span><span class="line" id="L73"><b aria-hidden="true">73</b></span><span class="line kw" id="proof-rowCost"><b aria-hidden="true">74</b>theorem rowCost {n b : Nat} (hb : 0 &lt; b) (ha : 16 ∣ b) :</span><span class="line" id="L75"><b aria-hidden="true">75</b>    issued n b = align n := by</span><span class="line" id="L76"><b aria-hidden="true">76</b>  by_cases h : n = 0</span><span class="line" id="L77"><b aria-hidden="true">77</b>  · subst n; rfl</span><span class="line" id="L78"><b aria-hidden="true">78</b>  obtain ⟨hd,_,ht,hl⟩ := split (Nat.pos_of_ne_zero h) hb ha</span><span class="line" id="L79"><b aria-hidden="true">79</b>  have hp : 16 ∣ headRows n b := Nat.dvd_mul_left_of_dvd hd _</span><span class="line" id="L80"><b aria-hidden="true">80</b>  have hm := Nat.mod_eq_zero_of_dvd hp</span><span class="line" id="L81"><b aria-hidden="true">81</b>  unfold issued</span><span class="line" id="L82"><b aria-hidden="true">82</b>  rw [ite_eq_right h, Nat.min_eq_left (by omega : n - headRows n b ≤ stride n b)]</span><span class="line" id="L83"><b aria-hidden="true">83</b>  unfold align cd</span><span class="line" id="L84"><b aria-hidden="true">84</b>  omega</span><span class="line" id="L85"><b aria-hidden="true">85</b></span><span class="line cm" id="L86"><b aria-hidden="true">86</b>-- 与任意同一专家、同一粒度、覆盖全部 n 行的替代分块方案比较。</span><span class="line kw" id="proof-rowOptimal"><b aria-hidden="true">87</b>theorem rowOptimal {n b : Nat} (hb : 0 &lt; b) (ha : 16 ∣ b)</span><span class="line" id="L88"><b aria-hidden="true">88</b>    (other : List Nat) (grain : ∀ r ∈ other, 16 ∣ r) (cover : n ≤ other.sum) :</span><span class="line" id="L89"><b aria-hidden="true">89</b>    issued n b ≤ other.sum := by</span><span class="line" id="L90"><b aria-hidden="true">90</b>  have h : 16 ∣ other.sum := by</span><span class="line" id="L91"><b aria-hidden="true">91</b>    clear cover</span><span class="line" id="L92"><b aria-hidden="true">92</b>    induction other with</span><span class="line" id="L93"><b aria-hidden="true">93</b>    | nil =&gt; exact Nat.dvd_zero 16</span><span class="line" id="L94"><b aria-hidden="true">94</b>    | cons y ys ih =&gt;</span><span class="line" id="L95"><b aria-hidden="true">95</b>      rw [List.sum_cons]</span><span class="line" id="L96"><b aria-hidden="true">96</b>      exact Nat.dvd_add (grain y (by simp)) (ih (by intro x hx; exact grain x (by simp [hx])))</span><span class="line" id="L97"><b aria-hidden="true">97</b>  rw [rowCost hb ha]</span><span class="line" id="L98"><b aria-hidden="true">98</b>  have hmod := Nat.mod_eq_zero_of_dvd h</span><span class="line" id="L99"><b aria-hidden="true">99</b>  unfold align cd</span><span class="line" id="L100"><b aria-hidden="true">100</b>  omega</span><span class="line kw" id="L101"><b aria-hidden="true">101</b>#print axioms rowCost</span><span class="line kw" id="L102"><b aria-hidden="true">102</b>#print axioms rowOptimal</span><span class="line" id="L103"><b aria-hidden="true">103</b>end K31</span><span class="line" id="L104"><b aria-hidden="true">104</b></span><span class="line cm" id="L105"><b aria-hidden="true">105</b>/-! ## 2. 远端激活读取</span><span class="line cm" id="L106"><b aria-hidden="true">106</b>每条路由保留来源、token、专家、槽位和权重的比特表示。</span><span class="line cm" id="L107"><b aria-hidden="true">107</b>数据去重的键只包含来源、token 和目标 GPU。一次分发内源数据不可变。</span><span class="line cm" id="L108"><b aria-hidden="true">108</b>同一键对应的一份激活和缩放因子可以供目标 GPU 的多个本地专家复用。</span><span class="line cm" id="L109"><b aria-hidden="true">109</b>本模型不允许跨目标的广播合并，也没有对本地副本的容量、生命周期或同步时间建模。</span><span class="line cm" id="L110"><b aria-hidden="true">110</b>-/</span><span class="line kw" id="L111"><b aria-hidden="true">111</b>namespace K31</span><span class="line kw" id="L112"><b aria-hidden="true">112</b>structure R where</span><span class="line" id="L113"><b aria-hidden="true">113</b>  src : Nat</span><span class="line" id="L114"><b aria-hidden="true">114</b>  token : Nat</span><span class="line" id="L115"><b aria-hidden="true">115</b>  expert : Nat</span><span class="line" id="L116"><b aria-hidden="true">116</b>  slot : Nat</span><span class="line" id="L117"><b aria-hidden="true">117</b>  gateBits : Nat</span><span class="line" id="L118"><b aria-hidden="true">118</b>deriving DecidableEq, Repr</span><span class="line" id="L119"><b aria-hidden="true">119</b>abbrev Key := Nat × Nat × Nat</span><span class="line kw" id="L120"><b aria-hidden="true">120</b>def key (r : R) : Key := (r.src, r.token, r.expert / 112)</span><span class="line kw" id="L121"><b aria-hidden="true">121</b>def remote (r : R) := r.src != r.expert / 112</span><span class="line kw" id="L122"><b aria-hidden="true">122</b>def requests (rs : List R) : List Key := (rs.filter remote).map key</span><span class="line kw" id="L123"><b aria-hidden="true">123</b>def unique : List Key → List Key</span><span class="line" id="L124"><b aria-hidden="true">124</b>  | [] =&gt; []</span><span class="line" id="L125"><b aria-hidden="true">125</b>  | x::xs =&gt; let tail := unique xs; if x ∈ tail then tail else x::tail</span><span class="line" id="L126"><b aria-hidden="true">126</b></span><span class="line kw" id="proof-unique_mem"><b aria-hidden="true">127</b>theorem unique_mem (x : Key) (xs : List Key) : x ∈ unique xs ↔ x ∈ xs := by</span><span class="line" id="L128"><b aria-hidden="true">128</b>  induction xs with</span><span class="line" id="L129"><b aria-hidden="true">129</b>  | nil =&gt; simp [unique]</span><span class="line" id="L130"><b aria-hidden="true">130</b>  | cons a xs ih =&gt;</span><span class="line" id="L131"><b aria-hidden="true">131</b>    rw [unique]</span><span class="line" id="L132"><b aria-hidden="true">132</b>    dsimp only</span><span class="line" id="L133"><b aria-hidden="true">133</b>    split</span><span class="line" id="L134"><b aria-hidden="true">134</b>    · rename_i h</span><span class="line" id="L135"><b aria-hidden="true">135</b>      simp only [List.mem_cons, ← ih]</span><span class="line" id="L136"><b aria-hidden="true">136</b>      exact ⟨Or.inr, fun h&#x27; =&gt; h&#x27;.elim (fun he =&gt; he.symm ▸ h) id⟩</span><span class="line" id="L137"><b aria-hidden="true">137</b>    · simp only [List.mem_cons, ih]</span><span class="line" id="L138"><b aria-hidden="true">138</b></span><span class="line kw" id="proof-unique_nodup"><b aria-hidden="true">139</b>theorem unique_nodup (xs : List Key) : (unique xs).Nodup := by</span><span class="line" id="L140"><b aria-hidden="true">140</b>  induction xs with</span><span class="line" id="L141"><b aria-hidden="true">141</b>  | nil =&gt; simp [unique]</span><span class="line" id="L142"><b aria-hidden="true">142</b>  | cons a xs ih =&gt;</span><span class="line" id="L143"><b aria-hidden="true">143</b>    rw [unique]</span><span class="line" id="L144"><b aria-hidden="true">144</b>    dsimp only</span><span class="line" id="L145"><b aria-hidden="true">145</b>    split</span><span class="line" id="L146"><b aria-hidden="true">146</b>    · exact ih</span><span class="line" id="L147"><b aria-hidden="true">147</b>    · rename_i h</span><span class="line" id="L148"><b aria-hidden="true">148</b>      exact List.nodup_cons.mpr ⟨h,ih⟩</span><span class="line" id="L149"><b aria-hidden="true">149</b></span><span class="line cm" id="L150"><b aria-hidden="true">150</b>-- 每个键代表一份传给单个远端目标的载荷。本地读取不计入远端请求。</span><span class="line kw" id="L151"><b aria-hidden="true">151</b>def delivered {α : Type} (plan : List Key) (mem : Nat → Nat → α) (r : R) : Option α :=</span><span class="line" id="L152"><b aria-hidden="true">152</b>  if remote r then</span><span class="line" id="L153"><b aria-hidden="true">153</b>    if key r ∈ plan then some (mem r.src r.token) else none</span><span class="line" id="L154"><b aria-hidden="true">154</b>  else some (mem r.src r.token)</span><span class="line cm" id="L155"><b aria-hidden="true">155</b>-- Bool 足以检验是否缺失某条路由的输入。preserve 对任意载荷和逐路由函数成立。</span><span class="line kw" id="L156"><b aria-hidden="true">156</b>def adequate (rs : List R) (plan : List Key) : Prop :=</span><span class="line" id="L157"><b aria-hidden="true">157</b>  ∀ (mem : Nat → Nat → Bool), ∀ r ∈ rs, delivered plan mem r = some (mem r.src r.token)</span><span class="line" id="L158"><b aria-hidden="true">158</b></span><span class="line kw" id="proof-staged_ok"><b aria-hidden="true">159</b>theorem staged_ok {α : Type} (rs : List R) (mem : Nat → Nat → α)</span><span class="line" id="L160"><b aria-hidden="true">160</b>    (r : R) (hr : r ∈ rs) :</span><span class="line" id="L161"><b aria-hidden="true">161</b>    delivered (unique (requests rs)) mem r = some (mem r.src r.token) := by</span><span class="line" id="L162"><b aria-hidden="true">162</b>  unfold delivered</span><span class="line" id="L163"><b aria-hidden="true">163</b>  split</span><span class="line" id="L164"><b aria-hidden="true">164</b>  · rename_i h</span><span class="line" id="L165"><b aria-hidden="true">165</b>    have h&#x27; : key r ∈ unique (requests rs) := (unique_mem _ _).mpr</span><span class="line" id="L166"><b aria-hidden="true">166</b>      (List.mem_map.mpr ⟨r,List.mem_filter.mpr ⟨hr,h⟩,rfl⟩)</span><span class="line" id="L167"><b aria-hidden="true">167</b>    simp [h&#x27;]</span><span class="line" id="L168"><b aria-hidden="true">168</b>  · rfl</span><span class="line" id="L169"><b aria-hidden="true">169</b></span><span class="line kw" id="proof-preserve"><b aria-hidden="true">170</b>theorem preserve {α β : Type} (rs : List R) (mem : Nat → Nat → α)</span><span class="line" id="L171"><b aria-hidden="true">171</b>    (use : R → Option α → β) :</span><span class="line" id="L172"><b aria-hidden="true">172</b>    rs.map (fun r =&gt; use r (delivered (unique (requests rs)) mem r)) =</span><span class="line" id="L173"><b aria-hidden="true">173</b>    rs.map (fun r =&gt; use r (some (mem r.src r.token))) := by</span><span class="line" id="L174"><b aria-hidden="true">174</b>  exact List.map_congr_left (by intro r hr; rw [staged_ok rs mem r hr])</span><span class="line" id="L175"><b aria-hidden="true">175</b></span><span class="line kw" id="proof-optimalPulls"><b aria-hidden="true">176</b>theorem optimalPulls (rs : List R) :</span><span class="line" id="L177"><b aria-hidden="true">177</b>    adequate rs (unique (requests rs)) ∧</span><span class="line" id="L178"><b aria-hidden="true">178</b>    ∀ plan, adequate rs plan → (unique (requests rs)).length ≤ plan.length := by</span><span class="line" id="L179"><b aria-hidden="true">179</b>  refine ⟨fun m r h =&gt; staged_ok rs m r h, ?_⟩</span><span class="line" id="L180"><b aria-hidden="true">180</b>  intro plan h</span><span class="line" id="L181"><b aria-hidden="true">181</b>  apply List.Nodup.length_le_of_subset (unique_nodup _)</span><span class="line" id="L182"><b aria-hidden="true">182</b>  intro k hk</span><span class="line" id="L183"><b aria-hidden="true">183</b>  obtain ⟨r,hr,eq⟩ := List.mem_map.mp ((unique_mem _ _).mp hk)</span><span class="line" id="L184"><b aria-hidden="true">184</b>  obtain ⟨hr1,hr2⟩ := List.mem_filter.mp hr</span><span class="line" id="L185"><b aria-hidden="true">185</b>  subst k</span><span class="line" id="L186"><b aria-hidden="true">186</b>  have u := h (fun _ _ =&gt; false) r hr1</span><span class="line" id="L187"><b aria-hidden="true">187</b>  by_cases hv : key r ∈ plan</span><span class="line" id="L188"><b aria-hidden="true">188</b>  · exact hv</span><span class="line" id="L189"><b aria-hidden="true">189</b>  · simp [delivered, hr2, hv] at u</span><span class="line" id="L190"><b aria-hidden="true">190</b></span><span class="line cm" id="L191"><b aria-hidden="true">191</b>-- t 为整个 8 卡批次的全局 token 行号。权重位只在这个计数例子中固定为 0。</span><span class="line cm" id="L192"><b aria-hidden="true">192</b>-- 命题只要求核函数接受的索引合法，不要求某组特定模型参数能生成这套路由。</span><span class="line kw" id="L193"><b aria-hidden="true">193</b>def route (t j : Nat) : R :=</span><span class="line" id="L194"><b aria-hidden="true">194</b>  ⟨t / 80, t, 112*(j / 2) + 2*(t / 92) + j % 2, j, 0⟩</span><span class="line kw" id="L195"><b aria-hidden="true">195</b>def row (t : Nat) := (List.range 16).map (route t)</span><span class="line kw" id="proof-owners"><b aria-hidden="true">196</b>theorem owners (t j : Nat) (ht : t &lt; 640) (hj : j &lt; 16) :</span><span class="line" id="L197"><b aria-hidden="true">197</b>    (route t j).expert &lt; 896 ∧ (route t j).expert / 112 = j / 2 ∧ (route t j).src &lt; 8 := by</span><span class="line" id="L198"><b aria-hidden="true">198</b>  simp only [route]</span><span class="line" id="L199"><b aria-hidden="true">199</b>  omega</span><span class="line kw" id="proof-different"><b aria-hidden="true">200</b>theorem different (t i j : Nat) (ht : t &lt; 640) (hi : i &lt; 16) (hj : j &lt; 16)</span><span class="line" id="L201"><b aria-hidden="true">201</b>    (hne : i ≠ j) : (route t i).expert ≠ (route t j).expert := by</span><span class="line" id="L202"><b aria-hidden="true">202</b>  have h1 := (owners t i ht hi).2.1</span><span class="line" id="L203"><b aria-hidden="true">203</b>  have h2 := (owners t j ht hj).2.1</span><span class="line" id="L204"><b aria-hidden="true">204</b>  simp only [route] at *</span><span class="line" id="L205"><b aria-hidden="true">205</b>  omega</span><span class="line" id="L206"><b aria-hidden="true">206</b></span><span class="line kw" id="proof-witness"><b aria-hidden="true">207</b>theorem witness : (row 0).length = 16 ∧</span><span class="line" id="L208"><b aria-hidden="true">208</b>    ((row 0).map R.expert).Nodup ∧</span><span class="line" id="L209"><b aria-hidden="true">209</b>    (requests (row 0)).length = 14 ∧</span><span class="line" id="L210"><b aria-hidden="true">210</b>    (unique (requests (row 0))).length = 7 ∧</span><span class="line" id="L211"><b aria-hidden="true">211</b>    (requests (row 0)).length * 3696 = 51744 ∧</span><span class="line" id="L212"><b aria-hidden="true">212</b>    (unique (requests (row 0))).length * 3696 = 25872 := by decide</span><span class="line" id="L213"><b aria-hidden="true">213</b></span><span class="line kw" id="L214"><b aria-hidden="true">214</b>#print axioms witness</span><span class="line kw" id="L215"><b aria-hidden="true">215</b>#print axioms optimalPulls</span><span class="line kw" id="L216"><b aria-hidden="true">216</b>#print axioms preserve</span><span class="line kw" id="L217"><b aria-hidden="true">217</b>#print axioms owners</span><span class="line kw" id="L218"><b aria-hidden="true">218</b>#print axioms different</span><span class="line" id="L219"><b aria-hidden="true">219</b>end K31</span><span class="line" id="L220"><b aria-hidden="true">220</b></span><span class="line cm" id="L221"><b aria-hidden="true">221</b>/-! ## 3. 构造反例，固定模型形状和路由后更改分块容量 -/</span><span class="line kw" id="L222"><b aria-hidden="true">222</b>namespace K31</span><span class="line kw" id="proof-exact_owner_group"><b aria-hidden="true">223</b>theorem exact_owner_group (t i g j : Nat) (ht : t &lt; 640) (hi : i &lt; 16)</span><span class="line" id="L224"><b aria-hidden="true">224</b>    (hg : g &lt; 7) (hj : j &lt; 16) :</span><span class="line" id="L225"><b aria-hidden="true">225</b>    (route t i).expert = (route (92*g) j).expert ↔</span><span class="line" id="L226"><b aria-hidden="true">226</b>    (i = j ∧ 92*g ≤ t ∧ t &lt; 92*(g+1)) := by</span><span class="line" id="L227"><b aria-hidden="true">227</b>  have h1 := (owners t i ht hi).2.1</span><span class="line" id="L228"><b aria-hidden="true">228</b>  have h2 := (owners (92*g) j (by omega) hj).2.1</span><span class="line" id="L229"><b aria-hidden="true">229</b>  simp only [route] at *</span><span class="line" id="L230"><b aria-hidden="true">230</b>  omega</span><span class="line kw" id="L231"><b aria-hidden="true">231</b>def load (g : Nat) := min 640 (92*(g+1)) - (92*g)</span><span class="line kw" id="proof-bucket"><b aria-hidden="true">232</b>theorem bucket (g : Nat) (hg : g &lt; 7) :</span><span class="line" id="L233"><b aria-hidden="true">233</b>    load g = (if g = 6 then 88 else 92) := by</span><span class="line" id="L234"><b aria-hidden="true">234</b>  unfold load</span><span class="line" id="L235"><b aria-hidden="true">235</b>  split &lt;;&gt; omega</span><span class="line" id="L236"><b aria-hidden="true">236</b></span><span class="line cm" id="L237"><b aria-hidden="true">237</b>-- 仅对应 SM103、至少 148 个 SM、EP8、MXFP8×MXFP4、每卡输入 ≤256 行的分支。</span><span class="line cm" id="L238"><b aria-hidden="true">238</b>-- 将阈值乘 100 后用整数比较。反例中的 80 行远离浮点阈值。</span><span class="line kw" id="L239"><b aria-hidden="true">239</b>def tileChoice (rows : Nat) :=</span><span class="line" id="L240"><b aria-hidden="true">240</b>  let n := rows*8*16*100</span><span class="line" id="L241"><b aria-hidden="true">241</b>  if n &lt; 35*896 then 16 else if n &lt; 220*896 then 32</span><span class="line" id="L242"><b aria-hidden="true">242</b>  else if n &lt; 1495*896 then 80 else if n &lt; 3700*896 then 96 else 128</span><span class="line kw" id="L243"><b aria-hidden="true">243</b>def sumExperts (f : Nat → Nat) := 16*(6 * f 92 + f 88)</span><span class="line kw" id="L244"><b aria-hidden="true">244</b>def tiles (b : Nat) := sumExperts (fun n =&gt; cd n b)</span><span class="line kw" id="L245"><b aria-hidden="true">245</b>def mats (b : Nat) := sumExperts (fun n =&gt; issued n b)</span><span class="line kw" id="L246"><b aria-hidden="true">246</b>def clusters := (3072*2/128/2) + (3584/128/2)</span><span class="line kw" id="proof-counter"><b aria-hidden="true">247</b>theorem counter :</span><span class="line" id="L248"><b aria-hidden="true">248</b>    6*92+88 = 640 ∧ sumExperts id = 640 * 16 ∧</span><span class="line" id="L249"><b aria-hidden="true">249</b>    tileChoice 80 = 80 ∧ tileChoice 106 = 96 ∧</span><span class="line" id="L250"><b aria-hidden="true">250</b>    stride 92 80 = 48 ∧ stride 88 80 = 48 ∧</span><span class="line" id="L251"><b aria-hidden="true">251</b>    issued 92 80 = 96 ∧ issued 92 96 = 96 ∧</span><span class="line" id="L252"><b aria-hidden="true">252</b>    mats 80 = 10752 ∧ mats 96 = 10752 ∧</span><span class="line" id="L253"><b aria-hidden="true">253</b>    tiles 80 = 224 ∧ tiles 96 = 112 ∧</span><span class="line" id="L254"><b aria-hidden="true">254</b>    tiles 80 * clusters = 8512 ∧ tiles 96 * clusters = 4256 := by decide</span><span class="line kw" id="proof-minimal"><b aria-hidden="true">255</b>theorem minimal (b : Nat) (hb : 0 &lt; b) : tiles 96 ≤ tiles b := by</span><span class="line" id="L256"><b aria-hidden="true">256</b>  have h := positive (by decide : 0 &lt; 92) hb</span><span class="line" id="L257"><b aria-hidden="true">257</b>  have h&#x27; := positive (by decide : 0 &lt; 88) hb</span><span class="line" id="L258"><b aria-hidden="true">258</b>  have hc : tiles 96 = 112 := by decide</span><span class="line" id="L259"><b aria-hidden="true">259</b>  rw [hc]</span><span class="line" id="L260"><b aria-hidden="true">260</b>  change 112 ≤ 16 * (6 * cd 92 b + cd 88 b)</span><span class="line" id="L261"><b aria-hidden="true">261</b>  omega</span><span class="line kw" id="proof-fewer"><b aria-hidden="true">262</b>theorem fewer : ¬ (∀ b : Nat, 0 &lt; b → 16 ∣ b → tiles (tileChoice 80) ≤ tiles b) := by</span><span class="line" id="L263"><b aria-hidden="true">263</b>  intro h</span><span class="line" id="L264"><b aria-hidden="true">264</b>  exact (by decide : ¬ tiles (tileChoice 80) ≤ tiles 96) (h 96 (by decide) (by decide))</span><span class="line" id="L265"><b aria-hidden="true">265</b></span><span class="line cm" id="L266"><b aria-hidden="true">266</b>-- 假设相同的每任务基础开销，比较两种方案其余开销的差额。不是硬件计时模型。</span><span class="line kw" id="proof-crossing"><b aria-hidden="true">267</b>theorem crossing (p80 p96 shared cost : Nat) :</span><span class="line" id="L268"><b aria-hidden="true">268</b>    shared + 4256 * cost + p96 &lt; shared + 8512 * cost + p80 ↔ p96 &lt; p80 + 4256 * cost := by omega</span><span class="line" id="L269"><b aria-hidden="true">269</b></span><span class="line cm" id="L270"><b aria-hidden="true">270</b>-- 仅验证 replay.py 的固定合成样本计数所对应的差值、字节数和百分比区间。</span><span class="line cm" id="L271"><b aria-hidden="true">271</b>-- Python 负责生成样本，Lean 不核验随机数生成器、样本来源或真实网络流量。</span><span class="line kw" id="proof-synthetic"><b aria-hidden="true">272</b>theorem synthetic :</span><span class="line" id="L273"><b aria-hidden="true">273</b>    824423 - 364545 = 459878 ∧</span><span class="line" id="L274"><b aria-hidden="true">274</b>    459878 * (3584+112) = 1699709088 ∧</span><span class="line" id="L275"><b aria-hidden="true">275</b>    5578 * 824423 ≤ 10000 * 459878 ∧ 10000 * 459878 &lt; 5579 * 824423 := by decide</span><span class="line" id="L276"><b aria-hidden="true">276</b></span><span class="line kw" id="L277"><b aria-hidden="true">277</b>#print axioms exact_owner_group</span><span class="line kw" id="L278"><b aria-hidden="true">278</b>#print axioms bucket</span><span class="line kw" id="L279"><b aria-hidden="true">279</b>#print axioms counter</span><span class="line kw" id="L280"><b aria-hidden="true">280</b>#print axioms minimal</span><span class="line kw" id="L281"><b aria-hidden="true">281</b>#print axioms fewer</span><span class="line kw" id="L282"><b aria-hidden="true">282</b>#print axioms synthetic</span><span class="line kw" id="L283"><b aria-hidden="true">283</b>#print axioms crossing</span><span class="line" id="L284"><b aria-hidden="true">284</b>end K31</span><span class="line" id="L285"><b aria-hidden="true">285</b></span><span class="line cm" id="L286"><b aria-hidden="true">286</b>/-! ## 4. 每块的矩阵指令发射次数及逐块有效行数</span><span class="line cm" id="L287"><b aria-hidden="true">287</b>两次投影每个 M 分块有 24 和 14 个 CTA 对任务。一次 MMA 沿 K 方向推进 32 个元素。</span><span class="line cm" id="L288"><b aria-hidden="true">288</b>以下计数只涵盖两次投影的主体，不表示反汇编指令总数或耗时。</span><span class="line cm" id="L289"><b aria-hidden="true">289</b>-/</span><span class="line kw" id="L290"><b aria-hidden="true">290</b>namespace K31</span><span class="line kw" id="L291"><b aria-hidden="true">291</b>def opPerTile : Nat := (2*3072 / 256)*(3584 / 32) + (3584 / 256)*(3072 / 32)</span><span class="line kw" id="L292"><b aria-hidden="true">292</b>def ops (b : Nat) := tiles b * opPerTile</span><span class="line kw" id="proof-lower"><b aria-hidden="true">293</b>theorem lower (b : Nat) (hb : b &gt; 0) : ops 96 ≤ ops b :=</span><span class="line" id="L294"><b aria-hidden="true">294</b>  Nat.mul_le_mul_right _ (minimal b hb)</span><span class="line kw" id="proof-issues"><b aria-hidden="true">295</b>theorem issues :</span><span class="line" id="L296"><b aria-hidden="true">296</b>    opPerTile = 4032 ∧ ops 80 = 903168 ∧ ops 96 = 451584 ∧</span><span class="line" id="L297"><b aria-hidden="true">297</b>    ops 80 = 2 * ops 96 ∧ mats 80 = mats 96 := by decide</span><span class="line" id="L298"><b aria-hidden="true">298</b></span><span class="line kw" id="proof-executedRows"><b aria-hidden="true">299</b>theorem executedRows (n b i : Nat) (hn : n &gt; 0) (hb : b &gt; 0) (h : 16 ∣ b)</span><span class="line" id="L300"><b aria-hidden="true">300</b>    (hi : i &lt; cd n b) :</span><span class="line" id="L301"><b aria-hidden="true">301</b>    min (n - i * stride n b) (stride n b) =</span><span class="line" id="L302"><b aria-hidden="true">302</b>      if i = cd n b - 1 then n - headRows n b else stride n b := by</span><span class="line" id="L303"><b aria-hidden="true">303</b>  obtain ⟨_,_,ht,hl⟩ := split hn hb h</span><span class="line" id="L304"><b aria-hidden="true">304</b>  split</span><span class="line" id="L305"><b aria-hidden="true">305</b>  · rename_i he</span><span class="line" id="L306"><b aria-hidden="true">306</b>    rw [he]</span><span class="line" id="L307"><b aria-hidden="true">307</b>    exact Nat.min_eq_left (by unfold headRows at hl; omega)</span><span class="line" id="L308"><b aria-hidden="true">308</b>  · rename_i he</span><span class="line" id="L309"><b aria-hidden="true">309</b>    have hle : i + 1 ≤ cd n b - 1 := by omega</span><span class="line" id="L310"><b aria-hidden="true">310</b>    have hmul := Nat.mul_le_mul_right (stride n b) hle</span><span class="line" id="L311"><b aria-hidden="true">311</b>    rw [Nat.add_mul, Nat.one_mul] at hmul</span><span class="line" id="L312"><b aria-hidden="true">312</b>    unfold headRows at ht</span><span class="line" id="L313"><b aria-hidden="true">313</b>    exact Nat.min_eq_right (by omega)</span><span class="line kw" id="L314"><b aria-hidden="true">314</b>#print axioms executedRows</span><span class="line kw" id="L315"><b aria-hidden="true">315</b>#print axioms lower</span><span class="line kw" id="L316"><b aria-hidden="true">316</b>#print axioms issues</span><span class="line" id="L317"><b aria-hidden="true">317</b>end K31</span><span class="line" id="L318"><b aria-hidden="true">318</b></span><span class="line cm" id="L319"><b aria-hidden="true">319</b>/-! ## 5. 从路由公式到负载直方图</span><span class="line cm" id="L320"><b aria-hidden="true">320</b>每组与每个槽位对应一个专家。每组实际覆盖连续区间 [92g, min(640,92(g+1)))。</span><span class="line cm" id="L321"><b aria-hidden="true">321</b>exact_owner_group 排除了其他组或槽位对同一专家的额外贡献。 -/</span><span class="line kw" id="L322"><b aria-hidden="true">322</b>namespace K31</span><span class="line kw" id="proof-covers_group"><b aria-hidden="true">323</b>theorem covers_group (t j : Nat) (ht : t &lt; 640) (hj : j &lt; 16) :</span><span class="line" id="L324"><b aria-hidden="true">324</b>    ∃ g &lt; 7, (route t j).expert = (route (92*g) j).expert := by</span><span class="line" id="L325"><b aria-hidden="true">325</b>  have h : t/92 &lt; 7 := by omega</span><span class="line" id="L326"><b aria-hidden="true">326</b>  refine ⟨t/92, h, (exact_owner_group t j (t/92) j ht hj h hj).mpr ?_⟩</span><span class="line" id="L327"><b aria-hidden="true">327</b>  omega</span><span class="line" id="L328"><b aria-hidden="true">328</b></span><span class="line kw" id="proof-distinct_groups"><b aria-hidden="true">329</b>theorem distinct_groups (g h i j : Nat) (hg : g &lt; 7) (hh : h &lt; 7)</span><span class="line" id="L330"><b aria-hidden="true">330</b>    (hi : i &lt; 16) (hj : j &lt; 16)</span><span class="line" id="L331"><b aria-hidden="true">331</b>    (eq : (route (92*g) i).expert = (route (92*h) j).expert) :</span><span class="line" id="L332"><b aria-hidden="true">332</b>    g = h ∧ i = j := by</span><span class="line" id="L333"><b aria-hidden="true">333</b>  have u := (exact_owner_group (92*g) i h j (by omega) hi hh hj).mp eq</span><span class="line" id="L334"><b aria-hidden="true">334</b>  omega</span><span class="line" id="L335"><b aria-hidden="true">335</b></span><span class="line kw" id="proof-summarize"><b aria-hidden="true">336</b>theorem summarize (f : Nat → Nat) :</span><span class="line" id="L337"><b aria-hidden="true">337</b>    16 * ((List.range 7).map (fun g =&gt; f (load g))).sum = sumExperts f := by</span><span class="line" id="L338"><b aria-hidden="true">338</b>  have sizes : (List.range 7).map load = [92,92,92,92,92,92,88] := by decide</span><span class="line" id="L339"><b aria-hidden="true">339</b>  change 16 * ((List.range 7).map (f ∘ load)).sum = _</span><span class="line" id="L340"><b aria-hidden="true">340</b>  rw [← List.map_map, sizes]</span><span class="line" id="L341"><b aria-hidden="true">341</b>  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, sumExperts]</span><span class="line" id="L342"><b aria-hidden="true">342</b>  omega</span><span class="line" id="L343"><b aria-hidden="true">343</b></span><span class="line kw" id="proof-two_per_owner"><b aria-hidden="true">344</b>theorem two_per_owner (t d : Nat) (ht : t &lt; 640) (_hd : d &lt; 8) :</span><span class="line" id="L345"><b aria-hidden="true">345</b>    ∀ j &lt; 16, (route t j).expert / 112 = d ↔ j = 2*d ∨ j = 2*d + 1 := by</span><span class="line" id="L346"><b aria-hidden="true">346</b>  intro j hj</span><span class="line" id="L347"><b aria-hidden="true">347</b>  rw [(owners t j ht hj).2.1]</span><span class="line" id="L348"><b aria-hidden="true">348</b>  omega</span><span class="line" id="L349"><b aria-hidden="true">349</b></span><span class="line kw" id="proof-threshold"><b aria-hidden="true">350</b>theorem threshold (n : Nat) (lo : 80 &lt; n) (hi : n ≤ 96) :</span><span class="line" id="L351"><b aria-hidden="true">351</b>    cd n 80 = 2 ∧ cd n 96 = 1 ∧ issued n 80 = 96 ∧ issued n 96 = 96 := by</span><span class="line" id="L352"><b aria-hidden="true">352</b>  rw [rowCost (b:=80) (by decide) (by decide), rowCost (b:=96) (by decide) (by decide)]</span><span class="line" id="L353"><b aria-hidden="true">353</b>  unfold align cd</span><span class="line" id="L354"><b aria-hidden="true">354</b>  omega</span><span class="line" id="L355"><b aria-hidden="true">355</b></span><span class="line kw" id="L356"><b aria-hidden="true">356</b>#print axioms covers_group</span><span class="line kw" id="L357"><b aria-hidden="true">357</b>#print axioms distinct_groups</span><span class="line kw" id="L358"><b aria-hidden="true">358</b>#print axioms summarize</span><span class="line kw" id="L359"><b aria-hidden="true">359</b>#print axioms two_per_owner</span><span class="line kw" id="L360"><b aria-hidden="true">360</b>#print axioms threshold</span><span class="line" id="L361"><b aria-hidden="true">361</b>end K31</span><span class="line" id="L362"><b aria-hidden="true">362</b></span><span class="line cm" id="L363"><b aria-hidden="true">363</b>/-! ## 6. 可执行的 96 行分块器</span><span class="line cm" id="L364"><b aria-hidden="true">364</b>每位专家单独调用，顺序保留路由。满块取 96 行，尾块按 16 对齐。</span><span class="line cm" id="L365"><b aria-hidden="true">365</b>合法对手可用任意顺序和任意宽度组合，只要求覆盖需求，每块为 16 的倍数且不超过 96 行。</span><span class="line cm" id="L366"><b aria-hidden="true">366</b>这里证明分块数、矩阵行数和远端逻辑载荷数。并行运行时间不在目标函数内。</span><span class="line cm" id="L367"><b aria-hidden="true">367</b>-/</span><span class="line kw" id="L368"><b aria-hidden="true">368</b>namespace K31</span><span class="line kw" id="L369"><b aria-hidden="true">369</b>def pack96 {α : Type} (xs : List α) : List (List α) :=</span><span class="line" id="L370"><b aria-hidden="true">370</b>  if _h : xs.length = 0 then [] else xs.take 96 :: pack96 (xs.drop 96)</span><span class="line" id="L371"><b aria-hidden="true">371</b>termination_by xs.length</span><span class="line" id="L372"><b aria-hidden="true">372</b>decreasing_by simp; omega</span><span class="line" id="L373"><b aria-hidden="true">373</b></span><span class="line kw" id="L374"><b aria-hidden="true">374</b>def widths {α : Type} (blocks : List (List α)) : List Nat :=</span><span class="line" id="L375"><b aria-hidden="true">375</b>  blocks.map (fun b =&gt; align b.length)</span><span class="line" id="L376"><b aria-hidden="true">376</b></span><span class="line kw" id="proof-packing"><b aria-hidden="true">377</b>theorem packing {α : Type} (xs : List α) :</span><span class="line" id="L378"><b aria-hidden="true">378</b>    (pack96 xs).flatten = xs ∧</span><span class="line" id="L379"><b aria-hidden="true">379</b>    (∀ b ∈ pack96 xs, 0 &lt; b.length ∧ b.length ≤ align b.length ∧</span><span class="line" id="L380"><b aria-hidden="true">380</b>       16 ∣ align b.length ∧ align b.length ≤ 96) ∧</span><span class="line" id="L381"><b aria-hidden="true">381</b>    (pack96 xs).length = cd xs.length 96 ∧</span><span class="line" id="L382"><b aria-hidden="true">382</b>    (widths (pack96 xs)).sum = align xs.length := by</span><span class="line" id="L383"><b aria-hidden="true">383</b>  induction xs using pack96.induct with</span><span class="line" id="L384"><b aria-hidden="true">384</b>  | case1 xs h =&gt;</span><span class="line" id="L385"><b aria-hidden="true">385</b>    have hz : xs = [] := List.length_eq_zero_iff.mp h</span><span class="line" id="L386"><b aria-hidden="true">386</b>    subst xs</span><span class="line" id="L387"><b aria-hidden="true">387</b>    simp [pack96, widths, align, cd]</span><span class="line" id="L388"><b aria-hidden="true">388</b>  | case2 xs h ih =&gt;</span><span class="line" id="L389"><b aria-hidden="true">389</b>    obtain ⟨hf, hvalid, hc, hw⟩ := ih</span><span class="line" id="L390"><b aria-hidden="true">390</b>    rw [pack96, dite_eq_right h]</span><span class="line" id="L391"><b aria-hidden="true">391</b>    refine ⟨by rw [List.flatten_cons, hf, List.take_append_drop], ?_, ?_, ?_⟩</span><span class="line" id="L392"><b aria-hidden="true">392</b>    · intro b hb</span><span class="line" id="L393"><b aria-hidden="true">393</b>      rcases List.mem_cons.mp hb with rfl | hin</span><span class="line" id="L394"><b aria-hidden="true">394</b>      · rw [List.length_take]</span><span class="line" id="L395"><b aria-hidden="true">395</b>        refine ⟨by omega, ?_, Nat.dvd_mul_left 16 _, ?_⟩ &lt;;&gt; unfold align cd &lt;;&gt; omega</span><span class="line" id="L396"><b aria-hidden="true">396</b>      · exact hvalid b hin</span><span class="line" id="L397"><b aria-hidden="true">397</b>    · rw [List.length_cons, hc, List.length_drop]</span><span class="line" id="L398"><b aria-hidden="true">398</b>      unfold cd</span><span class="line" id="L399"><b aria-hidden="true">399</b>      omega</span><span class="line" id="L400"><b aria-hidden="true">400</b>    · change align (xs.take 96).length + (widths (pack96 (xs.drop 96))).sum = _</span><span class="line" id="L401"><b aria-hidden="true">401</b>      rw [hw, List.length_take, List.length_drop]</span><span class="line" id="L402"><b aria-hidden="true">402</b>      unfold align cd</span><span class="line" id="L403"><b aria-hidden="true">403</b>      omega</span><span class="line" id="L404"><b aria-hidden="true">404</b></span><span class="line kw" id="proof-capped"><b aria-hidden="true">405</b>theorem capped (ws : List Nat) (h : ∀ w ∈ ws, w ≤ 96) : ws.sum ≤ ws.length * 96 := by</span><span class="line" id="L406"><b aria-hidden="true">406</b>  induction ws with</span><span class="line" id="L407"><b aria-hidden="true">407</b>  | nil =&gt; simp</span><span class="line" id="L408"><b aria-hidden="true">408</b>  | cons w ws ih =&gt;</span><span class="line" id="L409"><b aria-hidden="true">409</b>    have a := h w (by simp)</span><span class="line" id="L410"><b aria-hidden="true">410</b>    have b := ih (by intro x hx; exact h x (by simp [hx]))</span><span class="line" id="L411"><b aria-hidden="true">411</b>    simp only [List.length_cons, List.sum_cons]</span><span class="line" id="L412"><b aria-hidden="true">412</b>    omega</span><span class="line" id="L413"><b aria-hidden="true">413</b></span><span class="line cm" id="L414"><b aria-hidden="true">414</b>-- 对所有合法输入，与任意能覆盖输入的 96 行以内分块比较，无需穷举候选调度。</span><span class="line kw" id="proof-optimal96"><b aria-hidden="true">415</b>theorem optimal96 {α : Type} (xs : List α) (ws : List Nat)</span><span class="line" id="L416"><b aria-hidden="true">416</b>    (grain : ∀ w ∈ ws, 16 ∣ w) (cap : ∀ w ∈ ws, w ≤ 96) (cover : xs.length ≤ ws.sum) :</span><span class="line" id="L417"><b aria-hidden="true">417</b>    (pack96 xs).length ≤ ws.length ∧ (widths (pack96 xs)).sum ≤ ws.sum := by</span><span class="line" id="L418"><b aria-hidden="true">418</b>  obtain ⟨_,_,hc,hw⟩ := packing xs</span><span class="line" id="L419"><b aria-hidden="true">419</b>  rw [hc, hw, ← rowCost (n:=xs.length) (b:=96) (by decide) (by decide)]</span><span class="line" id="L420"><b aria-hidden="true">420</b>  exact ⟨(cd_le (by decide : 0 &lt; 96)).mpr (Nat.le_trans cover (capped ws cap)),</span><span class="line" id="L421"><b aria-hidden="true">421</b>         rowOptimal (by decide) (by decide) ws grain cover⟩</span><span class="line" id="L422"><b aria-hidden="true">422</b></span><span class="line cm" id="L423"><b aria-hidden="true">423</b>-- 若一个专家最多有 96 行，即使去掉对手的容量限制，也无法再少用一块。</span><span class="line kw" id="proof-smallOptimal"><b aria-hidden="true">424</b>theorem smallOptimal {α : Type} (xs : List α) (hs : xs.length ≤ 96)</span><span class="line" id="L425"><b aria-hidden="true">425</b>    (ws : List Nat) (cover : xs.length ≤ ws.sum) : (pack96 xs).length ≤ ws.length := by</span><span class="line" id="L426"><b aria-hidden="true">426</b>  rw [(packing xs).2.2.1]</span><span class="line" id="L427"><b aria-hidden="true">427</b>  cases ws with</span><span class="line" id="L428"><b aria-hidden="true">428</b>  | nil =&gt; simp at cover; simp [cover, cd]</span><span class="line" id="L429"><b aria-hidden="true">429</b>  | cons w ws =&gt; rw [List.length_cons]; unfold cd; omega</span><span class="line kw" id="L430"><b aria-hidden="true">430</b>#print axioms packing</span><span class="line kw" id="L431"><b aria-hidden="true">431</b>#print axioms optimal96</span><span class="line kw" id="L432"><b aria-hidden="true">432</b>#print axioms smallOptimal</span><span class="line" id="L433"><b aria-hidden="true">433</b>end K31</span><span class="line" id="L434"><b aria-hidden="true">434</b></span><span class="line cm" id="L435"><b aria-hidden="true">435</b>/-! ## 7. 可执行的载荷缓存与逐路由计算</span><span class="line cm" id="L436"><b aria-hidden="true">436</b>每个键物化一次，一次分发内键值表只读。按专家稳定分桶后分块。</span><span class="line cm" id="L437"><b aria-hidden="true">437</b>同一条路由使用同一输入、专家和门控位，最后以调用方给出的顺序做归约。</span><span class="line cm" id="L438"><b aria-hidden="true">438</b>-/</span><span class="line kw" id="L439"><b aria-hidden="true">439</b>namespace K31</span><span class="line kw" id="L440"><b aria-hidden="true">440</b>def pulls (rs : List R) := unique (requests rs)</span><span class="line kw" id="L441"><b aria-hidden="true">441</b>def cache {α : Type} (rs : List R) (mem : Nat → Nat → α) :=</span><span class="line" id="L442"><b aria-hidden="true">442</b>  (pulls rs).map (fun k =&gt; (k, mem k.1 k.2.1))</span><span class="line" id="L443"><b aria-hidden="true">443</b></span><span class="line kw" id="proof-lookupCache"><b aria-hidden="true">444</b>theorem lookupCache {α : Type} (ks : List Key) (mem : Nat → Nat → α)</span><span class="line" id="L445"><b aria-hidden="true">445</b>    (k : Key) (h : k ∈ ks) :</span><span class="line" id="L446"><b aria-hidden="true">446</b>    ((ks.map (fun u =&gt; (u, mem u.1 u.2.1))).lookup k) = some (mem k.1 k.2.1) := by</span><span class="line" id="L447"><b aria-hidden="true">447</b>  induction ks with</span><span class="line" id="L448"><b aria-hidden="true">448</b>  | nil =&gt; simp at h</span><span class="line" id="L449"><b aria-hidden="true">449</b>  | cons a ks ih =&gt;</span><span class="line" id="L450"><b aria-hidden="true">450</b>    by_cases eq : k = a</span><span class="line" id="L451"><b aria-hidden="true">451</b>    · subst a; simp</span><span class="line" id="L452"><b aria-hidden="true">452</b>    · have hh := ih ((List.mem_cons.mp h).resolve_left eq)</span><span class="line" id="L453"><b aria-hidden="true">453</b>      have he : (k == a) = false := by simp [eq]</span><span class="line" id="L454"><b aria-hidden="true">454</b>      simp [List.lookup, he, hh]</span><span class="line" id="L455"><b aria-hidden="true">455</b></span><span class="line kw" id="L456"><b aria-hidden="true">456</b>def fetch {α : Type} (mem : Nat → Nat → α) (buf : List (Key × α)) (r : R) :=</span><span class="line" id="L457"><b aria-hidden="true">457</b>  if remote r then buf.lookup (key r) else some (mem r.src r.token)</span><span class="line" id="L458"><b aria-hidden="true">458</b></span><span class="line kw" id="proof-fetched"><b aria-hidden="true">459</b>theorem fetched {α : Type} (rs : List R) (mem : Nat → Nat → α) (r : R) (h : r ∈ rs) :</span><span class="line" id="L460"><b aria-hidden="true">460</b>    fetch mem (cache rs mem) r = some (mem r.src r.token) := by</span><span class="line" id="L461"><b aria-hidden="true">461</b>  unfold fetch</span><span class="line" id="L462"><b aria-hidden="true">462</b>  split</span><span class="line" id="L463"><b aria-hidden="true">463</b>  · rename_i hr</span><span class="line" id="L464"><b aria-hidden="true">464</b>    have hk : key r ∈ pulls rs :=</span><span class="line" id="L465"><b aria-hidden="true">465</b>      (unique_mem _ _).mpr (List.mem_map.mpr ⟨r,List.mem_filter.mpr ⟨h,hr⟩,rfl⟩)</span><span class="line" id="L466"><b aria-hidden="true">466</b>    exact lookupCache (pulls rs) mem (key r) hk</span><span class="line" id="L467"><b aria-hidden="true">467</b>  · rfl</span><span class="line" id="L468"><b aria-hidden="true">468</b></span><span class="line kw" id="proof-cacheOptimal"><b aria-hidden="true">469</b>theorem cacheOptimal {α : Type} (rs : List R) (mem : Nat → Nat → α)</span><span class="line" id="L470"><b aria-hidden="true">470</b>    (p : List Key) (hp : adequate rs p) :</span><span class="line" id="L471"><b aria-hidden="true">471</b>    (cache rs mem).length ≤ p.length ∧</span><span class="line" id="L472"><b aria-hidden="true">472</b>    (∀ r ∈ rs, fetch mem (cache rs mem) r = some (mem r.src r.token)) := by</span><span class="line" id="L473"><b aria-hidden="true">473</b>  unfold cache</span><span class="line" id="L474"><b aria-hidden="true">474</b>  rw [List.length_map]</span><span class="line" id="L475"><b aria-hidden="true">475</b>  exact ⟨(optimalPulls rs).2 p hp, fetched rs mem⟩</span><span class="line" id="L476"><b aria-hidden="true">476</b></span><span class="line kw" id="L477"><b aria-hidden="true">477</b>def bucketFor (e : Nat) (rs : List R) := rs.filter (fun r =&gt; r.expert == e)</span><span class="line kw" id="L478"><b aria-hidden="true">478</b>def runExpert {α β : Type} (e : Nat) (rs : List R) (mem : Nat → Nat → α)</span><span class="line" id="L479"><b aria-hidden="true">479</b>    (use : R → Option α → β) :=</span><span class="line" id="L480"><b aria-hidden="true">480</b>  let buf := cache rs mem</span><span class="line" id="L481"><b aria-hidden="true">481</b>  let blocks := pack96 (bucketFor e rs)</span><span class="line" id="L482"><b aria-hidden="true">482</b>  (blocks.map (fun b =&gt; b.map (fun r =&gt; use r (fetch mem buf r)))).flatten</span><span class="line" id="L483"><b aria-hidden="true">483</b></span><span class="line kw" id="proof-expertCorrect"><b aria-hidden="true">484</b>theorem expertCorrect {α β : Type} (e : Nat) (rs : List R) (mem : Nat → Nat → α)</span><span class="line" id="L485"><b aria-hidden="true">485</b>    (use : R → Option α → β) :</span><span class="line" id="L486"><b aria-hidden="true">486</b>    runExpert e rs mem use =</span><span class="line" id="L487"><b aria-hidden="true">487</b>    (bucketFor e rs).map (fun r =&gt; use r (some (mem r.src r.token))) := by</span><span class="line" id="L488"><b aria-hidden="true">488</b>  unfold runExpert</span><span class="line" id="L489"><b aria-hidden="true">489</b>  dsimp only</span><span class="line" id="L490"><b aria-hidden="true">490</b>  rw [← List.map_flatten, (packing _).1]</span><span class="line" id="L491"><b aria-hidden="true">491</b>  exact List.map_congr_left (by</span><span class="line" id="L492"><b aria-hidden="true">492</b>    intro r hr</span><span class="line" id="L493"><b aria-hidden="true">493</b>    rw [fetched rs mem r (List.mem_filter.mp hr).1])</span><span class="line" id="L494"><b aria-hidden="true">494</b></span><span class="line cm" id="L495"><b aria-hidden="true">495</b>-- 整层只建一次键值表。combine 可以按原槽位顺序合并投影结果。</span><span class="line kw" id="L496"><b aria-hidden="true">496</b>def execute {α β γ : Type} (es : List Nat) (rs : List R) (mem : Nat → Nat → α)</span><span class="line" id="L497"><b aria-hidden="true">497</b>    (use : R → Option α → β) (combine : List (List β) → γ) : γ :=</span><span class="line" id="L498"><b aria-hidden="true">498</b>  let buf := cache rs mem</span><span class="line" id="L499"><b aria-hidden="true">499</b>  combine (es.map (fun e =&gt;</span><span class="line" id="L500"><b aria-hidden="true">500</b>    ((pack96 (bucketFor e rs)).map (fun b =&gt;</span><span class="line" id="L501"><b aria-hidden="true">501</b>      b.map (fun r =&gt; use r (fetch mem buf r)))).flatten))</span><span class="line" id="L502"><b aria-hidden="true">502</b></span><span class="line kw" id="proof-executeCorrect"><b aria-hidden="true">503</b>theorem executeCorrect {α β γ : Type} (es : List Nat) (rs : List R) (mem : Nat → Nat → α)</span><span class="line" id="L504"><b aria-hidden="true">504</b>    (use : R → Option α → β) (combine : List (List β) → γ) :</span><span class="line" id="L505"><b aria-hidden="true">505</b>    execute es rs mem use combine =</span><span class="line" id="L506"><b aria-hidden="true">506</b>    combine (es.map (fun e =&gt;</span><span class="line" id="L507"><b aria-hidden="true">507</b>      (bucketFor e rs).map (fun r =&gt; use r (some (mem r.src r.token))))) := by</span><span class="line" id="L508"><b aria-hidden="true">508</b>  apply congrArg combine</span><span class="line" id="L509"><b aria-hidden="true">509</b>  exact List.map_congr_left (by intro e _; exact expertCorrect e rs mem use)</span><span class="line" id="L510"><b aria-hidden="true">510</b></span><span class="line cm" id="L511"><b aria-hidden="true">511</b>-- 三个目标同时最优。ws 可随专家变化，p 为整个分发的候选远端传递列表。</span><span class="line kw" id="proof-jointOptimal"><b aria-hidden="true">512</b>theorem jointOptimal {α : Type} (rs : List R) (mem : Nat → Nat → α)</span><span class="line" id="L513"><b aria-hidden="true">513</b>    (ws : Nat → List Nat) (p : List Key) (hp : adequate rs p)</span><span class="line" id="L514"><b aria-hidden="true">514</b>    (grain : ∀ e, ∀ w ∈ ws e, 16 ∣ w) (cap : ∀ e, ∀ w ∈ ws e, w ≤ 96)</span><span class="line" id="L515"><b aria-hidden="true">515</b>    (cover : ∀ e, (bucketFor e rs).length ≤ (ws e).sum) :</span><span class="line" id="L516"><b aria-hidden="true">516</b>    (cache rs mem).length ≤ p.length ∧</span><span class="line" id="L517"><b aria-hidden="true">517</b>    ∀ e, let blocks := pack96 (bucketFor e rs)</span><span class="line" id="L518"><b aria-hidden="true">518</b>         blocks.length ≤ (ws e).length ∧ (widths blocks).sum ≤ (ws e).sum := by</span><span class="line" id="L519"><b aria-hidden="true">519</b>  exact ⟨(cacheOptimal rs mem p hp).1, fun e =&gt;</span><span class="line" id="L520"><b aria-hidden="true">520</b>    optimal96 _ (ws e) (grain e) (cap e) (cover e)⟩</span><span class="line" id="L521"><b aria-hidden="true">521</b></span><span class="line kw" id="L522"><b aria-hidden="true">522</b>#print axioms lookupCache</span><span class="line kw" id="L523"><b aria-hidden="true">523</b>#print axioms fetched</span><span class="line kw" id="L524"><b aria-hidden="true">524</b>#print axioms cacheOptimal</span><span class="line kw" id="L525"><b aria-hidden="true">525</b>#print axioms expertCorrect</span><span class="line kw" id="L526"><b aria-hidden="true">526</b>#print axioms executeCorrect</span><span class="line kw" id="L527"><b aria-hidden="true">527</b>#print axioms jointOptimal</span><span class="line" id="L528"><b aria-hidden="true">528</b>end K31</span><span class="line" id="L529"><b aria-hidden="true">529</b></span><span class="line" id="L530"><b aria-hidden="true">530</b></span><span class="line cm" id="L531"><b aria-hidden="true">531</b>/-! ## 8. 从抽象计划到参考内核使用的索引公式</span><span class="line cm" id="L532"><b aria-hidden="true">532</b>下列命题核对分块切片、目标卡布尔条件和 16 字节载荷复制的地址覆盖。</span><span class="line cm" id="L533"><b aria-hidden="true">533</b>它们没有形式化 warp 指令、编译器、跨设备内存模型或浮点函数。</span><span class="line cm" id="L534"><b aria-hidden="true">534</b>-/</span><span class="line kw" id="L535"><b aria-hidden="true">535</b>namespace K31</span><span class="line kw" id="proof-tileSlice"><b aria-hidden="true">536</b>theorem tileSlice {α : Type} (xs : List α) (i : Nat) (h : i*96 &lt; xs.length) :</span><span class="line" id="L537"><b aria-hidden="true">537</b>    (pack96 xs)[i]? = some (((xs.drop (i*96)).take 96)) := by</span><span class="line" id="L538"><b aria-hidden="true">538</b>  induction xs using pack96.induct generalizing i with</span><span class="line" id="L539"><b aria-hidden="true">539</b>  | case1 xs hz =&gt; omega</span><span class="line" id="L540"><b aria-hidden="true">540</b>  | case2 xs hn ih =&gt;</span><span class="line" id="L541"><b aria-hidden="true">541</b>    rw [pack96, dite_eq_right hn]</span><span class="line" id="L542"><b aria-hidden="true">542</b>    cases i with</span><span class="line" id="L543"><b aria-hidden="true">543</b>    | zero =&gt; simp</span><span class="line" id="L544"><b aria-hidden="true">544</b>    | succ i =&gt;</span><span class="line" id="L545"><b aria-hidden="true">545</b>      rw [List.getElem?_cons_succ, ih i (by rw [List.length_drop]; omega), List.drop_drop]</span><span class="line" id="L546"><b aria-hidden="true">546</b>      rw [show 96 + i*96 = (i+1)*96 by omega]</span><span class="line" id="L547"><b aria-hidden="true">547</b></span><span class="line kw" id="L548"><b aria-hidden="true">548</b>def stageFlag (s d : Nat) (experts : List Nat) :=</span><span class="line" id="L549"><b aria-hidden="true">549</b>  (s != d) &amp;&amp; experts.any (fun e =&gt; e / 112 == d)</span><span class="line" id="L550"><b aria-hidden="true">550</b></span><span class="line kw" id="L551"><b aria-hidden="true">551</b>def tokenRoutes (s t : Nat) (experts : List Nat) :=</span><span class="line" id="L552"><b aria-hidden="true">552</b>  (experts.zipIdx).map (fun (e,j) =&gt; R.mk s t e j 0)</span><span class="line" id="L553"><b aria-hidden="true">553</b></span><span class="line kw" id="proof-stageExact"><b aria-hidden="true">554</b>theorem stageExact (s t d : Nat) (experts : List Nat) :</span><span class="line" id="L555"><b aria-hidden="true">555</b>    stageFlag s d experts = true ↔ (s,t,d) ∈ pulls (tokenRoutes s t experts) := by</span><span class="line" id="L556"><b aria-hidden="true">556</b>  unfold stageFlag pulls requests tokenRoutes</span><span class="line" id="L557"><b aria-hidden="true">557</b>  rw [unique_mem, List.mem_map]</span><span class="line" id="L558"><b aria-hidden="true">558</b>  simp only [Bool.and_eq_true, bne_iff_ne, List.any_eq_true, beq_iff_eq,</span><span class="line" id="L559"><b aria-hidden="true">559</b>    List.mem_filter, List.mem_map]</span><span class="line" id="L560"><b aria-hidden="true">560</b>  constructor</span><span class="line" id="L561"><b aria-hidden="true">561</b>  · rintro ⟨hs, e, he, hd⟩</span><span class="line" id="L562"><b aria-hidden="true">562</b>    obtain ⟨j,hj,heq⟩ := List.mem_iff_getElem.mp he</span><span class="line" id="L563"><b aria-hidden="true">563</b>    refine ⟨⟨s,t,e,j,0⟩, ⟨⟨(e,j), ?_,rfl⟩, ?_⟩, ?_⟩</span><span class="line" id="L564"><b aria-hidden="true">564</b>    · exact List.mem_iff_getElem.mpr ⟨j, by simpa using hj, by simp [heq]⟩</span><span class="line" id="L565"><b aria-hidden="true">565</b>    · simp [remote,hd,hs]</span><span class="line" id="L566"><b aria-hidden="true">566</b>    · simp [key,hd]</span><span class="line" id="L567"><b aria-hidden="true">567</b>  · rintro ⟨r,⟨⟨⟨e,j⟩,h,rfl⟩,hr⟩,hd⟩</span><span class="line" id="L568"><b aria-hidden="true">568</b>    simp [key] at hd</span><span class="line" id="L569"><b aria-hidden="true">569</b>    simp [remote,hd] at hr</span><span class="line" id="L570"><b aria-hidden="true">570</b>    exact ⟨hr,e,by simpa using List.mem_map_of_mem (f:=Prod.fst) h,hd⟩</span><span class="line" id="L571"><b aria-hidden="true">571</b></span><span class="line kw" id="proof-stripe"><b aria-hidden="true">572</b>theorem stripe (p : Nat) (h : p &lt; 231) :</span><span class="line" id="L573"><b aria-hidden="true">573</b>    p%128 &lt; 128 ∧ p%128 + 128*(p/128) = p ∧ 16*p+15 &lt; 3696 ∧</span><span class="line" id="L574"><b aria-hidden="true">574</b>    ∀ lane iter : Nat, lane &lt; 128 → lane + 128*iter = p → lane = p%128 ∧ iter = p/128 := by</span><span class="line" id="L575"><b aria-hidden="true">575</b>  refine ⟨by omega, by omega, by omega, ?_⟩</span><span class="line" id="L576"><b aria-hidden="true">576</b>  intro lane iter hl he</span><span class="line" id="L577"><b aria-hidden="true">577</b>  omega</span><span class="line kw" id="L578"><b aria-hidden="true">578</b>#print axioms tileSlice</span><span class="line kw" id="L579"><b aria-hidden="true">579</b>#print axioms stageExact</span><span class="line kw" id="L580"><b aria-hidden="true">580</b>#print axioms stripe</span><span class="line" id="L581"><b aria-hidden="true">581</b>end K31</span><span class="line" id="L582"><b aria-hidden="true">582</b></span><span class="line" id="L583"><b aria-hidden="true">583</b>open K31 in</span><span class="line kw" id="L584"><b aria-hidden="true">584</b>def main : IO Unit := do</span><span class="line" id="L585"><b aria-hidden="true">585</b>  let rs := (List.range 640).flatMap row</span><span class="line" id="L586"><b aria-hidden="true">586</b>  let es := List.range 896</span><span class="line" id="L587"><b aria-hidden="true">587</b>  let blocks := es.flatMap fun e =&gt; pack96 (bucketFor e rs)</span><span class="line" id="L588"><b aria-hidden="true">588</b>  let n := ((List.range 640).map fun t =&gt; (cache (row t) Nat.add).length).sum</span><span class="line" id="L589"><b aria-hidden="true">589</b>  IO.println s!&quot;routes={rs.length} tiles={blocks.length} rows={(widths blocks).sum} pulls={n}&quot;</span><span class="line cm" id="L590"><b aria-hidden="true">590</b>  -- 小型确定性回归。权重和算子是占位函数，数值内核本身不在证明范围内。</span><span class="line" id="L591"><b aria-hidden="true">591</b>  let sample := row 0 ++ row 80</span><span class="line" id="L592"><b aria-hidden="true">592</b>  let mem := fun s t : Nat =&gt; 3*s + t + 1</span><span class="line" id="L593"><b aria-hidden="true">593</b>  let use := fun (r : R) (v : Option Nat) =&gt; (r.slot+1) * (r.expert+1) * v.getD 0</span><span class="line" id="L594"><b aria-hidden="true">594</b>  let out := execute es sample mem use (fun x =&gt; x.flatten.sum)</span><span class="line" id="L595"><b aria-hidden="true">595</b>  let ref := (sample.map (fun r =&gt; use r (some (mem r.src r.token)))).sum</span><span class="line" id="L596"><b aria-hidden="true">596</b>  unless out = ref ∧ rs.length = 10240 ∧ blocks.length = 112 ∧</span><span class="line" id="L597"><b aria-hidden="true">597</b>      (widths blocks).sum = 10752 ∧ n = 4480 do</span><span class="line" id="L598"><b aria-hidden="true">598</b>    throw (IO.userError &quot;reference mismatch&quot;)</span><span class="line" id="L599"><b aria-hidden="true">599</b>  IO.println s!&quot;reference={ref} scheduled={out}&quot;</span></code></pre>
+</details>
+<p class="small">点击正文中的定理名可直接定位到源码。Lean 文件的 SHA-256 为 <code>126e2b07b78f870e14d273004a82be57fb0614c4e4ded2d5c1eb7549ef67d947</code>。</p>
+<h3>编译和检查 CUDA 参考实现</h3>
+<div class="actions"><a class="main" href="MegaMoE.cu" download>↓ MegaMoE.cu</a><a href="check_cuda.py" download>↓ check_cuda.py</a></div>
+<p>在有 NVIDIA 驱动、匹配的 CUDA 工具链和 NumPy 的 Linux 环境中运行。下例针对 B300。若在 RTX 4090 上复跑，把目标改为 <code>sm_89</code>。脚本使用单卡和合成权重，逐项检查分块、缓存和投影结果。</p>
+<pre aria-label="编译并运行 CUDA 程序"><code>nvcc -arch=sm_103a -std=c++17 -O2 --cubin MegaMoE.cu -o demo.cubin
+python3 check_cuda.py demo.cubin</code></pre>
+</section>
+
+<section id="references">
+<h2><span class="num">08</span>从实现核对模型</h2>
+<p>本次核对的 vLLM 版本为 <code>489b58295f</code>，DeepGEMM 版本为 <code>1534dd6e6109</code>。下表给出对应版本的文件和行号，便于复查。源码到 Lean 模型之间采用人工核对，未做 CUDA 到机器指令的形式化验证。</p>
+<div class="scroll"><table class="sources"><thead><tr><th>源码位置</th><th>需要核对的行为</th></tr></thead><tbody>
+<tr><td><code>deep_gemm_mega_moe.py:153–160, 1084</code></td><td>vLLM 选择对应的融合专家实现。</td></tr>
+<tr><td><code>heuristics/mega_moe_inference.hpp:113–134</code></td><td>按平均负载选择容量。检查设备、数据类型、专家数量和手动覆盖项。</td></tr>
+<tr><td><code>scheduler/mega_moe/inference.cuh:135–136, 319–323, 365–368</code></td><td>计算分块数、16 行对齐的步长和末块有效行数。</td></tr>
+<tr><td><code>sm100_fp8_fp4_mega_moe_inference.cuh:231–235, 1114–1116, 1147–1176</code></td><td>双 CTA 的矩阵形状、交换操作数的布局与运行时的指令宽度。</td></tr>
+<tr><td><code>sm100_fp8_fp4_mega_moe_inference.cuh:507–512, 563–612, 833–849</code></td><td>按路由领取任务，按源 token 索引读取激活和缩放因子，按槽位读取权重。</td></tr>
+</tbody></table></div>
+<ul class="refs">
+<li id="ref-nvidia"><a href="https://docs.nvidia.com/cutlass/latest/media/docs/pythonDSL/cute_dsl_api/cute_nvgpu_tcgen05.html">NVIDIA CUTLASS 的 tcgen05 文档</a>列出了 MXF8F6F4 指令在不同 CTA 组下支持的矩阵形状。</li>
+<li><a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html">NVIDIA PTX ISA 的第五代 Tensor Core 指令说明</a>可用于核对矩阵描述符、数据格式及块缩放规则。</li>
+<li><a href="https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/layers/fused_moe/experts/trtllm_nvfp4_moe.py">vLLM 的 SiTU 公式说明</a>用于交叉核对参考程序中的门控与上投影激活函数。</li>
+<li><a href="../k31-kernel-optimization/">K3.1 内核优化相关分析</a>提供更多模型与内核背景。</li>
+</ul>
+<p class="foot">MaaS Docs　/　Kimi K3.1 Pro　·　B300　·　2026 年 12 月 22 日　<a href="#intro">回到开头 ↑</a></p>
+</section>
+</main></div>
+<script>
+(function(){
+  const el = id => document.getElementById(id);
+  const align = n => 16 * Math.ceil(n/16);
+  function track(n,b) {
+    const k = Math.ceil(n/b), stride = align(Math.ceil(n/k));
+    const blocks = el('b'+b);
+    blocks.replaceChildren();
+    for(let i=0; i<k; ++i) {
+      const used = Math.min(stride,n-i*stride), width = align(used);
+      const empty = width-used, real = 100*used/width;
+      const block = document.createElement('div');
+      block.className = 'block';
+      block.style.flex = width+' 1 0%';
+      block.style.setProperty('--cells',width/16);
+      block.title = '有效 '+used+' 行，补齐 '+empty+' 行';
+      block.innerHTML = '<div class="real" style="width:'+real+'%"></div>'+
+        '<div class="pad" style="width:'+(100-real)+'%"></div>'+
+        '<span>'+used+(empty?' + '+empty:'')+'</span>';
+      if(real<75) block.querySelector('span').style.textShadow = '0 0 3px #15263a,0 0 5px #15263a,0 1px 2px #15263a';
+      blocks.append(block);
+    }
+    el('s'+b).innerHTML = k+' 块 · '+align(n)+' 行<small>补齐 '+(align(n)-n)+' 行</small>';
+    return k;
+  }
+  function updateRows(n) {
+    el('nOut').value = n;
+    const a = track(n,80), b = track(n,96);
+    const note = a!==b ? '容量 80 需要两块，容量 96 只需一块。每个专家少了 38 个 CTA 对任务。'
+      : a===1 ? '两种容量都能一次装下。把有效行数调到 81，观察分块数怎样变化。'
+      : '两种容量都需要两块。把有效行数调回 96，容量 96 就能少分一块。';
+    el('rowNote').innerHTML = '两种方案都处理 <strong>'+align(n)+' 行</strong>。'+note;
+  }
+  function updateDest(t) {
+    const src = Math.floor(t/80), g = Math.floor(t/92);
+    el('tOut').value = t;
+    el('src').textContent = '源卡 GPU '+src+'　/　第 '+(g+1)+' 组';
+    el('owners').replaceChildren();
+    for(let d=0;d<8;d++) {
+      const first = 112*d+2*g, local = d===src;
+      const item = document.createElement('div');
+      item.className = 'owner'+(local?' local':'');
+      item.innerHTML = '<b>GPU '+d+'</b><div class="ids"><span>'+first+'</span><span>'+(first+1)+'</span></div>'+
+        '<div class="count">'+(local?'0 → 0':'2 → 1')+'</div><div class="detail">'+(local?'源卡本地':'远端读取')+'</div>';
+      el('owners').append(item);
+    }
+    el('netNote').innerHTML = '行号 '+t+' 的输入来自 GPU '+src+'。另外 7 张卡各需一份激活，远端请求从 <strong>14 份降到 7 份</strong>。16 条路由全部保留。';
+  }
+  function bind(id,attr,render) {
+    const input = el(id), buttons = document.querySelectorAll('[data-'+attr+']');
+    function refresh() {
+      render(Number(input.value));
+      buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset[attr]===input.value)));
+    }
+    buttons.forEach(b=>b.addEventListener('click',()=>{input.value=b.dataset[attr]; refresh()}));
+    input.addEventListener('input',refresh);
+    refresh();
+  }
+  bind('tokens','n',updateRows);
+  bind('tokenId','t',updateDest);
+  const listing = el('listing'), viewer = el('leanViewer');
+  el('copyCode').addEventListener('click',async()=>{
+    const code = [...listing.querySelectorAll('.line')].map(l=>l.textContent.slice(l.querySelector('b').textContent.length)).join('\n')+'\n';
+    try {
+      await navigator.clipboard.writeText(code);
+      el('copyState').textContent = '已复制完整 Lean 代码';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(listing);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+      el('copyState').textContent='请按 Ctrl+C 或下载源文件';
+    }
+  });
+  function locate() {
+    const target = el(location.hash.slice(1));
+    listing.querySelectorAll('.hl').forEach(t=>t.classList.remove('hl'));
+    if(!target || !target.classList.contains('line')) return;
+    viewer.open=true;
+    target.classList.add('hl');
+    requestAnimationFrame(()=>{
+      viewer.scrollIntoView({block:'start'});
+      listing.scrollLeft=0;
+      listing.scrollTop+=target.getBoundingClientRect().top-listing.getBoundingClientRect().top-46;
+      el('copyState').textContent='MegaMoE.lean · 第 '+target.querySelector('b').textContent+' 行';
+    });
+  }
+  window.addEventListener('hashchange',locate);
+  document.querySelectorAll('.proof').forEach(a=>a.addEventListener('click',()=>{
+    if(location.hash===a.hash) locate();
+  }));
+  locate();
+  const links=[...document.querySelectorAll('nav a[href^="#"]')];
+  function mark() {
+    const active=links.filter(a=>el(a.hash.slice(1)).getBoundingClientRect().top<=120).pop()||links[0];
+    links.forEach(a=>a===active?a.setAttribute('aria-current','location'):a.removeAttribute('aria-current'));
+  }
+  window.addEventListener('scroll',mark,{passive:true});
+  mark();
+})();
+</script>
+  <script defer src="../assets/maas-annotator.js" data-maas-annotator data-page-key="/k31-megamoe-lean/"></script>
+</body>
+</html>
