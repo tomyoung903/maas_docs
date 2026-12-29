@@ -11,6 +11,8 @@
   <link rel="modulepreload" href="warp.mjs">
   <link rel="stylesheet" href="port.css">
   <link rel="stylesheet" href="chip.css">
+  <link rel="stylesheet" href="grid.css">
+  <script type="module" src="grid-ui.mjs"></script>
   <script type="module" src="chip-ui.mjs"></script>
   <script type="module" src="port.mjs"></script>
   <link rel="preload" href="instructions.json" as="fetch" crossorigin>
@@ -37,6 +39,7 @@
     <a href="#validation">60 tests on a B300</a>
     <a href="#dispatch">A real kernel branch</a>
     <a href="#chip">30 launch predictions</a>
+    <a href="#grid">When waves fail</a>
     <a href="#limits">What remains unknown</a>
     <a href="#evidence">Code and evidence</a>
     <a class="back" href="#top">↑ &nbsp; Back to top</a>
@@ -47,7 +50,7 @@
         <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 29 December 2026</div>
         <h1>Building a <em>virtual</em> B300</h1>
         <p class="deck">If two programs multiply the same matrices, can we tell which one will finish first by executing their instructions in Lean?</p>
-        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. The <a href="#chip">whole-chip test</a> is harder. Across 30 library launches the mean absolute percentage error is <b>55.49%</b>. You can replay both experiments here.</p>
+        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. The <a href="#chip">whole-chip test</a> is harder. Across 30 library launches the mean absolute percentage error is <b>55.49%</b>. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair.</p>
       </div>
       <p class="warning" id="failure" role="alert" hidden></p>
       <noscript><p class="warning">Enable JavaScript to step through the instructions. The proofs and measurements are available below without it.</p></noscript>
@@ -287,14 +290,73 @@
         <p>Lean proves that adding <em>any</em> nonnegative constant to both leaves a relative error of at least 1,089 / 4,864 (about 22.39%) on one of them. The result still holds if the larger grid gets more extra time. A separate pair reverses order. At 1,024 × 4,096 the streaming model says PyTorch tanh GELU beats FlashInfer SwiGLU. The chip says the opposite. Any order-preserving transformation of those predictions must miss at least one by 22 / 133 (about 16.54%).</p>
         <aside class="note">Those are arithmetic consequences of the observed medians. The same argument would need new premises on another device. Our next hardware questions concern cache residency, overlapping execution and the delay between issuing a load and making its result available.</aside>
       </section>
+      <section id="grid">
+        <h2><span class="chapter">09</span> What breaks as the grid grows?</h2>
+        <p>Keep the instructions fixed and change only the number of blocks. A block processes 1,024 BF16 values. For PyTorch addition it reads two inputs and writes one output, requesting 6,144 bytes. Multiply has the same traffic. Each GELU variant reads one input, so it requests 4,096 bytes per block.</p>
+        <p>We fixed the predictions for 108 shapes before measuring them in a single randomized run at width 1,024. Streaming missed by <b>36.59%</b> on average. Just 15 of 108 shapes landed within 10%. All 108 used the expected launch descriptors.</p>
+        <div class="lab wave-lab" aria-labelledby="waveTitle">
+          <div class="labhead"><h3 id="waveTitle">Scale one program</h3><span id="waveStatus" class="live" role="status">Loading simulations…</span></div>
+          <div id="waveBody" hidden>
+            <div class="wave-set" role="group" aria-label="Measurements"><button data-wave-set="fresh" aria-pressed="true">New run · 108 shapes</button><button data-wave-set="activity" aria-pressed="false">Earlier runs · 289 shapes</button></div>
+            <div class="wave-fields">
+              <label>PyTorch kernel<select id="waveOp"><option value="0">Add</option><option value="1">GELU · erf</option><option value="2">Multiply</option><option value="3">GELU · tanh</option></select></label>
+              <label>Memory service<select id="waveMode"><option value="stream">Streaming</option><option value="local">Local</option></select></label>
+              <label>Blocks<input type="number" min="1" max="2097151" step="1" id="waveBlocks" value="13312" required></label>
+            </div>
+            <div id="waveError" role="alert" hidden></div>
+            <div class="wave-examples" aria-label="Addition examples"><span>Try add</span>
+              <button data-wave="4096,1024">24 MiB</button><button data-wave="13312,6656">78 MiB</button>
+              <button data-wave="11264,1408">6 waves + 608</button><button data-wave="21920,4384">12 waves + 608</button>
+            </div>
+            <div class="wave-stats" aria-live="polite" aria-atomic="true">
+              <div><span>Model</span><strong id="waveModel">—</strong></div><div><span>B300 median</span><strong id="waveReal">—</strong></div>
+              <div><span>Relative error</span><strong id="waveDiff">—</strong></div>
+            </div>
+            <div id="waveOps"></div>
+            <figure class="wave-chart">
+              <div class="wave-key"><span>Duration (µs)</span><span><i></i>Model</span><span><b></b>B300</span>
+                <button id="waveZoom" aria-pressed="false">Show full range</button></div>
+              <svg id="wavePlot" viewBox="0 0 690 308" role="img" aria-label="Kernel time by requested memory"></svg>
+              <figcaption>Requested data (MiB)</figcaption>
+            </figure>
+            <div id="waveChoice">
+              <label>Recorded shape<select id="wavePick"></select></label>
+              <button id="wavePrev" aria-label="Previous recorded shape">←</button>
+              <button id="waveNext" aria-label="Next recorded shape">→</button>
+            </div>
+            <div id="waveObserved"></div>
+            <div class="wave-note" id="waveScore"></div>
+          </div>
+        </div>
+        <p>Each dot is the median of one shape, measured on a single B300 in repeated graph executions. Click a dot or select its shape. The line samples Lean’s simulated wave costs. You can enter <b>any whole block count from 1 to 2,097,151</b>. Sizes with no recorded measurements show only a prediction.</p>
+        <p>The earlier comparison has 289 shapes, 202 distinct program and grid pairs and 6,909 retained durations. Giving each shape equal weight, streaming misses by <b>30.34%</b> on average and local service by <b>52.79%</b>. Streaming gets 40 of 289 within 10%. These four elementwise kernels form a separate retrospective test. Some shapes also appear in the 30-launch comparison. The new run uses the same four programs and includes deliberately repeated grid sizes.</p>
+        <h3 class="chip-sub">Where did 9.5 MiB go?</h3>
+        <p>For addition at 13,312 blocks, the warps request 78 MiB. In the new run, the 90th percentile of 41 durations was 8,768 ns. Even granting a link 8,192 bytes per nanosecond, well above the model’s nominal rate, it can carry only <b>68.5 MiB</b> in that time. At least <b>9.5 MiB</b> of requests cannot have crossed that link one-for-one within the interval.</p>
+        <p>Some reads could hit a cache. Writes could drain later. We have yet to measure the traffic directly. Dividing the request count by the duration would give 9.43 TB/s at the median, which describes demand at the instruction level.</p>
+        <h3 class="chip-sub">Why changing a latency cannot fix the waves</h3>
+        <p>The model starts each wave with empty queues. The addition kernel allows 12 resident blocks per SM, giving a full wave of 148 × 12 = 1,776 blocks. Compare these two grids.</p>
+        <div class="wave-proof">
+          <div><span>11,264 blocks</span><b>6F + R</b><span>7.392–7.681 µs</span></div>
+          <div><span>21,920 blocks</span><b>12F + R</b><span>21.312–22.112 µs</span></div>
+        </div>
+        <p>Here <i>F</i> is the cost of a full wave and <i>R</i> covers the same 608-block remainder and any shared startup cost. For any nonnegative values, the second prediction can at most double. Even the most favorable endpoints of the two recorded ranges give a ratio of <b>2.77×</b>. Lean proves that one of the two errors must reach <b>16.22%</b>, whatever happens inside a wave.</p>
+        <p>There is a smaller discrepancy at a wave boundary. In the new run, going from 1,776 blocks to 1,777 left the median unchanged at 2.272 µs. The model adds 77 ns for a new wave. This particular step in the simulated curve is absent from the medians.</p>
+        <p>The two larger grids had medians of <b>7.488 and 21.408 µs</b> in the same run. We chose these sizes because the earlier measurements gave a similar contradiction across two different runs. The new comparison keeps the row width fixed. It still leaves open how memory reuse, overlap and clock state changed.</p>
+        <details><summary>Which parts did Lean prove?</summary>
+          <p>For a checked address pattern, Lean proves that each lane accesses a 16-byte vector and each full warp touches 16 distinct 32-byte sectors. This assumes aligned, flat arrays, the stated compiler mapping, signed 32-bit element counts and no address overflow. A separate proof identifies the full-tile branch.</p>
+          <p>With serial waves and empty initial state, computing the full wave once and adding the final partial wave is exact. Lean simulated 8,288 sizes under both memory rules. These 16,576 outputs cover 8,388,604 possible program and grid pairs per rule. We round once after summing ticks. No measured timing sets a parameter.</p>
+          <p>The time ranges are empirical 10th and 90th percentiles. They carry no statistical coverage guarantee. The proofs take the numbers as premises. They rule out the stated timing rules on these examples and leave the physical cause unresolved. Dispatch matches use the kernel symbol and recorded metadata. We lack a separate binary hash for every measurement.</p>
+        </details>
+        <p class="foot"><a href="full-grid.zip" download>Download the Lean proofs, replay and individual samples</a> · <a href="grid.mjs">Browser computation</a> · <a href="grid-ticks.json">Simulated ticks</a> · <a href="grid-fresh.json">New durations</a> · <a href="grid-activity.json">Earlier durations</a></p>
+      </section>
       <section id="limits">
-        <h2><span class="chapter">09</span> What remains unknown</h2>
+        <h2><span class="chapter">10</span> What remains unknown</h2>
         <p>The paired experiments cover three implementations of one integer matrix operation. The library launches add reductions, normalizations and activation functions. Neither experiment establishes a timing rule for Tensor Cores, persistent work queues, cross-block communication or arbitrary kernels.</p>
         <p>The typed instruction minimum and the issue inequalities are mathematical results. Interpreting the disassembly requires assumptions about the compiler, register pairs and memory layout. Connecting those transitions to a physical clock still requires scheduling, service, overlap and progress rules. The interpreter rejects instructions outside its supported fragment.</p>
         <aside class="note"><b>Correction to the earlier study.</b> The earlier 1.045% error came from a predictor that reused timings for each kernel. Its five-queue simulation alone averaged 44.85%. The <a href="timing.html#validation">earlier 30-operator study</a> remains available for comparison. The instruction interpreter above loads no historical kernel profiles.</aside>
       </section>
       <section id="evidence">
-        <h2><span class="chapter">10</span> Code and evidence</h2>
+        <h2><span class="chapter">11</span> Code and evidence</h2>
         <p>Lean defines the reference interpreter and the proofs. This tab runs a JavaScript port. We compared 4,408 instruction steps, 66,112 lane values and 9,934 single-warp scheduling evaluations against Lean. We also compared the warp and tick of each of 171,360 instruction grants across 320 shared-port schedules. Each check agreed.</p>
         <div class="files"><a href="lean-b300.zip" download><span><strong>Lean source and evidence</strong><small>Lean 4.37.1 · PTX · SASS · 1,440 triples</small></span><b>↓</b></a>
           <a href="warp.mjs"><span><strong>Browser interpreter</strong><small>Instruction semantics and scoreboard</small></span><b>↗</b></a>
@@ -307,6 +369,12 @@
         <p>The second download starts at the extracted instruction paths. It includes both memory models and the arithmetic counterexamples. Use the same toolchain with <code>leanc</code>. The optional switches recheck both virtual layouts and compare the reference scheduler with an independent cycle-by-cycle simulation.</p>
         <pre><code>python3 -BS chip_replay.py --cross --lanes</code></pre>
         <p class="foot">The worker reads <a href="chip-sector.txt">the launch program with address replay</a> or <a href="chip-flat.txt">the full-warp alternative</a>. The page loads <a href="chip-activity.json">measurements</a> separately. The browser and Lean agreed on every output field for 120 simulations.</p>
+        <div class="files"><a href="full-grid.zip" download><span><strong>Grid size experiment</strong><small>Four kernels · 16,576 simulated waves · two hardware comparisons</small></span><b>↓</b></a>
+          <a href="grid.mjs"><span><strong>Compute any grid</strong><small>Full waves, remainder and final clock conversion</small></span><b>↗</b></a></div>
+        <p>Query a simulated grid in Python without a GPU. The first command predicts 13,312 blocks of addition. The second checks the hardware samples and all 108 precommitted predictions. The final command rebuilds the proofs and all wave results in Lean.</p>
+        <pre><code>python3 -BS grid.py tables 0 13312
+python3 -BS grid_replay.py --score-only
+python3 -BS grid_replay.py --all --cross</code></pre>
         <footer><a href="../">← MaaS Docs</a><a href="timing.html">Earlier timing study</a><a href="#top">Back to top ↑</a></footer>
       </section>
     </article>
