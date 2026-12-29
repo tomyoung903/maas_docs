@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="article.css">
   <link rel="stylesheet" href="step.css?joint=1">
   <link rel="modulepreload" href="warp.mjs">
+  <link rel="stylesheet" href="port.css">
+  <script type="module" src="port.mjs"></script>
   <link rel="preload" href="instructions.json" as="fetch" crossorigin>
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <script type="module" src="step.mjs?joint=1"></script>
@@ -29,7 +31,9 @@
     <a href="#minimum">The shortest program</a>
     <a href="#compiler">What survives compilation</a>
     <a href="#issue">When the ranking flips</a>
+    <a href="#port">Sharing one port</a>
     <a href="#validation">60 tests on a B300</a>
+    <a href="#dispatch">A real kernel branch</a>
     <a href="#limits">What remains unknown</a>
     <a href="#evidence">Code and evidence</a>
     <a class="back" href="#top">↑ &nbsp; Back to top</a>
@@ -156,8 +160,39 @@
           <p>For example, when M = 0 the two issue counts are max(59, 45 + L, 30 + 2L) for reuse and max(67, 59 + L, 47 + 2L) for reload. The theorem leaves both physical delays open.</p>
         </details>
       </section>
+      <section id="port">
+        <h2><span class="chapter">05</span> How many warps fill one port?</h2>
+        <p>Give one issue port four copies of the reuse program. There are 4 × 59 instructions, so even a perfect schedule needs 236 ticks. Suppose memory results are ready immediately and we still obey the gaps in the compiled code. Always taking the earliest ready warp costs 242 ticks. Taking turns costs 241. Can we reach 236?</p>
+        <p><b>Yes. Change the first seven grants per warp.</b> In the first row below, the next warp in the rotation sometimes has to wait. The third row rearranges the start so another warp fills those holes. After that, the warps simply take turns.</p>
+        <figure class="lab portlab">
+          <div class="labhead"><h3>One instruction per tick</h3><span class="tag">One shared port · K = 8</span></div>
+          <div class="portsettings">
+            <label>Compiled program<select id="portCode"><option value="reuse">Reuse B</option><option value="reload">Load B twice</option></select></label>
+            <label><span>Resident warps W <output id="pWv">4</output></span><input id="pW" type="range" min="1" max="16" value="4"></label>
+          </div>
+          <div class="porthelp">Release times, in ticks from issue</div>
+          <div class="portdelays">
+            <label><span>Load L <output id="pLv">0</output></span><input id="pL" type="range" min="0" max="256" value="0"></label>
+            <label><span>Other write S <output id="pSv">0</output></span><input id="pS" type="range" min="0" max="48" value="0"></label>
+            <label><span>Source R <output id="pRv">0</output></span><input id="pR" type="range" min="0" max="256" value="0"></label>
+          </div>
+          <div class="shortcut"><span>Try</span><button data-port="4,0,0,0">Four warps</button><button data-port="3,0,0,0">Only three</button><button data-port="4,48,8,60">Reuse limit</button><button data-port="8,96,16,120">Eight warps</button></div>
+          <div class="pkey"><span>Each tile names the warp that issued</span><span class="hole">Idle</span></div>
+          <div id="portTracks"></div>
+          <label class="porttime"><span id="portWindow">Ticks 0–27</span><input id="pT" type="range" min="0" max="214" value="0" aria-label="First tick shown"></label>
+          <div class="equationText" id="portVerdict" aria-live="polite"></div>
+          <figcaption>Drag the time window to inspect later grants. Counts at right cover the whole run. Each release time is a hypothetical total from issue. The single-warp chart above used extra delays. Here we use the compiler’s issue gaps and six per-warp dependency slots in place of the register readiness rule.</figcaption>
+        </figure>
+        <p>Lean proves a sharp threshold in this model. Under the release conditions below, <b>four resident warps are necessary and sufficient</b> to avoid every empty slot. A fixed rotation needs at least seven. The number of warps required depends on what the scheduler can do.</p>
+        <details><summary>The precise conditions and the lower bound</summary>
+          <p>The port issues at most one instruction per tick. Each warp preserves its instruction order. A wait on a slot must follow every earlier release assigned to it. All warps are initially ready. We count through the last issue, with no charge for draining outstanding stores.</p>
+          <p>For reuse, require L ≤ 12W and R ≤ 15W. The other writes must release within 8 ticks for W below seven and within 2W ticks otherwise. For reload, require L ≤ 5W and S ≤ W. That program has no source releases. The conditions suffice for the four-warp result. Beyond them, some schedules may still reach the minimum.</p>
+          <p>For any issue order, the first 28 gaps in reuse prevent the remaining 31 instructions of each warp from issuing before tick 96. This makes the lower bound <code>max(59W, 96 + 31W)</code>. Three warps need at least 189 ticks for 177 instructions. Reload has a corresponding bound of <code>max(67W, 167 + 17W)</code>.</p>
+          <p>Lean checks the rearranged grants for four, five and six warps and a general rotation for seven or more. It verifies the scheduling fields against the disassembly. The interpretation of those bits and the physical arbitration policy remain assumptions. See <a href="https://arxiv.org/abs/2611.24437">the instruction encoding study</a> and <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/">NVIDIA’s profiling guide</a>.</p>
+        </details>
+      </section>
       <section id="validation">
-        <h2><span class="chapter">05</span> Sixty tests on a B300</h2>
+        <h2><span class="chapter">06</span> Sixty tests on a B300</h2>
         <p>Before measuring, we predicted that reuse would beat reloading and that the two compiled reuse programs would tie. We fixed a 3% margin relative to the faster median. Then we ran all three on the same inputs on a single NVIDIA B300 SXM6 AC.</p>
         <figure class="lab">
           <div class="labhead"><h3>Where reuse helped</h3><span class="tag">Measured GPU time</span></div>
@@ -177,17 +212,26 @@
           <p>The ranking tests the expected direction of the code change. The symbolic clocks were never fitted to these durations. There is no prediction of absolute GPU time here.</p>
         </details>
       </section>
+      <section id="dispatch">
+        <h2><span class="chapter">07</span> A branch in a library kernel</h2>
+        <p>A real kernel has paths the GPU might never take. Consider adding two 32 × 4,096 tensors in PyTorch. The compiled function has 272 instruction positions, including a separate routine for a partial tile. How many does a warp actually visit?</p>
+        <p>The trace starts with the block index <i>b</i> and element count <i>N</i>. The code subtracts 1,024<i>b</i> from <i>N</i> using 32-bit arithmetic and makes a signed comparison. Lean proves that for an in-range block with <i>N</i> below 2³¹, the full-tile condition is exactly</p>
+        <p class="equationText"><code>1,024 × (b + 1) ≤ N</code></p>
+        <p>All 128 blocks pass. With four warps per block, the predicted count is <b>512 × 59 = 30,208</b> warp instructions. Multiplying by the full function length would give 139,264. The download includes the control-flow example. Remove the length and the interpreter reports the unresolved branch at position 7.</p>
+        <aside class="note"><b>What has been checked.</b> Lean checks the word arithmetic and replays the control slice. We still need a direct instruction count from the chip. The branch prediction alone does not give a duration.</aside>
+      </section>
       <section id="limits">
-        <h2><span class="chapter">06</span> What remains unknown</h2>
-        <p>These are three implementations of one controlled matrix operation. They use ordinary integer instructions. They say little directly about Tensor Cores, collective instructions, the cache state left by earlier kernels or the way many warps share an SM.</p>
+        <h2><span class="chapter">08</span> What remains unknown</h2>
+        <p>The timed experiments cover three implementations of one controlled matrix operation. They use ordinary integer instructions. They say little directly about Tensor Cores, collective instructions, the cache state left by earlier kernels or the way many warps share an SM.</p>
         <p>The typed instruction minimum and the issue inequalities are mathematical results. Interpreting the disassembly requires assumptions about the compiler, register pairs and memory layout. Connecting those transitions to a physical clock still requires scheduling, service, overlap and progress rules. The interpreter rejects instructions outside its supported fragment.</p>
         <aside class="note"><b>Correction to the earlier study.</b> The earlier 1.045% error came from a predictor that reused timings for each kernel. Its five-queue simulation alone averaged 44.85%. The <a href="timing.html#validation">earlier 30-operator study</a> remains available for comparison. The instruction interpreter above loads no historical kernel profiles.</aside>
       </section>
       <section id="evidence">
-        <h2><span class="chapter">07</span> Code and evidence</h2>
-        <p>Lean defines the reference interpreter and the proofs. This tab runs a JavaScript port. We compared 4,408 instruction steps, 66,112 lane values and 9,934 scheduling evaluations against Lean. Each check agreed.</p>
+        <h2><span class="chapter">09</span> Code and evidence</h2>
+        <p>Lean defines the reference interpreter and the proofs. This tab runs a JavaScript port. We compared 4,408 instruction steps, 66,112 lane values and 9,934 single-warp scheduling evaluations against Lean. We also compared the warp and tick of each of 171,360 instruction grants across 320 shared-port schedules. Each check agreed.</p>
         <div class="files"><a href="lean-b300.zip" download><span><strong>Lean source and evidence</strong><small>Lean 4.37.1 · PTX · SASS · 1,440 triples</small></span><b>↓</b></a>
-          <a href="warp.mjs"><span><strong>Browser interpreter</strong><small>Instruction semantics and scoreboard</small></span><b>↗</b></a></div>
+          <a href="warp.mjs"><span><strong>Browser interpreter</strong><small>Instruction semantics and scoreboard</small></span><b>↗</b></a>
+          <a href="issuer.mjs"><span><strong>Shared-port scheduler</strong><small>Warp selection, release slots and checked starting orders</small></span><b>↗</b></a></div>
         <p>Extract the archive on a CPU with Lean 4.37.1 and Python 3.10 or newer. The replay builds the Lean modules, checks the proofs, regenerates the assembly inputs and recomputes the comparisons. It uses only the Python standard library.</p>
         <pre><code>python3 -BS replay.py</code></pre>
         <p class="foot">See <code>Warp.lean</code> for the instruction semantics, <code>Shortest.lean</code> for the minimum and <code>JointThreshold.lean</code> for the two-delay comparison. The <a href="instructions.json">input programs</a> and <a href="comparisons.json">observed medians</a> are separate files. The measurement table can fail to load without affecting the interpreter.</p>

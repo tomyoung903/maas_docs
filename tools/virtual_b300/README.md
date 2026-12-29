@@ -15,11 +15,14 @@ python3 -BS "$scratch/clean/replay.py" --web "$scratch/reference"
 cp "$scratch/clean/evidence/"{samples,delays}.csv "$scratch/reference/"
 python3 -BS "$tools/step_export.py" export "$scratch/reference"
 node "$tools/check-step.mjs" "$scratch/reference"
+node "$tools/check-ports.mjs" "$scratch/reference"
 python3 -BS "$tools/step_export.py" pack "$scratch/clean"
-git diff --exit-code -- "$pages"/{instructions.json,comparisons.json,lean-b300.zip}
+git diff --exit-code -- "$pages"/{instructions.json,comparisons.json,ports.json,lean-b300.zip}
 ```
 
 The clean replay verifies the source and reference tables, emits PTX again, checks the disassembly, and regenerates the proof inputs and delay expressions. The port check compares all 4,408 steps including 66,112 typed lane values, decoded register dependencies, issued sectors, and 9,934 delay evaluations. It also changes operands and checks wraparound. The independent GPU sample is never read by the interpreter.
+
+For the shared issue port, `ports.json` contains the two instruction control streams and the initial schedules that Lean checked. The web demonstration recomputes all dispatches using the selected hypothetical delays. Compare each grant and issue tick against `PortWeb.lean` with `check-ports.mjs`. The test includes 171,360 events in 320 schedules, independent checks for chronological order and earlier signals, and malformed input tests. `SharpPort.lean` proves the threshold for arbitrary schedules, `Rebind.lean` links it to the assembly, and `TileBranch.lean` covers a separate library dispatch pattern. The step model uses no timing calibration.
 
 ## Earlier empirical study
 

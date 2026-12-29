@@ -2,8 +2,8 @@
 from pathlib import Path
 import csv,itertools,statistics,sys,zipfile,json,hashlib
 WWW=Path(__file__).resolve().parents[2]/'docs'/'virtual-b300'
-modules='Warp Tile LoadBound Sharing Shortest Emit Demo Blackwell Decode Audit Compare Timing PrintEight Eight CheckEight Threshold VerifiedEight Joint JointCheck JointThreshold JointWeb Web Reject'.split()
-names=[n+'.lean'for n in modules]+['README.md','replay.py','lean-toolchain']+['evidence/'+n for n in ['warp.ptx','warp.sass','audit.csv','delays.csv','samples.csv']]
+modules='Warp Tile LoadBound Sharing Shortest Emit Demo Blackwell Decode Audit Compare Timing PrintEight Eight CheckEight Threshold VerifiedEight Joint JointCheck JointThreshold JointWeb Web Reject Arbiter Legal Control Weave Envelope PackCtrl EightSlots Winner OrderCheck Weaken Prefix Stitch Starters SharpPort Rebind Scalar Route TileBranch PortWeb FlightMain'.split()
+names=[n+'.lean'for n in modules]+['README.md','replay.py','lean-toolchain','geometry.ptx','probe.ptx','division.ptx','evidence/add.control']+['evidence/'+n for n in ['warp.ptx','warp.sass','audit.csv','delays.csv','samples.csv']]
 def pack(root):
     files={n:(root/n).read_bytes()for n in names}
     obj={name:hashlib.sha256(b).hexdigest()for name,b in files.items()}
@@ -15,6 +15,14 @@ def pack(root):
     print('pack',len(files),hashlib.sha256((WWW/'lean-b300.zip').read_bytes()).hexdigest())
 def export(src):
     import re
+    ports={}
+    for line in (src/'ports.txt').read_text().splitlines():
+        parts=line.split('|')
+        if parts[0] in ('H','P'):
+            assert parts[1]not in ports
+            ports[parts[1]]=list(map(int,parts[2].split(',')))
+    assert set(ports)=={'4','5','6','reuse','reload'}
+    (WWW/'ports.json').write_text(json.dumps(ports,separators=(',',':'))+'\n')
     oracle=src/'web.txt'
     body=(src/'warp.sass').read_text()
     units=re.split(r'Function :\s+(\w+)',body)
