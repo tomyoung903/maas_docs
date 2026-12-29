@@ -20,6 +20,8 @@
   <link rel="stylesheet" href="duels.css">
   <script type="module" src="duels-ui.mjs"></script>
   <script type="module" src="four-ui.mjs"></script>
+  <link rel="stylesheet" href="schedule.css">
+  <script type="module" src="schedule-ui.mjs"></script>
   <link rel="stylesheet" href="admission.css">
   <script type="module" src="admission-ui.mjs"></script>
   <link rel="stylesheet" href="flow.css">
@@ -69,6 +71,8 @@
     <a href="#gap">Testing a common delay</a>
     <a href="#duels">vLLM or FlashInfer?</a>
     <a href="#four">A four-block optimum</a>
+    <a href="#optimum">An exact schedule</a>
+    <a href="#predecessor">Six launches in a row</a>
     <a href="#limits">What remains unknown</a>
     <a href="#evidence">Code and evidence</a>
     <a class="back" href="#top">↑ &nbsp; Back to top</a>
@@ -914,14 +918,96 @@ python3 -BS blocks_replay.py --lean</code></pre>
         </details>
         <p class="foot"><a href="Refill.lean">Read the Lean proof</a> · <a href="duels-replay.zip" download>Download the checker and independent search</a></p>
       </section>
+      <section id="optimum">
+        <h2><span class="chapter">17</span> An optimum the chip can beat</h2>
+        <p>Start with a real kernel, FlashInfer’s BF16 SwiGLU at width 4,096. Keep the compiled instructions and the memory rules fixed. Let the scheduler choose any ready warp and even leave ports idle. <b>How soon could this program finish?</b></p>
+        <p>The first load cannot issue before tick 103. Each block then sends 24,576 bytes through one shared link. If every request must cross that link before the kernel finishes, the earliest possible finish for <i>T</i> rows is <strong>103 + ⌈32,512 × T / 4,995⌉ ticks</strong>.</p>
+        <p>A lower bound can be unreachable. Here we found a schedule that hits it for all 31 tested sizes. That makes the bound exact under these rules. At 736 rows, even an ideal reordering of the competing vLLM program would take at least 46 more ticks.</p>
+        <div class="lab plan-lab" aria-labelledby="optTitle">
+          <div class="labhead"><h3 id="optTitle">Can every grant fit?</h3><span class="live" id="optStatus" role="status">Reading programs</span></div>
+          <div id="optReady" hidden>
+            <div class="plan-controls">
+              <label>Rows<select id="optRows"></select></label>
+              <button id="optClosest">736 · closest race</button>
+              <button id="optBig">8,080 · largest grid</button>
+            </div>
+            <figure>
+              <div id="optBars"></div>
+              <figcaption>All three bars start at zero and use SM clock ticks. The dotted line marks the earliest FlashInfer finish. The vLLM bar is a lower bound. The two FlashInfer bars are actual schedules on the virtual machine.</figcaption>
+            </figure>
+            <p class="plan-answer" id="optLead"></p>
+            <div class="plan-run"><button id="optRun" class="primary">Verify all grants</button><span id="optWork"></span></div>
+            <p id="optOutcome" role="status"></p>
+            <details>
+              <summary>What makes a schedule legal?</summary>
+              <p>Each warp must issue all 213 instructions in order. A grant must respect the encoded gaps, outstanding dependencies, its issue port and its execution pipe. Each SM has eight block slots for this kernel. A slot remains occupied until its block exits and all its work drains.</p>
+              <p>The proposal assigns pairs of loads to a shared memory queue. After 18 groups it interleaves stores. It schedules local instructions around these reservations, giving extra priority to special functions. The verifier accepts any legal ordering that achieves the bound. It uses none of the proposal’s priority choices.</p>
+              <p>The local worker expands the compressed proposal into each individual grant. It checks the resources and the queue, then compares the result with Lean. No measured duration enters that check.</p>
+            </details>
+          </div>
+        </div>
+        <h3>What did Lean prove?</h3>
+        <p>Python constructed the schedules. Lean established the lower bound for every schedule satisfying the stated instruction and link constraints. An executable Lean checker and an independent C++ checker accepted all <b>167,455,488</b> individual grants, including 65,647 slot replacements.</p>
+        <p>The general bound uses ordinary Lean proofs. The <a href="SwSuite.lean">theorem covering all 31 grids</a> uses one <code>native_decide</code> check per schedule. This part trusts the compiler. A proof of the modeled optimum says nothing about whether a CUDA programmer can force the hardware to follow that schedule.</p>
+        <details>
+          <summary>Can scheduling alone close the gap in the 95 comparisons?</summary>
+          <p>With 148 SMs, some SM must handle at least ⌈T / 148⌉ of vLLM’s blocks. Across its four issue ports, each SwiGLU block needs at least 988 ticks. For RoPE and RMSNorm the comparable limit comes from integer instructions. The link gives a second bound. Take the larger.</p>
+          <p>The age-based FlashInfer schedule already finishes before that vLLM bound on 81 of 95 inputs. Substituting the optimal SwiGLU schedules resolves all 14 remaining inputs. This comparison fixes both instruction paths, allows any vLLM placement without block migration and assumes streaming. RMSNorm and RoPE use the earlier simulated FlashInfer times.</p>
+          <p><a href="schedule-95.csv" download>Inspect every comparison in ticks</a> · <a href="Budget.lean">Read the resource proof</a></p>
+        </details>
+        <p class="foot"><a href="schedule-replay.zip" download>Download the CPU replay and proofs</a> · <a href="SwLaw.lean">Lower bound</a> · <a href="SwWitness.lean">Grant checker</a></p>
+        <h3 id="predecessor">The same launch, two histories</h3>
+        <p>Now try 2,832 rows on a B300. Each launch requests <b>69,599,232 bytes</b>. At 7.67232 TB/s the transfers alone need at least 9,072 ns, even if we remove every instruction delay. All 41 sixth launches finished in 7,392 ns or less. The assumption that every byte crosses HBM inside the timed activity fails this test.</p>
+        <p>We kept the same graph and input buffers for FlashInfer. Each round ran both libraries in random order, six consecutive launches apiece. To hold the position fixed, compare only rounds where FlashInfer ran first. The previous round could have ended with either library.</p>
+        <div class="lab plan-lab" aria-labelledby="seqTitle">
+          <div class="labhead"><h3 id="seqTitle">What ran immediately before?</h3><span class="live" id="seqStatus" role="status">Reading measurements</span></div>
+          <div id="seqReady" hidden>
+            <div class="plan-controls">
+              <label>Rows<select id="seqRows"></select></label>
+              <button id="seqSmall">304 · small</button>
+              <button id="seqDefault">2,832 · split</button>
+              <button id="seqBig">8,080 · large</button>
+            </div>
+            <div class="seq-key"><span>After FlashInfer</span><span>After vLLM</span><span>HBM at 7.67232 TB/s</span></div>
+            <figure>
+              <svg viewBox="0 0 650 290" id="seqPlot" role="img" aria-label="Six FlashInfer launches in each selected round"></svg>
+              <figcaption>Each thin line follows one round. The thick lines show group medians. The dashed line gives the time for all requested bytes to cross HBM at the modeled peak rate.</figcaption>
+            </figure>
+            <div class="seq-pick"><span>Inspect launch</span><div id="seqPick" role="group" aria-label="Launch in burst"></div></div>
+            <div id="seqRanges" aria-live="polite"></div>
+            <h4>Try a prediction that ignores history</h4>
+            <div class="seq-slider">
+              <label for="seqPoint">Estimate <output id="seqValue" for="seqPoint"></output></label>
+              <input type="range" id="seqPoint" step="any" min="0" max="1">
+              <button id="seqBest">Best single estimate</button>
+            </div>
+            <p id="seqMiss" class="plan-answer"></p>
+            <p id="seqFloor"></p>
+            <h4>How many bytes could the timed interval cover?</h4>
+            <div class="seq-stress"><label><input id="seqGenerous" type="checkbox"> Allow 9 TB/s and 111 extra ns per observation</label></div>
+            <p class="plan-answer" id="seqDebt"></p>
+            <p>This test takes the sixth launch in all 41 rounds, including those with vLLM first. It assigns the entire measured duration to memory and charges nothing for compute.</p>
+          </div>
+        </div>
+        <p>At 2,832 rows, after FlashInfer the first launch took 6,944–7,168 ns across 12 rounds. After vLLM it took 11,137–11,552 ns across 10 rounds. Even the best common estimate has a worst-case relative error of <b>72/289, or 24.91%</b>, on these 22 observations. By launch six the same 22 rounds span 6,976–7,392 ns. The corresponding limit falls to <b>2.90%</b>.</p>
+        <details>
+          <summary>How can we know the best possible error?</summary>
+          <p>Let <i>L</i> and <i>H</i> be the shortest and longest observed times. Increasing the estimate helps at <i>H</i> and hurts at <i>L</i>. Their relative errors balance at the harmonic mean, 2LH / (L + H). Every interior observation has an error at most (H − L) / (H + L). This is an impossibility test for a common estimate. The simulator never uses that mean.</p>
+          <p>Even picking the closest pair across the two groups and moving each reading by up to 111 ns still forces about 20.47% error or more on one of the two. This sensitivity test makes no claim about the profiler’s exact uncertainty.</p>
+        </details>
+        <p>Across 31 sizes, <b>444 of 1,271</b> sixth launches beat the transfer-only floor. A different warp scheduler cannot repair that contradiction. On-chip reuse, writes completing beyond the timed activity, and other changes in device state remain possible explanations. The timing data alone cannot distinguish them.</p>
+        <p class="foot"><a href="Sense.lean">Read the timing proof</a> · <a href="schedule-results.json">Open all six-launch observations</a> · <a href="schedule-replay.zip" download>Rebuild locally</a></p>
+      </section>
       <section id="limits">
-        <h2><span class="chapter">17</span> What remains unknown</h2>
+        <h2><span class="chapter">18</span> What remains unknown</h2>
         <p>The small integer example covers three implementations. The FP8 comparison uses three specific unit-scale programs. The library launches include reductions, activation functions, scaled matrix operations, and attention across two blocks. Neither experiment establishes a timing rule for Tensor Cores, persistent work queues, cross-block communication or arbitrary kernels.</p>
         <p>The typed instruction minimum and the issue inequalities are mathematical results. Interpreting the disassembly requires assumptions about the compiler, register pairs and memory layout. Connecting those transitions to a physical clock still requires scheduling, service, overlap and progress rules. The interpreter rejects instructions outside its supported fragment.</p>
         <aside class="note"><b>Correction to the earlier study.</b> The earlier 1.045% error came from a predictor that reused timings for each kernel. Its five-queue simulation alone averaged 44.85%. The <a href="timing.html#validation">earlier 30-operator study</a> remains available for comparison. The instruction interpreter above loads no historical kernel profiles.</aside>
       </section>
       <section id="evidence">
-        <h2><span class="chapter">18</span> Code and evidence</h2>
+        <h2><span class="chapter">19</span> Code and evidence</h2>
+        <div class="files"><a href="schedule-replay.zip" download><span><strong>Optimal SwiGLU schedules</strong><small>31 proposals · 167,455,488 grants · proofs and independent checks</small></span><b>↓</b></a>
+          <a href="schedule-results.json"><span><strong>What ran before?</strong><small>15,252 activity times and the order of the two kernels</small></span><b>↗</b></a></div>
         <div class="files"><a href="duels-replay.zip" download><span><strong>vLLM and FlashInfer</strong><small>Three schedulers · 190 launches · 7,790 observed durations</small></span><b>↓</b></a>
           <a href="duels-results.json"><span><strong>Paired runs</strong><small>Medians, raw observations, issue counts and admission events</small></span><b>↗</b></a></div>
         <p>Use Python to repeat the comparison. The second command checks the Lean proofs, including the four-block minimum. The third also compiles both clocks and replays the two kernels with a separate C++ cross-check for the individual-request schedules.</p>
