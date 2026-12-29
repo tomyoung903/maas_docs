@@ -31,7 +31,9 @@
   <link rel="stylesheet" href="radix.css">
   <link rel="stylesheet" href="ring.css?v=59">
   <link rel="stylesheet" href="cluster.css?v=61">
+  <link rel="stylesheet" href="multicast.css">
   <script type="module" src="cluster-ui.mjs?v=61"></script>
+  <script type="module" src="multicast-ui.mjs"></script>
   <script type="module" src="ring-ui.mjs?v=59"></script>
   <script type="module" src="radix-ui.mjs?v=57"></script>
   <script type="module" src="history-ui.mjs"></script>
@@ -64,6 +66,7 @@
     <a href="#chip">72 launch predictions</a>
     <a href="#tensor">Waiting for FP8 tiles</a>
     <a href="#pair">Two blocks, one tile</a>
+    <a href="#multicast">When reuse costs time</a>
     <a href="#radix">One bit changes the work</a>
     <a href="#grid">When waves fail</a>
     <a href="#admission">Overlapping blocks</a>
@@ -326,7 +329,7 @@
             <tr><td>vLLM block-scaled GEMM</td><td>32 × 4096, 592 × 4096, 2432 × 2048</td><td>3</td></tr>
             <tr><td>PyTorch attention</td><td>144 × 2048, 256 × 2048, 272 × 2048, 528 × 3072</td><td>8</td></tr>
           </tbody></table></div>
-          <p>A <a href="matrix-replay.zip" download>separate CPU run</a> completes four additional matrix inputs. The axis-scaled kernel at 128 and 512 rows and the block-scaled kernel at 592 and 2,432 rows bring the combined count to 76 shapes. Across those 76 the mean absolute percentage error is <b>55.70%</b>. For the 47 original-target shapes it is <b>58.07%</b>. Neither score is directly comparable with the 72-shape score because the inputs differ.</p>
+          <p>Two CPU replays cover <a href="matrix-replay.zip" download>four larger matrix inputs</a> and <a href="#multicast">two inputs at 32 rows</a>. Together with the browser, that covers 78 of 82 shapes. The mean absolute percentage error is <b>55.50%</b> across those 78 shapes and <b>57.65%</b> across the 49 original-target shapes. The four remaining inputs each launch two attention kernels. Scores on different sets of shapes are not directly comparable.</p>
           <div class="tablewrap"><table aria-label="CPU replay of FP8 matrix kernels in nanoseconds"><thead><tr><th>Scales</th><th>Rows</th><th>Stream<br>ns</th><th>Resident<br>ns</th><th>Cold<br>ns</th><th>B300<br>ns</th></tr></thead><tbody>
             <tr><td>Axis</td><td>128</td><td>2,008</td><td>2,008</td><td>2,008</td><td>4,256</td></tr>
             <tr><td>Axis</td><td>512</td><td>3,287</td><td>3,287</td><td>3,287</td><td>5,600</td></tr>
@@ -532,6 +535,38 @@
           <p>Lean proves the arithmetic of the phase change, when a copy wait can finish, which buffer slot belongs to which generation, and unique ownership under the stated layout. The full grid check executes both address layouts. It compares each issue decision with a separate Python implementation. The <a href="cluster.mjs">JavaScript interpreter</a> replays all 224 schedules from untimed code and matches 5,096,928 events.</p>
           <p>The two SMs share one matrix queue. We divide the <a href="https://www.nvidia.com/en-us/data-center/hgx/">nominal eight-GPU sparse peaks</a> by 16 for one dense GPU, then allocate two of 148 SM shares to a pair. Copy and tensor read assumptions match the preceding example. Pairs advance in lockstep. The GPU’s actual scheduler, cache state, startup time and memory latencies remain open. The static translation, data-dependent fast paths and numerical results also remain outside the timing proofs.</p>
         </details>
+        <h3 class="chip-sub" id="multicast">Can fewer bytes take longer?</h3>
+        <p>In a 32-row vLLM FP8 matrix product, letting eight clusters share repeated reads reduces simulated external traffic from <b>9,613,312 to 8,695,808 bytes</b>. Yet the last instruction finishes 128 ticks later. The difference starts with eight packets.</p>
+        <p>Two senders, A and B, each send two private packets followed by two multicasts. A private packet occupies one receiving port for 64 ticks. A multicast occupies both for 16. Once the first multicast starts, one sender has already sent both private packets. Any remaining private work has to wait on the other port.</p>
+        <figure class="lab mcLab" aria-labelledby="mcTitle">
+          <div class="labhead"><h3 id="mcTitle">Merge two senders</h3><span class="live" id="mcStatus" role="status">Reading the trace…</span></div>
+          <div id="mcPanel" hidden>
+            <div id="mcPresets" class="shortcut" role="group" aria-label="Choose a packet order">
+              <button type="button">Streaming</button>
+              <button type="button">One private packet left</button>
+              <button type="button">Shared reads</button>
+            </div>
+            <label for="mcRank">Grant order <output for="mcRank" id="mcOrder"></output></label>
+            <input id="mcRank" type="range" min="0" max="69" step="1" value="0">
+            <div id="mcSeq" aria-label="Packets in grant order"></div>
+            <div class="mcLine">Left<div class="mcTrack" id="mcLeft" role="img"></div></div>
+            <div class="mcLine">Right<div class="mcTrack" id="mcRight" role="img"></div></div>
+            <div class="mcScale" aria-hidden="true"><span>0</span><span>64</span><span>128</span><span>192</span><span>256</span><span>320</span></div>
+            <div class="mcStats" aria-live="polite"><b id="mcTime"></b><span id="mcSlack"></span><span id="mcDelta"></span></div>
+            <div id="mcNote"></div>
+            <div id="mcBuckets" role="group" aria-label="Number of orders per duration. Choose an example."></div>
+          </div>
+          <figcaption>The top row gives grant order. The tracks give service time in ticks, starting at tick 3,780 of the simulation. Gold packets need both ports together. Stripes mark lost capacity. Choose any of the 70 orders that preserve each sender’s program. Only the streaming and shared-read examples come from the two recorded simulator runs.</figcaption>
+        </figure>
+        <p>Under streaming, the four private packets arrive before the first multicast. Their work overlaps, so the eight packets take <b>192 ticks</b>. With shared reads, A sends everything before B gets a turn. Each port spends 128 ticks idle, so the same packets take <b>320 ticks</b>.</p>
+        <p>Both traces end with the same 40 packets, already queued. The difference survives to the last matrix operation, store and kernel exit. Sharing reads changes the virtual time from 2,733 to 2,796 ns. The B300 median was <b>4,736 ns</b>. A second, block-scaled program takes 4,646 ns in the streaming model and 9,952 ns on the chip. We have no hardware trace of either port.</p>
+        <details>
+          <summary>Which part is proved?</summary>
+          <p>The <a href="Receive.lean">two-port proof</a> counts the work, the idle time at each synchronization and the final imbalance. Double the elapsed time equals the total busy and idle port-ticks. With both queues open at the start and all packets already granted, the bound is sharp. Two orders attain the endpoints. Any common suffix of already granted packets preserves the 128-tick gap between these orders.</p>
+          <p><a href="ShufflePorts.lean">Lean checks the 70 merges</a> exhaustively. With two, three or four private sends before the first multicast, service takes 320, 256 or 192 ticks respectively. These are order counts. No probabilities or reachability assumptions enter the proof. The model assigns each receiver 128 bytes per tick, 8,192 bytes per private packet and 2,048 bytes per multicast.</p>
+          <p>The <a href="thin-replay.zip" download>CPU replay</a> checks all eight clusters at two synthetic layouts and follows every block of the second program separately. The second program assumes that all 32 blocks start together and can use independent copies of the modeled resources. It compares instruction timing and address coverage. It leaves numerical equivalence and physical scheduling open.</p>
+        </details>
+        <p class="foot"><a href="thin-replay.zip" download>Lean, replay and 42 B300 durations</a> · <a href="thin-ports.json">Port traces</a> · <a href="multicast.mjs">Queue simulator</a></p>
       </section>
       <section id="radix">
         <h2><span class="chapter">11</span> One bit changes the work</h2>
@@ -1140,6 +1175,7 @@ python3 -BS tiles_replay.py --lean</code></pre>
         <pre><code>python3 -BS replay.py</code></pre>
         <p class="foot">See <code>Warp.lean</code> for the instruction semantics, <code>Shortest.lean</code> for the minimum and <code>JointThreshold.lean</code> for the two-delay comparison. The <a href="instructions.json">input programs</a> and <a href="comparisons.json">observed medians</a> are separate files. The measurement table can fail to load without affecting the interpreter.</p>
         <div class="files"><a href="exchange-replay.zip" download><span><strong>Softmax across blocks</strong><small>Launches 71–72 · 24 schedules · address and release proofs</small></span><b>↓</b></a>
+          <a href="thin-replay.zip" download><span><strong>Two senders and two receivers</strong><small>2 transposed grids · 70 possible packet orders</small></span><b>↓</b></a>
           <a href="matrix-replay.zip" download><span><strong>FP8 matrix kernels on CPU</strong><small>4 shapes · 3 memory rules · 2 address layouts</small></span><b>↓</b></a>
           <a href="nine-replay.zip" download><span><strong>Routing, quantization and indexing</strong><small>Launches 62–70 · 18 schedules · 259 GPU samples</small></span><b>↓</b></a>
         <a href="SigRouteLaw.lean"><span><strong>Top eight out of 128</strong><small>Winner selection and tie order in Lean</small></span><b>↗</b></a></div>
