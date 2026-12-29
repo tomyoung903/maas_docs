@@ -2,15 +2,16 @@
 // implementation IDs, timings, calibration factors or reference answers.
 const check=(ok,s)=>{if(!ok)throw new Error('Bad machine input · '+s)}
 const nat=v=>{const x=Number(v);check(Number.isSafeInteger(x)&&x>=0&&v!=='','natural');return x}
-const kinds=['alu','load','store','copy','shared','barrier','drain','exit']
+const kinds=['alu','load','store','copy','shared','barrier','drain','exit','publish','publish1','phase','phase1']
 const pipes=['fp','sfu','exchange','integer','conversion','uniform','control','memory','tensor']
-function unpack(line){
+export function unpack(line){
   const [pipe,op,ds,bs,xs]=line
   const p=pipes.indexOf(pipe),d=nat(ds),b=nat(bs),x=nat(xs)
-  check(p>=0&&kinds.includes(op)&&d>0&&d<=(p===8?32:8)&&b<=1024&&((p===7)===(b>0)),'instruction')
+  check(p>=0&&kinds.includes(op)&&d>0&&d<=(p===8?32:8)&&b<=(op==='copy'?16384:op==='shared'?4096:1024)&&((p===7)===(b>0)),'instruction')
   const a=x>>5&7,r=x>>8&7
   check(x<131072&&a!==6&&r!==6,'control')
-  return {p,op,bytes:b,external:op==='load'||op==='store'||op==='copy',work:Math.max(d,Math.ceil(b/128)),
+  const wait=op==='phase'?0:op==='phase1'?1:-1,send=op==='publish'?0:op==='publish1'?1:-1
+  return {p,op,wait,send,bytes:b,external:op==='load'||op==='store'||op==='copy',work:Math.max(d,Math.ceil(b/128)),
           gap:Math.max(1,x&15),write:a,read:r,mask:x>>11}
 }
 export function parseMachine(text){
@@ -54,7 +55,7 @@ export function parseMachine(text){
   return launches
 }
 
-export function simulate(input,mode='stream'){
+export function simulate(input,mode='stream',observe=null){
   check(mode==='stream'||mode==='local','mode')
   const {sms,clock,rate,programs,w,waves}=input
   let issues=0,bytes=0,barriers=0,ticks=0,events=0,tail=0
@@ -69,18 +70,36 @@ export function simulate(input,mode='stream'){
         return {path,i,pc:0,ready:0,age:0,port:i%4,block:Math.floor(i/w),blocked:false,slots:[0,0,0,0,0,0]}
       })
       const blank=()=>Array(ids.length/w).fill(0)
-      return {warps,copies,ports:[0,0,0,0],units:Array(37).fill(0),copiesDue:blank(),arrivals:blank()}
+      return {warps,copies,ports:[0,0,0,0],units:Array(37).fill(0),copiesDue:blank(),arrivals:blank(),posted:[blank(),blank()],candidate:null}
     })
     let last=0,drain=0,queue=0,visits=0,traffic=0
-    while(left--){
-      let g,v,t=Infinity,age=Infinity,unit=0
-      // The stable tie order is cohort, then warp within the cohort.
-      for(const a of groups)for(const b of a.warps){
+    // A grant changes only one group's queues, scoreboard and occupied
+    // resources. All other candidates were already at or after the winning
+    // tick. Raising last to that tick preserves their order, even on ties.
+    const refresh=a=>{
+      let best=null,at=Infinity,age=Infinity,index=0
+      for(const b of a.warps){
         if(b.blocked||b.pc>=b.path.length)continue
         const j=b.path[b.pc],res=j.bytes?32:j.p===8?33+b.port:b.port*8+j.p
-        let earliest=Math.max(last,b.ready,a.ports[b.port],a.units[res])
-        if(j.op==='drain')earliest=Math.max(earliest,a.copiesDue[b.block])
-        if(earliest<t||earliest===t&&b.age<age){g=a;v=b;t=earliest;age=b.age;unit=res}
+        let tick=Math.max(last,b.ready,a.ports[b.port],a.units[res])
+        if(j.op==='drain')tick=Math.max(tick,a.copiesDue[b.block])
+        if(j.wait>=0){
+          const ready=a.posted[j.wait][b.block]
+          if(!ready)continue
+          tick=Math.max(tick,ready)
+        }
+        if(tick<at||tick===at&&b.age<age){best=b;at=tick;age=b.age;index=res}
+      }
+      a.candidate=best
+      a.tick=at
+      a.age=age
+      a.index=index
+    }
+    groups.forEach(refresh)
+    while(left--){
+      let g,v,t=Infinity,age=Infinity,unit=0
+      for(const a of groups)if(a.tick<t||a.tick===t&&a.age<age){
+        g=a;v=a.candidate;t=a.tick;age=a.age;unit=a.index
       }
       check(v,'deadlock')
       const j=v.path[v.pc++],done=t+j.work,b=j.external?j.bytes*g.copies:0
@@ -99,6 +118,11 @@ export function simulate(input,mode='stream'){
       g.ports[v.port]=t+1
       g.units[unit]=done
       if(j.op==='copy')g.copiesDue[v.block]=Math.max(g.copiesDue[v.block],end)
+      if(j.send>=0){
+        check(g.copiesDue[v.block]&&!g.posted[j.send][v.block],'copy publication')
+        g.posted[j.send][v.block]=Math.max(t+1,g.copiesDue[v.block])
+      }
+      if(observe)observe(groups.indexOf(g),v.i,t,end,j.op,b)
       if(j.op==='barrier'){
         v.blocked=true
         barriers+=g.copies
@@ -111,6 +135,7 @@ export function simulate(input,mode='stream'){
         }
       }
       last=t
+      refresh(g)
       drain=Math.max(drain,end)
       events++
       visits+=g.copies
