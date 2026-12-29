@@ -1,6 +1,6 @@
 const $=id=>document.getElementById('chip'+id)
 const fmt=n=>n.toLocaleString('en-US')
-const names={fi_topk:'FlashInfer top-8',at_embedding:'PyTorch embedding',at_sum:'PyTorch sum',at_argmax:'PyTorch argmax',at_layernorm:'PyTorch LayerNorm',at_sdpa:'PyTorch SDPA',v_route:'vLLM MoE router',at_softmax:'PyTorch softmax',fi_rope:'FlashInfer RoPE',fi_rms:'FlashInfer RMSNorm',v_swiglu:'vLLM SwiGLU',at_add:'PyTorch add',at_gelu:'PyTorch GELU',v_combine:'vLLM MoE sum',at_silu:'PyTorch SiLU',fi_softmax:'FlashInfer softmax',at_mul:'PyTorch multiply',at_tanhgelu:'PyTorch GELU (tanh)',v_geglu:'vLLM GeGLU',fi_swiglu:'FlashInfer SwiGLU',v_tanhglu:'vLLM tanh GeGLU',at_logsoftmax:'PyTorch log-softmax',fi_merge:'FlashInfer merge states',v_rms:'vLLM RMSNorm',v_rope:'vLLM RoPE',v_cache:'vLLM cache write',v_block8:'vLLM group FP8',v_block_int8:'vLLM group INT8',v_dynamic8:'vLLM dynamic FP8',v_dynamic_int8:'vLLM dynamic INT8',v_fp8:'vLLM static FP8',v_int8:'vLLM static INT8',v_rms8:'vLLM RMSNorm + FP8',v_rmsdyn8:'vLLM RMSNorm + dynamic FP8',v_rmsblock8:'vLLM RMSNorm + group FP8',v_swiglu8:'vLLM SwiGLU + FP8',v_swiglublock8:'vLLM SwiGLU + group FP8'}
+const names={v_cutlass:'vLLM FP8 GEMM',v_blockmm:'vLLM block-scaled GEMM',fi_topk:'FlashInfer top-8',at_embedding:'PyTorch embedding',at_sum:'PyTorch sum',at_argmax:'PyTorch argmax',at_layernorm:'PyTorch LayerNorm',at_sdpa:'PyTorch SDPA',v_route:'vLLM MoE router',at_softmax:'PyTorch softmax',fi_rope:'FlashInfer RoPE',fi_rms:'FlashInfer RMSNorm',v_swiglu:'vLLM SwiGLU',at_add:'PyTorch add',at_gelu:'PyTorch GELU',v_combine:'vLLM MoE sum',at_silu:'PyTorch SiLU',fi_softmax:'FlashInfer softmax',at_mul:'PyTorch multiply',at_tanhgelu:'PyTorch GELU (tanh)',v_geglu:'vLLM GeGLU',fi_swiglu:'FlashInfer SwiGLU',v_tanhglu:'vLLM tanh GeGLU',at_logsoftmax:'PyTorch log-softmax',fi_merge:'FlashInfer merge states',v_rms:'vLLM RMSNorm',v_rope:'vLLM RoPE',v_cache:'vLLM cache write',v_block8:'vLLM group FP8',v_block_int8:'vLLM group INT8',v_dynamic8:'vLLM dynamic FP8',v_dynamic_int8:'vLLM dynamic INT8',v_fp8:'vLLM static FP8',v_int8:'vLLM static INT8',v_rms8:'vLLM RMSNorm + FP8',v_rmsdyn8:'vLLM RMSNorm + dynamic FP8',v_rmsblock8:'vLLM RMSNorm + group FP8',v_swiglu8:'vLLM SwiGLU + FP8',v_swiglublock8:'vLLM SwiGLU + group FP8'}
 const failure=message=>{$('Fail').hidden=false;$('Fail').textContent=String(message);$('Status').textContent='Unavailable'}
 const shape=x=>fmt(x.t)+' × '+fmt(x.d)
 const rowName=x=>names[x.op]+' · '+shape(x)
@@ -55,7 +55,7 @@ function matrixView(rows){
   node('Figures').hidden=false
 }
 async function setup(){
-  const worker=new Worker(new URL('./chip-worker.mjs?v=57',import.meta.url),{type:'module'})
+  const worker=new Worker(new URL('./chip-worker.mjs?v=59',import.meta.url),{type:'module'})
   let rows=[],all=[],selected=''
   const labels=new Map()
   const buttons=[...document.querySelectorAll('[data-choice]')]
@@ -93,6 +93,7 @@ async function setup(){
     if(guards.includes('radix'))notes.push('Fresh normal draws. The historical values are unavailable. Sector counts include per-thread stacks. The one-bit experiment below uses exact input words.')
     if(guards.includes('normal-sum'))notes.push('Each final sum must lie between 0.5 and 256. Includes an inferred log-sum-exp buffer and local stack slots.')
     if(guards.includes('bf16-peak'))notes.push('The dense BF16 peak gives a nominal 3 ticks per matrix instruction.')
+    if(guards.includes('tensor'))notes.push('Reduction length 2,048. Unit scales and 16 blocks. A failed phase test runs the fallback path. Sector equivalents include bulk transfers and stack accesses.')
     $('Condition').textContent=notes.join(' ')
     for(const [n,tr]of [...$('Body').rows].entries())tr.classList.toggle('picked',n===i)
     plot(rows,i)
@@ -121,6 +122,9 @@ async function setup(){
           const top=await fetch('./radix-normal.json')
           if(!top.ok)throw Error('Top-eight observation missing')
           rows.push(await top.json())
+          const fp8=await fetch('./ring-observations.json?v=59')
+          if(!fp8.ok)throw Error('Tensor observations missing')
+          rows.push(...await fp8.json())
         }
         labels.set(name,rows)
       }

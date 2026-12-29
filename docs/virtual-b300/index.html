@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Building a virtual B300 · MaaS Docs</title>
-  <meta name="description" content="Run an instruction model in Lean, replay 57 launch shapes from PyTorch, FlashInfer and vLLM and inspect its errors on a B300.">
+  <meta name="description" content="Run an instruction model in Lean, replay 59 launch shapes from PyTorch, FlashInfer and vLLM and inspect its errors on a B300.">
   <meta name="theme-color" content="#f9f8f4">
   <link rel="stylesheet" href="article.css">
   <link rel="stylesheet" href="step.css?joint=1">
@@ -14,10 +14,12 @@
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="grid.css">
   <link rel="stylesheet" href="radix.css">
+  <link rel="stylesheet" href="ring.css?v=59">
+  <script type="module" src="ring-ui.mjs?v=59"></script>
   <script type="module" src="radix-ui.mjs?v=57"></script>
   <script type="module" src="history-ui.mjs"></script>
   <script type="module" src="grid-ui.mjs"></script>
-  <script type="module" src="chip-ui.mjs?v=57"></script>
+  <script type="module" src="chip-ui.mjs?v=59"></script>
   <script type="module" src="port.mjs"></script>
   <link rel="preload" href="instructions.json" as="fetch" crossorigin>
   <link rel="icon" href="mark.svg" type="image/svg+xml">
@@ -42,7 +44,8 @@
     <a href="#port">Sharing one port</a>
     <a href="#validation">60 tests on a B300</a>
     <a href="#dispatch">A real kernel branch</a>
-    <a href="#chip">57 launch predictions</a>
+    <a href="#chip">59 launch predictions</a>
+    <a href="#tensor">Waiting for FP8 tiles</a>
     <a href="#radix">One bit changes the work</a>
     <a href="#grid">When waves fail</a>
     <a href="#history">Address history</a>
@@ -53,10 +56,10 @@
   <main>
     <article>
       <div class="intro">
-        <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 29 December 2026</div>
+        <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 30 December 2026</div>
         <h1>Building a <em>virtual</em> B300</h1>
         <p class="deck">If two programs multiply the same matrices, can we tell which one will finish first by executing their instructions in Lean?</p>
-        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. The <a href="#chip">whole-chip test</a> is harder. Across 57 library launches the mean absolute percentage error is <b>57.35%</b>. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair.</p>
+        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. The <a href="#chip">whole-chip test</a> is harder. Across 59 library launches the mean absolute percentage error is <b>57.40%</b>. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair.</p>
       </div>
       <p class="warning" id="failure" role="alert" hidden></p>
       <noscript><p class="warning">Enable JavaScript to step through the instructions. The proofs and measurements are available below without it.</p></noscript>
@@ -235,18 +238,19 @@
       <section id="chip">
         <h2><span class="chapter">08</span> Can it predict a whole launch?</h2>
         <p>Try the 32 × 4,096 addition from the previous section. A complete execution of the virtual machine gives <b>127 ns</b>. The B300 took <b>1,248 ns</b>. Counting 30,208 instructions was only the beginning.</p>
-        <p>We extracted 86 launches across 44 library operators. The interpreter can now run 57 launches covering <b>37 distinct operators</b>. That includes <b>26 of the original 30 targets</b> and 11 additional operators. The score excludes 29 launches with unresolved behavior. Each prediction depends on the assumptions shown for that launch.</p>
+        <p>We extracted 86 launches across 44 library operators. The interpreter can now run 59 launches covering <b>39 distinct operators</b>. That includes <b>28 of the original 30 targets</b> and 11 additional operators. The score excludes 27 launches with unresolved behavior. Each prediction depends on the assumptions shown for that launch.</p>
         <div class="lab chiplab" aria-labelledby="chipTitle">
           <div class="labhead"><h3 id="chipTitle">Replay the grid</h3><span class="live" id="chipStatus" role="status">Loading the machine…</span></div>
           <div class="chip-controls">
             <label>Library operation and shape<select id="chipCase" aria-label="Library operation and shape" disabled></select></label>
             <label>Operators<select id="chipSubset"><option value="all">All resolved</option><option value="primary">Original targets only</option></select></label>
-            <label>Execution assumptions<select id="chipLanes"><option value="full">57 launches · current model</option><option value="joint">Earlier 49 · recorded layouts</option><option value="alt">2 cases · alternate branch</option><option value="sector">Earlier 30 · replay addresses</option><option value="flat">Earlier 30 · all lanes active</option></select></label>
+            <label>Execution assumptions<select id="chipLanes"><option value="full">59 launches · current model</option><option value="joint">Earlier 49 · recorded layouts</option><option value="alt">2 cases · alternate branch</option><option value="sector">Earlier 30 · replay addresses</option><option value="flat">Earlier 30 · all lanes active</option></select></label>
             <label>Global requests<select id="chipMode"><option value="stream">Stream through HBM</option><option value="local">Local service</option></select></label>
           </div>
           <div id="chipResult" hidden>
             <div class="shortcut chip-short"><span>Compare</span>
-              <button data-choice="at_sdpa:32">Attention · 32</button><button data-choice="at_sdpa:128">Attention · 128</button><button data-choice="fi_topk:32">Top-8</button><button data-choice="v_route:32">MoE router</button><button data-choice="at_layernorm:32">LayerNorm</button>
+              <button data-choice="at_sdpa:32">Attention · 32</button><button data-choice="at_sdpa:128">Attention · 128</button><button data-choice="fi_topk:32">Top-8</button>
+              <button data-choice="v_cutlass:64">FP8 GEMM</button><button data-choice="v_blockmm:128">Block scales</button><button data-choice="v_route:32">MoE router</button><button data-choice="at_layernorm:32">LayerNorm</button>
               <button data-choice="v_rms8:1024">RMSNorm + FP8</button><button data-choice="v_block8:32">Group FP8</button><button data-choice="v_block_int8:32">Group INT8</button>
               <button data-choice="at_mul:64">Multiply · 64</button><button data-choice="at_mul:1024">Multiply · 1,024</button>
               <button data-choice="at_tanhgelu:1024">GELU</button><button data-choice="fi_swiglu:1024">SwiGLU</button>
@@ -277,24 +281,24 @@
             </div>
             <p class="chip-help">Select a point or a table row to inspect a launch. Both axes use logarithmic scales. A point below the diagonal means the model predicts too little time. Each launch carries the same weight.</p>
             <details class="chip-table">
-              <summary id="chipList">See all 57 launches</summary>
+              <summary id="chipList">See all 59 launches</summary>
               <div class="tablewrap"><table><thead><tr><th>Operator</th><th>Shape</th><th>Predicted<br>ns</th><th>Measured<br>ns</th><th>Error</th></tr></thead><tbody id="chipBody"></tbody></table></div>
             </details>
           </div>
           <p class="warning" id="chipFail" hidden role="alert"></p>
         </div>
-        <p><b>The default model is too fast in 54 of 57 cases.</b> Its mean absolute percentage error is 57.35%. Only two launches fall within 10%. For the original targets alone, all 37 resolved launches are too fast and the mean absolute percentage error is 62.96%. Compare the two earlier 30-launch options only against each other. They use a smaller set.</p>
-        <p>The scheduler reads anonymous instruction paths, resource demands, launch geometry and the chip description. It finishes each prediction before the chart loads the GPU times. Each reference time is the median of 21 or 31 isolated GPU activities. The 1,387 durations all come from one board. Earlier work already used these measurements, so this is a retrospective check.</p>
+        <p><b>The default model is too fast in 56 of 59 cases.</b> Its mean absolute percentage error is 57.40%. Only two launches fall within 10%. For the original targets alone, all 39 resolved launches are too fast and the mean absolute percentage error is 62.76%. Compare the two earlier 30-launch options only against each other. They use a smaller set.</p>
+        <p>The scheduler reads anonymous instruction paths, resource demands, launch geometry and the chip description. It finishes each prediction before the chart loads the GPU times. Each reference time is the median of 21 or 31 isolated GPU activities. The 1,429 durations all come from one board. Earlier work already used these measurements, so this is a retrospective check.</p>
         <details class="chip-method">
           <summary>Which of the 30 original targets are missing?</summary>
           <p>Four still need a complete path. FlashInfer contributes mixed-precision matrix multiplication. vLLM contributes CUTLASS matrix multiplication, block matrix multiplication and multi-head latent attention.</p>
-          <p>We stop when the next branch or address depends on an unmodeled value. The unsolved parts include multi-stage asynchronous transfers, cluster synchronization and Tensor Core operations on a different instruction path. The error does not include those cases.</p>
+          <p>We stop when the next branch or address depends on an unmodeled value. The unsolved parts include synchronization across SMs, multicast transfers and other Tensor Core instructions. The error does not include those cases.</p>
         </details>
         <details class="chip-method">
           <summary>What the virtual chip does on each step</summary>
           <p>The device reported 148 SMs, a core clock of 2.032 GHz, a memory clock of 3.996 GHz and a 7,680-bit memory interface. With two transfers per memory clock, that gives a nominal 7.67232 TB/s. The model uses those reported numbers throughout. Actual clocks can change.</p>
           <p>Blocks go to SMs cyclically up to the reported residency limit. Each resident warp has a fixed issue port out of four. A grant waits for the port, its execution unit, the encoded stall count, a six-slot scoreboard, barriers and outstanding copies. The earliest grant wins. Ties favor the warp that waited longest. Identical SMs move together and send requests in batches. All SMs finish one wave before the next wave begins.</p>
-          <p>The address pass executes each active lane’s address calculations. Two virtual layouts preserve the recorded tensor identities and low eight address bits. For the first 56 launches, all 38,578,656 lane accesses to global and modeled local memory stayed inside the declared object ranges on both layouts. Across 164,528 warps, the instructions requested 10,332,352 sectors of 32 bytes each. Counting each sector only once per launch gave 7,372,387. Repeated requests can hit a cache or miss again. The <a href="#radix">57th launch</a> adds 16,882 input and output sector requests and 33,280 stack sector requests.</p>
+          <p>The address pass executes each active lane’s address calculations. Two virtual layouts preserve the recorded tensor identities and low eight address bits. For the first 56 launches, all 38,578,656 lane accesses to global and modeled local memory stayed inside the declared object ranges on both layouts. Across 164,528 warps, the instructions requested 10,332,352 sectors of 32 bytes each. Counting each sector only once per launch gave 7,372,387. Repeated requests can hit a cache or miss again. The <a href="#radix">57th launch</a> adds 16,882 input and output sector requests and 33,280 stack sector requests. The <a href="#tensor">two FP8 programs</a> contribute 4,347,904 and 6,912,000 bytes, including bulk transfers. We report these in 32-byte units.</p>
           <p>Try vLLM RMSNorm + FP8 at 1,024 rows. Eight one-byte stores can touch the same sector in successive instructions. The model submits 1,048,576 store requests that cover 131,072 distinct sectors. The chart also counts the reads.</p>
           <p>For two group quantizers, the interpretation of a collective branch is unresolved. The default and alternative paths take 943 and 987 ns for FP8, or 334 and 376 ns for INT8. The alternative reuses the same measured launches. The address slices assume the selected routes, reconstructed argument fields and synthetic benchmark inputs. Fifteen of the first 56 launches include a split warp. Top-8 also splits warps. Their reconvergence order is a hypothesis.</p>
           <p>Streaming sends every requested global sector to one shared FIFO at the nominal transfer rate. Local service removes that queue. These are two scenarios. Neither establishes the actual cache hit rate or bounds the B300. The model omits propagation and launch delays. Its execution-unit assignments, grouping of identical SMs, barrier handling and issue policy are hypotheses.</p>
@@ -351,8 +355,51 @@
         <p>Lean proves that adding <em>any</em> nonnegative constant to both leaves a relative error of at least 1,089 / 4,864 (about 22.39%) on one of them. The result still holds if the larger grid gets more extra time. A separate pair reverses order. At 1,024 × 4,096 the streaming model says PyTorch tanh GELU beats FlashInfer SwiGLU. The chip says the opposite. Any order-preserving transformation of those predictions must miss at least one by 22 / 133 (about 16.54%).</p>
         <aside class="note">Those are arithmetic consequences of the observed medians. The same argument would need new premises on another device. Our next hardware questions concern cache residency, overlapping execution and the delay between issuing a load and making its result available.</aside>
       </section>
+      <section id="tensor">
+        <h2><span class="chapter">09</span> Should a warp keep asking?</h2>
+        <p>One warp asks for two tiles. Another wants to multiply them. If the second warp checks too early, it can run a fallback sequence or wait until both tiles arrive. The first choice executes more instructions. Can it finish sooner?</p>
+        <p>Try the two FP8 matrix multiplications below. Both divide the 2,048 terms in each dot product into 16 slices. A pair of copies supplies each slice, then four matrix operations consume it. While the matrix engine works, the copy engine can serve later slices.</p>
+        <div class="lab ring-lab" aria-labelledby="ringTitle">
+          <div class="labhead"><h3 id="ringTitle">Follow one block</h3><span class="live" id="ringStatus" role="status">Loading the programs…</span></div>
+          <div class="wave-fields">
+            <label>Scale factors<select id="ringProgram"><option value="0">Row and column · 64 rows</option><option value="1">Per block · 128 rows</option></select></label>
+            <label>On an early phase test<select id="ringWait"><option value="test">Poll and branch</option><option value="fast">Park until ready</option></select></label>
+            <label>Global requests<select id="ringMode"><option value="stream">Stream through HBM</option><option value="local">Local service only</option></select></label>
+          </div>
+          <div id="ringResult" hidden>
+            <div class="wave-stats" aria-live="polite">
+              <div><span>Model time</span><strong id="ringEstimate"></strong></div>
+              <div><span>GPU median</span><strong id="ringObserved"></strong></div>
+              <div><span>Relative error</span><strong id="ringDiff"></strong></div>
+            </div>
+            <p id="ringPath"></p>
+            <div class="ring-picker"><label for="ringTile">Slice <output id="ringIndex">1</output> of 16</label>
+              <div class="shortcut"><button data-slice="1">First</button><button data-slice="9">Ninth</button><button data-slice="16">Last</button></div>
+            </div>
+            <input id="ringTile" type="range" min="1" max="16" step="1" value="1">
+            <figure>
+              <div class="ring-scroll" tabindex="0" aria-label="Block timeline"><svg id="ringPlot" role="img" aria-labelledby="ringCaption" viewBox="0 0 752 200"></svg></div>
+              <figcaption>Model ticks on one SM. Dark green and orange bars highlight the selected copy pair and its matrix work. Purple bars write the output. The lower tracks mark instruction issue by warp.</figcaption>
+            </figure>
+            <p id="ringDetail" aria-live="polite"></p>
+            <p id="ringDiag"></p>
+          </div>
+          <p class="warning" id="ringError" hidden role="alert"></p>
+        </div>
+        <p>With row and column scales, polling runs <b>223 extra warp instructions</b> per block. Yet the first multiplication starts 50 ticks earlier and the block finishes 31 ticks earlier. With block scales, polling starts the first multiplication 127 ticks earlier but finishes <em>25 ticks later</em>. The final output stores determine the finish in that run. These are predictions for the two waiting rules. The GPU measurements cannot identify which rule the chip uses.</p>
+        <h3 class="chip-sub">Would losing all the overlap explain the error?</h3>
+        <p>For the first program, the slower of the two schedules takes 3,301 ticks. Give an existing path another 2,112 ticks of copy service, 1,152 for matrix work, 1,194 for the memory link and 242 for the remaining local memory service. This adds a whole second allowance for those resources. Even 8,001 ticks take only <b>3,938 ns</b>. The fastest recorded sample took <b>4,095 ns</b>.</p>
+        <p>Lean proves that this budget misses a 3% target even if the observed interval expands by 32 ns on each side. The result applies to paths with those two bounds. A different order, extra contention, initial latency, a different service rate or new dependencies could exceed the budget. We need evidence to distinguish these explanations.</p>
+        <details class="chip-method">
+          <summary>Where the numbers and the proof come from</summary>
+          <p>Each simulation begins with integer registers and instructions. The browser follows branches, recomputes addresses and tracks 32 lanes per warp. A shared barrier advances only when both its arrival count and its byte count reach zero. A consumer also waits for the producers’ completion times. A failed poll can change the next instruction. The scales are all one. Each grid has 16 blocks on separate SMs with matching issue patterns in this model.</p>
+          <p>The two compiled tiles are 64 × 64 and 64 × 128. They reuse 13 and 8 sets of input buffers, respectively. A matrix operation consumes 32 terms. We divide the <a href="https://www.nvidia.com/en-us/data-center/hgx/">HGX B300 sparse FP8 peak</a> of 72 PFLOP/s by eight GPUs and two for dense work. Sharing that nominal peak equally over 148 SMs at 2.032 GHz gives 18 and 36 ticks per matrix operation after rounding up. Both operations issue 64 times per block.</p>
+          <p>We assume 128 bytes per tick for the tensor memory accelerator (TMA), 512 for tensor memory reads, a separate matrix queue, a successful first allocation and no extra work ticket. These assumptions leave out propagation delays and start-up costs. The clock uses no fitted parameters. See the <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#tcgen05-instruction-descriptor">PTX instruction descriptors</a>, <a href="https://github.com/NVIDIA/cutlass/blob/main/include/cute/arch/mma_sm100_desc.hpp">CUTLASS encoding</a> and <a href="https://github.com/NVIDIA/cutlass/blob/main/include/cutlass/gemm/kernel/sm100_gemm_tma_warpspecialized.hpp">warp roles</a>.</p>
+          <p>The <a href="ring-replay.zip" download>CPU replay</a> checks 2 programs × 16 blocks × 2 address layouts × 2 memory rules × 2 wait rules. The Python check uses each warp’s instruction sequence to verify the schedule. The <a href="ring.mjs">browser interpreter</a> starts from the program itself and matches all 69,783 grants across the eight first-block examples. The proofs cover phase changes, slot reuse, register demand, mathematical sums and the stated delay bound. They leave the compiler translation and physical timing open.</p>
+        </details>
+      </section>
       <section id="radix">
-        <h2><span class="chapter">09</span> One bit changes the work</h2>
+        <h2><span class="chapter">10</span> One bit changes the work</h2>
         <p>Ask FlashInfer for the eight largest numbers in each row. Keep the same eight winners. Now bring the ninth number closer to the eighth. How long must the GPU keep reading digits before it knows which one to drop?</p>
         <p>Each 512-thread block handles one row. It counts keys in buckets, finds the bucket containing the eighth key and refines it if the count is ambiguous. In this compiled program, the first two passes each use 11 bits. The last uses 10. Move from bit 11 to bit 12 to see a pass appear.</p>
         <div class="lab radix-lab" aria-labelledby="radTitle">
@@ -398,7 +445,7 @@
         </details>
       </section>
       <section id="grid">
-        <h2><span class="chapter">10</span> What breaks as the grid grows?</h2>
+        <h2><span class="chapter">11</span> What breaks as the grid grows?</h2>
         <p>Keep the instructions fixed and change only the number of blocks. A block processes 1,024 BF16 values. For PyTorch addition it reads two inputs and writes one output, requesting 6,144 bytes. Multiply has the same traffic. Each GELU variant reads one input, so it requests 4,096 bytes per block.</p>
         <p>We fixed the predictions for 108 shapes before measuring them in a single randomized run at width 1,024. Streaming missed by <b>36.59%</b> on average. Just 15 of 108 shapes landed within 10%. All 108 used the expected launch descriptors.</p>
         <div class="lab wave-lab" aria-labelledby="waveTitle">
@@ -457,7 +504,7 @@
         <p class="foot"><a href="full-grid.zip" download>Download the Lean proofs, replay and individual samples</a> · <a href="grid.mjs">Browser computation</a> · <a href="grid-ticks.json">Simulated ticks</a> · <a href="grid-fresh.json">New durations</a> · <a href="grid-activity.json">Earlier durations</a></p>
       </section>
       <section id="history">
-        <h2><span class="chapter">11</span> Same kernel, different history</h2>
+        <h2><span class="chapter">12</span> Same kernel, different history</h2>
         <p>Keep the code, data, grid and GPU fixed. Run a 48 MiB addition twice. Between the two launches, run eight identical sweeps over unrelated arrays. When every sweep uses the same buffer, the final addition takes <b>5.952 µs</b>. Give each sweep a different buffer and it takes <b>10.144 µs</b>. Both are medians of 33 trials.</p>
         <div class="lab hist-lab" aria-labelledby="histTitle">
           <div class="labhead"><h3 id="histTitle">Change the address history</h3><span class="live" id="histStatus" role="status">Loading experiment…</span></div>
@@ -496,13 +543,13 @@
         <p class="foot"><a href="history.zip" download>Download the proofs, frozen forecasts and individual trials</a> · <a href="history.mjs">Browser computation</a> · <a href="sweep-activity.json">GPU activity data</a></p>
       </section>
       <section id="limits">
-        <h2><span class="chapter">12</span> What remains unknown</h2>
+        <h2><span class="chapter">13</span> What remains unknown</h2>
         <p>The paired experiments cover three implementations of one integer matrix operation. The library launches add reductions, normalizations and activation functions. Neither experiment establishes a timing rule for Tensor Cores, persistent work queues, cross-block communication or arbitrary kernels.</p>
         <p>The typed instruction minimum and the issue inequalities are mathematical results. Interpreting the disassembly requires assumptions about the compiler, register pairs and memory layout. Connecting those transitions to a physical clock still requires scheduling, service, overlap and progress rules. The interpreter rejects instructions outside its supported fragment.</p>
         <aside class="note"><b>Correction to the earlier study.</b> The earlier 1.045% error came from a predictor that reused timings for each kernel. Its five-queue simulation alone averaged 44.85%. The <a href="timing.html#validation">earlier 30-operator study</a> remains available for comparison. The instruction interpreter above loads no historical kernel profiles.</aside>
       </section>
       <section id="evidence">
-        <h2><span class="chapter">13</span> Code and evidence</h2>
+        <h2><span class="chapter">14</span> Code and evidence</h2>
         <p>Lean defines the reference interpreter and the proofs. This tab runs a JavaScript port. We compared 4,408 instruction steps, 66,112 lane values and 9,934 single-warp scheduling evaluations against Lean. We also compared the warp and tick of each of 171,360 instruction grants across 320 shared-port schedules. Each check agreed.</p>
         <div class="files"><a href="lean-b300.zip" download><span><strong>Lean source and evidence</strong><small>Lean 4.37.1 · PTX · SASS · 1,440 triples</small></span><b>↓</b></a>
           <a href="warp.mjs"><span><strong>Browser interpreter</strong><small>Instruction semantics and scoreboard</small></span><b>↗</b></a>
@@ -510,6 +557,10 @@
         <p>Extract the archive on a CPU with Lean 4.37.1 and Python 3.10 or newer. The replay builds the Lean modules, checks the proofs, regenerates the assembly inputs and recomputes the comparisons. It uses only the Python standard library.</p>
         <pre><code>python3 -BS replay.py</code></pre>
         <p class="foot">See <code>Warp.lean</code> for the instruction semantics, <code>Shortest.lean</code> for the minimum and <code>JointThreshold.lean</code> for the two-delay comparison. The <a href="instructions.json">input programs</a> and <a href="comparisons.json">observed medians</a> are separate files. The measurement table can fail to load without affecting the interpreter.</p>
+        <div class="files"><a href="ring-replay.zip" download><span><strong>FP8 programs and proofs</strong><small>Launches 58 and 59 · 256 schedules · 42 GPU samples</small></span><b>↓</b></a>
+          <a href="ring.mjs"><span><strong>Tensor interpreter</strong><small>Phase checks, tile copies, matrix work and register allocation</small></span><b>↗</b></a></div>
+        <pre><code>python3 -BS ring_replay.py
+python3 -BS ring_replay.py --all --cross --jobs 4</code></pre>
         <div class="files"><a href="radix-replay.zip" download><span><strong>Top-8 replay and scaling proofs</strong><small>Launch 57 · 360 bit settings · 8,280 measured activities</small></span><b>↓</b></a>
           <a href="radix.mjs"><span><strong>Browser interpreter</strong><small>Integer instructions, shuffles, shared memory and transfers</small></span><b>↗</b></a></div>
         <p>For top-8, extract the archive and run the first command to check the arithmetic proofs. The second rebuilds the interpreter and compares all event streams and schedules. We matched 10,183,820 warp events across 568 browser checks against Lean and reproduced all 720 bit-test schedules.</p>
@@ -520,7 +571,7 @@ python3 -BS radix_replay.py --all --cross --jobs 4</code></pre>
         <p>The whole-chip archive starts at the extracted instruction paths. Check the frozen scores with Python alone, then rebuild all programs, verify the address ranges under both layouts and cross-check the scheduler with Lean and Python.</p>
         <pre><code>python3 -BS operator_replay.py --score-only
 python3 -BS operator_replay.py --cross --lanes --operators</code></pre>
-        <p class="foot">The worker takes <a href="chip-full.txt">anonymous launch programs</a>. The chart loads <a href="chip-full.json">durations and footprint counts</a> separately. The <a href="joint-replay.zip" download>49-launch snapshot</a> preserves the previous score of 57.68%. The <a href="whole-chip.zip" download>original 30-launch comparison</a> reproduces the two earlier options.</p>
+        <p class="foot">The first 56 use <a href="chip-full.txt">anonymous launch programs</a>. The chart loads <a href="chip-full.json">durations and footprint counts</a> separately. The <a href="joint-replay.zip" download>49-launch snapshot</a> preserves the previous score of 57.68%. The <a href="whole-chip.zip" download>original 30-launch comparison</a> reproduces the two earlier options.</p>
         <div class="files"><a href="history.zip" download><span><strong>Address history</strong><small>Memory rules · 256 conditions · 8,448 target activities</small></span><b>↓</b></a>
           <a href="history.mjs"><span><strong>Reuse distance</strong><small>Orders, residency and paired comparison</small></span><b>↗</b></a></div>
         <pre><code>python3 -BS history_replay.py --score-only

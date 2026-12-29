@@ -451,3 +451,6 @@ export async function getRadix(){
     return response.json()
   }))
 }
+
+// Shared instruction primitives for the asynchronous tensor simulator.
+export {scalar,collect,pop,read,markStep,need,marks,comb,B,U,full}

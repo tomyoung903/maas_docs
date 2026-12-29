@@ -1,7 +1,8 @@
+import {ring,getRings} from './ring.mjs?v=59'
 import {parseMachine,simulate,matrixScenarios} from './chip.mjs?v=57'
-import {normal,getRadix} from './radix.mjs?v=57'
+import {normal,getRadix} from './radix.mjs?v=59'
 const cache=new Map(),runs=new Map()
-let radix=null
+let radix=null,tensors=null
 async function inputs(variant){
   if(!cache.has(variant)){
     cache.set(variant,(async()=>{
@@ -23,7 +24,17 @@ self.onmessage=async({data})=>{
   try{
     if(!['full','joint','alt','sector','flat'].includes(variant)||!['stream','local'].includes(mode))throw Error('Bad scenario')
     const paths=await inputs(variant)
-    if(!runs.has(key))runs.set(key,paths.map(p=>({...simulate(p,mode),grid:p.grid,w:p.w,mat:variant==='full'?matrixScenarios(p):null})))
+    if(!runs.has(key)){
+      const results=paths.map(p=>({...simulate(p,mode),grid:p.grid,w:p.w,mat:variant==='full'?matrixScenarios(p):null}))
+      if(variant==='full'){
+        if(!tensors)tensors=getRings()
+        for(const p of await tensors){
+          const {ticks,ns,w,grid,issues,request_bytes,conditions}=ring(p,mode==='stream')
+          results.push({ticks,ns,w,grid,issues,request_bytes,conditions})
+        }
+      }
+      runs.set(key,results)
+    }
     self.postMessage({key,results:runs.get(key)})
   }catch(e){self.postMessage({key,error:String(e)})}
 }
