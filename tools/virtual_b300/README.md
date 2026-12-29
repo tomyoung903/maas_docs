@@ -19,7 +19,7 @@ python3 -BS "$tools/step_export.py" pack "$scratch/clean"
 git diff --exit-code -- "$pages"/{instructions.json,comparisons.json,lean-b300.zip}
 ```
 
-The clean replay verifies the source and reference tables, emits PTX again, checks the disassembly, and regenerates the proof inputs and delay expressions. The port check compares all 4,408 steps including 66,112 typed lane values, decoded register dependencies, issued sectors, and 4,716 delay evaluations. It also changes operands and checks wraparound. The independent GPU sample is never read by the interpreter.
+The clean replay verifies the source and reference tables, emits PTX again, checks the disassembly, and regenerates the proof inputs and delay expressions. The port check compares all 4,408 steps including 66,112 typed lane values, decoded register dependencies, issued sectors, and 9,934 delay evaluations. It also changes operands and checks wraparound. The independent GPU sample is never read by the interpreter.
 
 ## Earlier empirical study
 

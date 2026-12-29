@@ -2,7 +2,7 @@
 from pathlib import Path
 import csv,itertools,statistics,sys,zipfile,json,hashlib
 WWW=Path(__file__).resolve().parents[2]/'docs'/'virtual-b300'
-modules='Warp Tile LoadBound Sharing Shortest Emit Demo Blackwell Decode Audit Compare Timing PrintEight Eight CheckEight Threshold VerifiedEight Web Reject'.split()
+modules='Warp Tile LoadBound Sharing Shortest Emit Demo Blackwell Decode Audit Compare Timing PrintEight Eight CheckEight Threshold VerifiedEight Joint JointCheck JointThreshold JointWeb Web Reject'.split()
 names=[n+'.lean'for n in modules]+['README.md','replay.py','lean-toolchain']+['evidence/'+n for n in ['warp.ptx','warp.sass','audit.csv','delays.csv','samples.csv']]
 def pack(root):
     files={n:(root/n).read_bytes()for n in names}

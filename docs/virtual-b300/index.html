@@ -7,11 +7,11 @@
   <meta name="description" content="Execute one warp, inspect the compiled SM 10.3 assembly and test a proof about two matrix kernels against 60 paired comparisons on a B300.">
   <meta name="theme-color" content="#f9f8f4">
   <link rel="stylesheet" href="article.css">
-  <link rel="stylesheet" href="step.css">
+  <link rel="stylesheet" href="step.css?joint=1">
   <link rel="modulepreload" href="warp.mjs">
   <link rel="preload" href="instructions.json" as="fetch" crossorigin>
   <link rel="icon" href="mark.svg" type="image/svg+xml">
-  <script type="module" src="step.mjs"></script>
+  <script type="module" src="step.mjs?joint=1"></script>
 </head>
 <body id="top">
 <a class="skip" href="#machine">Skip to the interpreter</a>
@@ -133,24 +133,27 @@
       </section>
       <section id="issue">
         <h2><span class="chapter">04</span> When the ranking flips</h2>
-        <p>Suppose a warp can issue at most one instruction per tick, in program order. The next instruction waits for every register it reads or overwrites. Each result becomes available at the next tick plus an unknown delay. How much can we conclude without choosing the delay?</p>
+        <p>Suppose a warp can issue at most one instruction per tick, in program order. The next instruction waits for every register it reads or overwrites. Each result becomes available at the next tick plus a delay that depends on the instruction. What can we conclude before we know those delays?</p>
         <figure class="lab">
-          <div class="labhead"><h3>Change one assumption</h3><span class="tag">One warp · K = 8</span></div>
+          <div class="labhead"><h3>Two delays, one decision</h3><span class="tag">One warp · K = 8</span></div>
           <div class="controls delays">
-            <label>Instruction with extra delay<select id="class"><option value="ld">Global loads · LDG</option><option value="mad" selected>Integer multiply-adds · IMAD</option></select></label>
-            <label><span>Additional issue ticks &nbsp; <output id="priceLabel"></output></span><input type="range" id="price" min="0" max="40" step="1" value="16"></label>
+            <label><span>Global load delay L &nbsp; <output id="loadLabel"></output></span><input type="range" id="loadPrice" min="0" max="48" step="1" value="12"></label>
+            <label><span>Multiply-add delay M &nbsp; <output id="priceLabel"></output></span><input type="range" id="price" min="0" max="48" step="1" value="16"></label>
           </div>
           <div id="tickScores" class="metrics"></div>
-          <div class="chart-head"><span>Issue ticks saved by reuse</span><span class="subtle">Below zero favors reloading</span></div>
+          <div class="chart-head"><span>The line marks a tie</span><span class="subtle">Select a point to run both programs</span></div>
           <div class="plot" id="ranking"></div>
-          <div class="shortcut"><span>Try</span><button data-d="0">No extra delay</button><button data-d="16">16 ticks</button><button data-d="32">32 ticks</button></div>
-          <div class="equationText" id="clocklaw"></div>
-          <figcaption>These are hypothetical delays. The slider reruns the scoreboard on both instruction lists. All other instructions have zero extra delay. IMAD includes the thread-index instruction and excludes wide address arithmetic. Execution ends when EXIT issues. This rule omits store drain and other warps.</figcaption>
+          <div class="shortcut"><span>Try</span><button data-d="0,0">No delay</button><button data-d="24,16">Slow loads</button><button data-d="24,22">A tie</button><button data-d="24,28">Slow IMADs</button></div>
+          <div class="equationText" id="clocklaw" aria-live="polite"></div>
+          <figcaption>Both delays are hypothetical. Move either slider to replay both instruction lists. IMAD includes the thread-index instruction and excludes wide address arithmetic. All other instructions have zero extra delay. We stop when EXIT issues and omit store drain and other warps.</figcaption>
         </figure>
-        <p>Lean proves both conclusions for every nonnegative integer delay. With only a global-load delay, reuse saves at least <b>eight issue ticks</b>. With only an integer multiply-add delay, reuse wins below <b>16</b>, ties at 16 and loses above 16. A shorter program can still have a longer chain of dependencies.</p>
+        <p>Lean proves the exact crossover for <b>every pair</b> of nonnegative integer delays. The two programs tie when</p>
+        <p class="equationText"><code>M = max(16, min(18, L + 4), L − 2)</code></p>
+        <p>Reuse wins below that line. Reloading wins above it. With only loads delayed, reuse saves at least eight issue ticks. With only integer multiply-adds delayed, it wins below 16 ticks, ties at 16 and loses above 16.</p>
         <details><summary>How the proof covers infinitely many possible delays</summary>
-          <p>Each dependency path contributes a line of the form <i>a + bL</i>. Waiting for several inputs takes the maximum of their lines. Removing a line whose intercept and slope are both dominated cannot affect that maximum for L ≥ 0. Lean proves that this calculation gives the same answer as replaying the scoreboard at each delay.</p>
-          <p>For the load-only experiment, the two issue counts are max(59, 45 + L, 30 + 2L) for reuse and max(67, 59 + L, 47 + 2L) for reload. Lean checks these expressions directly against the two decoded instruction lists. The proof does not select a physical value of L.</p>
+          <p>Each dependency path contributes a plane <i>a + bL + cM</i>. Its coefficients count ordinary issue steps and the delays along the path. Waiting for several inputs takes the maximum over their paths. One plane can be discarded when another is at least as high for all nonnegative L and M.</p>
+          <p>Lean checks the resulting 25 planes for reuse and 29 for reload against the two compiled instruction lists. Close to a tie, the critical path in the reuse program has nine dependent integer multiply-adds. The competing path in the reload program has eight. The proof checks the remaining paths too, including the ones that dominate at small delays.</p>
+          <p>For example, when M = 0 the two issue counts are max(59, 45 + L, 30 + 2L) for reuse and max(67, 59 + L, 47 + 2L) for reload. The theorem leaves both physical delays open.</p>
         </details>
       </section>
       <section id="validation">
@@ -182,12 +185,12 @@
       </section>
       <section id="evidence">
         <h2><span class="chapter">07</span> Code and evidence</h2>
-        <p>Lean defines the reference interpreter and the proofs. This tab runs a JavaScript port. We compared 4,408 instruction steps, 66,112 lane values and 4,716 scheduling evaluations against Lean. Each check agreed.</p>
+        <p>Lean defines the reference interpreter and the proofs. This tab runs a JavaScript port. We compared 4,408 instruction steps, 66,112 lane values and 9,934 scheduling evaluations against Lean. Each check agreed.</p>
         <div class="files"><a href="lean-b300.zip" download><span><strong>Lean source and evidence</strong><small>Lean 4.37.1 · PTX · SASS · 1,440 triples</small></span><b>↓</b></a>
           <a href="warp.mjs"><span><strong>Browser interpreter</strong><small>Instruction semantics and scoreboard</small></span><b>↗</b></a></div>
         <p>Extract the archive on a CPU with Lean 4.37.1 and Python 3.10 or newer. The replay builds the Lean modules, checks the proofs, regenerates the assembly inputs and recomputes the comparisons. It uses only the Python standard library.</p>
         <pre><code>python3 -BS replay.py</code></pre>
-        <p class="foot">See <code>Warp.lean</code> for the instruction semantics, <code>Shortest.lean</code> for the minimum and <code>VerifiedEight.lean</code> for the compiled comparison. The <a href="instructions.json">input programs</a> and <a href="comparisons.json">observed medians</a> are separate files. The measurement table can fail to load without affecting the interpreter.</p>
+        <p class="foot">See <code>Warp.lean</code> for the instruction semantics, <code>Shortest.lean</code> for the minimum and <code>JointThreshold.lean</code> for the two-delay comparison. The <a href="instructions.json">input programs</a> and <a href="comparisons.json">observed medians</a> are separate files. The measurement table can fail to load without affecting the interpreter.</p>
         <footer><a href="../">← MaaS Docs</a><a href="timing.html">Earlier timing study</a><a href="#top">Back to top ↑</a></footer>
       </section>
     </article>

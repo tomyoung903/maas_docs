@@ -162,3 +162,9 @@ export function issue(frames,ld=0,mad=0){
   }
   return {t,steps}
 }
+
+// JointThreshold.compiled_joint proves this boundary for integer delays.
+export function boundary(L) {
+  check(Number.isSafeInteger(L)&&L>=0,'invalid load delay')
+  return Math.max(16, Math.min(18,L+4), L-2)
+}

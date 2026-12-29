@@ -1,4 +1,4 @@
-import {input,typed,compiled,issue,list} from './warp.mjs'
+import {input,typed,compiled,issue,list,boundary} from './warp.mjs?joint=1'
 const $=id=>document.getElementById(id),pick=id=>$(id).value,num=id=>+pick(id)
 const put=(id,v)=>{$(id).textContent=v},html=(id,v)=>{$(id).innerHTML=v}
 const listen=(id,e,f)=>$(id).addEventListener(e,f),click=(id,f)=>listen(id,'click',f)
@@ -137,43 +137,51 @@ function compareK(){
   html('compileBars',rows.map((r,i)=>bar(names[i],modes[i],r[1],rows[0][1],r[1]+' SASS')).join(''))
   html('compileTable',rows.map((r,i)=>'<tr><td>'+names[i]+'</td>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join(''))
 }
-let clocks
+let paths
 function clockExamples(){
   const x=input(8)
-  const [old,kept]=modes.slice(0,2).map(m=>compiled(program(8,m).sass,x))
-  clocks=['ld','mad'].map((_,j)=>list(41,i=>{
-    const args=j?[0,i]:[i,0]
-    const a=issue(old,...args).t,b=issue(kept,...args).t
-    return {a,b,saved:a-b}
-  }))
+  paths=modes.slice(0,2).map(m=>compiled(program(8,m).sass,x))
 }
 function delay(){
-  const n=num('price'),mem=pick('class')==='ld',r=clocks[mem?0:1]
-  const {a,b,saved}=r[n]
-  put('priceLabel',n)
+  const L=num('loadPrice'),M=num('price'),cut=boundary(L)
+  const [a,b]=paths.map(p=>issue(p,L,M).t)
+  const saved=a-b
+  if(Math.sign(saved)!==Math.sign(cut-M))throw new Error('Scoreboard and proof disagree')
+  put('priceLabel',M);put('loadLabel',L)
   const metric=(t,v,cls='')=>'<div><span>'+t+'</span><strong class="'+cls+'">'+v+'</strong></div>'
   html('tickScores',metric('Load B twice',a+' ticks')+metric('Reuse B',b+' ticks')+metric('Advantage',!saved?'Tie':Math.abs(saved)+(saved>0?' · reuse':' · reload'),saved<0?'miss':'accent'))
-  const min=-5,max=20,X=i=>52+684*i/40,Y=v=>19+(max-v)*5.65
+  const X=i=>62+672*i/48,Y=v=>275-264*v/48
   const line=(x,y,u,v,style)=>'<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" '+style+'/>'
-  const label=(x,y,t,align='middle')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+align+'">'+t+'</text>'
-  let g=''
-  for(const v of [-5,0,5,10,15,20]){
-    g+=line(52,Y(v),736,Y(v),'stroke="'+(v===0?'#718c85':'#dce3de')+'"')
-    g+=label(39,Y(v)+4,v,'end')
+  const label=(x,y,t,align='middle',sty='')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+align+'" '+sty+'>'+t+'</text>'
+  const edge=list(49,i=>X(i)+','+Y(boundary(i))).join(' ')
+  let g='<rect x="62" y="11" width="672" height="264" fill="#fbefdf"/>'
+  g+='<polygon points="'+edge+' 734,275 62,275" fill="#d5eee7"/>'
+  for(let v=0;v<=48;v+=8){
+    g+=line(62,Y(v),734,Y(v),'stroke="#fff"')
+    g+=line(X(v),11,X(v),275,'stroke="#fff"')
+    g+=label(49,Y(v)+4,v,'end')
+    g+=label(X(v),296,v)
   }
-  for(let i=0;i<=40;i+=4)g+=label(X(i),181,i)
-  for(let i=1;i<=40;i++)g+=line(X(i-1),Y(r[i-1].saved),X(i),Y(r[i].saved),'stroke="'+(r[i].saved<0?'#ac531b':'#006a62')+'" stroke-width="3" stroke-linecap="round"')
-  g+=line(X(n),10,X(n),163,'stroke="#617b75" stroke-dasharray="4,3"')
-  g+='<circle cx="'+X(n)+'" cy="'+Y(saved)+'" r="6" fill="#153333" stroke="white" stroke-width="2"/>'
-  g+=label(392,204,'Additional issue ticks per '+(mem?'global load':'integer multiply-add'))
-  html('ranking','<svg viewBox="0 0 760 214" role="img" aria-label="Saved issue ticks from zero to forty extra ticks">'+g+'</svg>')
+  g+=label(398,321,'Extra ticks after a global load  (L)')
+  g+=label(0,0,'Extra ticks after an IMAD  (M)','middle','transform="translate(15 143) rotate(-90)"')
+  g+=label(X(12),Y(36),'Reload wins','middle','style="fill:#874019;font-weight:600"')
+  g+=label(X(36),Y(12),'Reuse wins','middle','style="fill:#00645e;font-weight:600"')
+  g+=line(X(L),11,X(L),275,'class="guide"')
+  g+=line(62,Y(M),734,Y(M),'class="guide"')
+  g+='<polyline points="'+edge+'" stroke="#173e38" fill="none" stroke-width="2.2"/>'
+  g+='<circle cx="'+X(L)+'" cy="'+Y(cut)+'" r="4" fill="white" stroke="#173e38" stroke-width="2"/>'
+  g+='<circle cx="'+X(L)+'" cy="'+Y(M)+'" r="6.5" fill="#153333" stroke="white" stroke-width="2"/>'
+  html('ranking','<svg class="interact" viewBox="0 0 760 334" role="img" aria-label="The line shows equal issue times. Reuse wins below it. Reload wins above. At load delay '+L+' the tie is at '+cut+'.">'+g+'</svg>')
   $('ranking').firstElementChild.onclick=e=>{
     const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(e.currentTarget.getScreenCTM().inverse())
-    $('price').value=fit(Math.round((p.x-52)*40/684),0,40);delay()
+    $('loadPrice').value=fit(Math.round((p.x-62)/14),0,48)
+    $('price').value=fit(Math.round((275-p.y)/5.5),0,48)
+    delay()
   }
-  put('clocklaw',mem?'With only global loads delayed, reuse wins throughout the plot. The proof extends beyond the right edge.':
-    n===16?'Both schedules issue EXIT on the same tick. Move one tick in either direction to change the winner.':
-    n<16?'Reuse wins at this delay. The two schedules meet at 16.':'Reloading wins here. The dependency chain in the reuse program more than offsets its smaller instruction count.')
+  put('clocklaw','At L = '+L+', the programs tie at M = '+cut+'. '+(M===cut?
+    'Move the multiply-add delay one tick in either direction to change the winner.':
+    M<cut?'Reuse wins here. Increasing M by '+(cut-M)+(cut-M===1?' tick':' ticks')+' reaches the tie.':
+    'Reload wins here. The longer dependency chain in the reuse program costs more than the eight instructions it saves.'))
 }
 function selectSample(j){
   selected=historyData[j]
@@ -218,8 +226,8 @@ async function init(){
   opts('compilerK',counts,8);compareK()
   listen('compilerK','change',compareK)
   click('toSass',()=>focusK(num('compilerK')))
-  clockExamples();delay();listen('class','change',delay);listen('price','input',delay)
-  for(const btn of document.querySelectorAll('[data-d]'))btn.onclick=()=>{$('price').value=btn.dataset.d;delay()}
+  clockExamples();delay();listen('loadPrice','input',delay);listen('price','input',delay)
+  for(const btn of document.querySelectorAll('[data-d]'))btn.onclick=()=>{const [l,m]=btn.dataset.d.split(',');$('loadPrice').value=l;$('price').value=m;delay()}
   put('live','Running locally')
   const links=[...document.querySelectorAll('.rail a:not(.back)')]
   function rail(){
