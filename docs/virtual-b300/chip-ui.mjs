@@ -1,6 +1,6 @@
 const $=id=>document.getElementById('chip'+id)
 const fmt=n=>n.toLocaleString('en-US')
-const names={at_softmax:'PyTorch softmax',fi_rope:'FlashInfer RoPE',fi_rms:'FlashInfer RMSNorm',v_swiglu:'vLLM SwiGLU',at_add:'PyTorch add',at_gelu:'PyTorch GELU',v_combine:'vLLM MoE sum',at_silu:'PyTorch SiLU',fi_softmax:'FlashInfer softmax',at_mul:'PyTorch multiply',at_tanhgelu:'PyTorch GELU (tanh)',v_geglu:'vLLM GeGLU',fi_swiglu:'FlashInfer SwiGLU',v_tanhglu:'vLLM tanh GeGLU',at_logsoftmax:'PyTorch log-softmax',fi_merge:'FlashInfer merge states',v_rms:'vLLM RMSNorm',v_rope:'vLLM RoPE',v_cache:'vLLM cache write',v_block8:'vLLM group FP8',v_block_int8:'vLLM group INT8',v_dynamic8:'vLLM dynamic FP8',v_dynamic_int8:'vLLM dynamic INT8',v_fp8:'vLLM static FP8',v_int8:'vLLM static INT8',v_rms8:'vLLM RMSNorm + FP8',v_rmsdyn8:'vLLM RMSNorm + dynamic FP8',v_rmsblock8:'vLLM RMSNorm + group FP8',v_swiglu8:'vLLM SwiGLU + FP8',v_swiglublock8:'vLLM SwiGLU + group FP8'}
+const names={at_embedding:'PyTorch embedding',at_sum:'PyTorch sum',at_argmax:'PyTorch argmax',at_layernorm:'PyTorch LayerNorm',at_sdpa:'PyTorch SDPA',v_route:'vLLM MoE router',at_softmax:'PyTorch softmax',fi_rope:'FlashInfer RoPE',fi_rms:'FlashInfer RMSNorm',v_swiglu:'vLLM SwiGLU',at_add:'PyTorch add',at_gelu:'PyTorch GELU',v_combine:'vLLM MoE sum',at_silu:'PyTorch SiLU',fi_softmax:'FlashInfer softmax',at_mul:'PyTorch multiply',at_tanhgelu:'PyTorch GELU (tanh)',v_geglu:'vLLM GeGLU',fi_swiglu:'FlashInfer SwiGLU',v_tanhglu:'vLLM tanh GeGLU',at_logsoftmax:'PyTorch log-softmax',fi_merge:'FlashInfer merge states',v_rms:'vLLM RMSNorm',v_rope:'vLLM RoPE',v_cache:'vLLM cache write',v_block8:'vLLM group FP8',v_block_int8:'vLLM group INT8',v_dynamic8:'vLLM dynamic FP8',v_dynamic_int8:'vLLM dynamic INT8',v_fp8:'vLLM static FP8',v_int8:'vLLM static INT8',v_rms8:'vLLM RMSNorm + FP8',v_rmsdyn8:'vLLM RMSNorm + dynamic FP8',v_rmsblock8:'vLLM RMSNorm + group FP8',v_swiglu8:'vLLM SwiGLU + FP8',v_swiglublock8:'vLLM SwiGLU + group FP8'}
 const failure=message=>{$('Fail').hidden=false;$('Fail').textContent=String(message);$('Status').textContent='Unavailable'}
 const shape=x=>fmt(x.t)+' × '+fmt(x.d)
 const rowName=x=>names[x.op]+' · '+shape(x)
@@ -8,10 +8,10 @@ const percent=n=>(n>0?'+':'')+n.toFixed(1)+'%'
 const ns=n=>fmt(n)+' ns'
 const summary=(text,label,value)=>text+'<dt>'+label+'</dt><dd>'+value+'</dd>'
 function plot(rows,index){
-  const x=t=>43+284*Math.log(t/64)/Math.log(200)
-  const y=t=>292-279*Math.log(t/64)/Math.log(200)
+  const x=t=>43+284*Math.log(t/64)/Math.log(300)
+  const y=t=>292-279*Math.log(t/64)/Math.log(300)
   let s='<title id="chipPlotText">Predicted time against measured time. Selected '+rowName(rows[index])+'</title>'
-  for(const t of [100,250,500,1000,2000,4000,8000]){
+  for(const t of [100,250,500,1000,2000,4000,8000,16000]){
     s+='<path class="chip-grid" d="M'+x(t)+' 13V292M43 '+y(t)+'H327"/>'
     s+='<text x="'+x(t)+'" y="309" text-anchor="middle">'+t/1000+'</text>'
     s+='<text x="33" y="'+(y(t)+4)+'" text-anchor="end">'+t/1000+'</text>'
@@ -24,8 +24,38 @@ function plot(rows,index){
   }
   $('Plot').innerHTML=s
 }
+function matrixView(rows){
+  const node=id=>document.getElementById('matrix'+id)
+  const items=rows.slice().sort((a,b)=>a.t-b.t)
+  if(items.length!==2||items[0].t!==32||items[1].t!==128)throw Error('Unexpected attention shapes')
+  const buttons=Array.from(node('Cases').querySelectorAll('button'))
+  const micros=x=>(x/1000).toFixed(3)+' µs'
+  const pct=x=>(x/8000*100).toFixed(4)+'%'
+  const render=k=>{
+    for(const [i,b]of buttons.entries())b.setAttribute('aria-pressed',String(k===i))
+    for(const [j,r]of items.entries()){
+      const {issues,runs}=r.mat
+      const work=issues*4096
+      const useful=4*r.t*r.t*r.grid*128
+      const point=runs[k]
+      node('Work'+j).textContent=fmt(work)+' operations'
+      node('Fill'+j).textContent=(useful/work*100).toFixed(j?0:1)+'% useful'
+      node('Expected'+j).textContent=micros(point.ns)
+      node('Actual'+j).textContent=micros(r.y)
+      node('Bar'+j).style.width=pct(point.ns)
+      node('Ref'+j).style.width=pct(r.y)
+    }
+    const p=items[0].mat.runs[k].period
+    node('Status').textContent=p+' '+(p===1?'tick':'ticks')+' per instruction'
+    const same=items.every(x=>x.mat.runs[k].ticks===x.mat.runs[1].ticks)
+    node('Note').textContent=same?'At one, three or five ticks, both schedules finish at exactly the same time as their three-tick baseline. The other instructions and waits already space out these matrix operations.':'A longer instruction interval now delays both launches. This test varies the service rule for the same chip, with the same instructions and fixed measured times.'
+  }
+  buttons.forEach((b,i)=>{b.onclick=()=>render(i);b.disabled=false})
+  render(Math.max(0,buttons.findIndex(b=>b.getAttribute('aria-pressed')==='true')))
+  node('Figures').hidden=false
+}
 async function setup(){
-  const worker=new Worker(new URL('./chip-worker.mjs?v=49',import.meta.url),{type:'module'})
+  const worker=new Worker(new URL('./chip-worker.mjs?v=56',import.meta.url),{type:'module'})
   let rows=[],all=[],selected=''
   const labels=new Map()
   const buttons=[...document.querySelectorAll('[data-choice]')]
@@ -47,7 +77,7 @@ async function setup(){
     $('Facts').innerHTML=info.reduce((s,[k,v])=>summary(s,k,v),'')
     const notes=[x.primary?'Original target.':'Additional operator.']
     if(x.regular)notes.push('Assumes regular arithmetic.')
-    if(x.synthetic)notes.push('Assumes synthetic index values.')
+    if(x.synthetic)notes.push('Uses representative indices.')
     if(x.split)notes.push(fmt(x.split)+' split warps.')
     const guards=x.conditions||[]
     if(guards.includes('exp1..252'))notes.push('Exponent field 1–252.')
@@ -55,6 +85,13 @@ async function setup(){
     if(guards.includes('half=8'))notes.push('Assumes packed half literal order.')
     if(guards.includes('full-direct'))notes.push('Direct branch.')
     if(guards.includes('full-collective'))notes.push('Collective branch.')
+    if(guards.includes('valid-indices'))notes.push('32 distinct valid IDs. Repeating one ID reduces the footprint to 8,456 sectors.')
+    if(guards.includes('reduction-fields'))notes.push('Contiguous reduction fields inferred from the compiled program and shapes.')
+    if(guards.includes('non-NaN'))notes.push('No NaNs. The footprint includes local stack slots.')
+    if(guards.includes('count-uniform'))notes.push('Equal Welford counts. The mean and reciprocal standard deviation use two inferred buffers.')
+    if(guards.includes('ordinal-scores'))notes.push('The winning lane changes with score order. Assumes ordinary softmax sums and no exceptional division.')
+    if(guards.includes('normal-sum'))notes.push('Each final sum must lie between 0.5 and 256. Includes an inferred log-sum-exp buffer and local stack slots.')
+    if(guards.includes('bf16-peak'))notes.push('The dense BF16 peak gives a nominal 3 ticks per matrix instruction.')
     $('Condition').textContent=notes.join(' ')
     for(const [n,tr]of [...$('Body').rows].entries())tr.classList.toggle('picked',n===i)
     plot(rows,i)
@@ -74,7 +111,7 @@ async function setup(){
       if(data.error)throw Error(data.error)
       // Only the UI obtains validation data, after the worker has finished.
       const variant=data.key.split('.')[0]
-      const name=['joint','alt'].includes(variant)?variant:'activity'
+      const name=['joint','full','alt'].includes(variant)?variant:'activity'
       if(!labels.has(name)){
         const r=await fetch('./chip-'+name+'.json')
         if(!r.ok)throw Error('Could not load validation data')
@@ -90,6 +127,7 @@ async function setup(){
         return {...x,...result,y,error:100*(result.ns/y-1)}
       })
       present()
+      if(variant==='full')matrixView(all.filter(x=>x.mat))
     }catch(e){failure(e)}
   }
   function present(){
@@ -128,4 +166,5 @@ if('IntersectionObserver'in window){
     if(events.some(e=>e.isIntersecting)){observer.disconnect();start()}
   },{rootMargin:'950px'})
   observer.observe($('Title'))
+  observer.observe(document.getElementById('attention'))
 }else start()

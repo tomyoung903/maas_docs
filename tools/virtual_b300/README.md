@@ -68,17 +68,20 @@ The Lean checks require 4.37.1. All other checks are independent of Lean. Serve 
 
 ## Full launches and controlled histories
 
-The default comparison has 49 launch shapes. The alternative branch applies to two of those shapes. The old 30-launch variants remain available for direct comparison on their original subset. A Web Worker runs only the anonymous machine programs. The UI joins individual durations after the scheduler returns. The history experiment uses the wave tables for prediction before loading its own observation file. Neither path fits durations.
+The default comparison has 56 launch shapes spanning 25 original and 11 additional operators. It retains the 49-launch baseline as a selectable snapshot. The paired attention panel applies five tensor-capacity scenarios to the same two launched programs. Its service rates come from issue limits and declared fractions of NVIDIA’s published dense peak. The default score always uses the full peak. The alternative branch applies to two of those shapes. The old 30-launch variants remain available for direct comparison on their original subset. A Web Worker runs only the anonymous machine programs. The UI joins individual durations after the scheduler returns. The history experiment uses the wave tables for prediction before loading its own observation file. Neither path fits durations.
 
 From the repository root, the public checks run without a GPU.
 
 ```sh
 scratch=$(mktemp -d)
 pages=docs/virtual-b300
+unzip -q "$pages/operator-replay.zip" -d "$scratch/operators"
 unzip -q "$pages/joint-replay.zip" -d "$scratch/joint"
 unzip -q "$pages/history.zip" -d "$scratch/history"
+node tools/virtual_b300/check-operators.mjs "$scratch/operators"
 node tools/virtual_b300/check-joint.mjs "$scratch/joint"
 node tools/virtual_b300/check-history.mjs "$scratch/history"
+python3 -BS "$scratch/operators/operator_replay.py" --score-only
 python3 -BS "$scratch/joint/joint_replay.py" --score-only
 python3 -BS "$scratch/history/history_replay.py" --score-only
 ```
@@ -86,8 +89,9 @@ python3 -BS "$scratch/history/history_replay.py" --score-only
 For the complete clean rebuild use Lean 4.37.1 with leanc and run each command from its extracted directory.
 
 ```sh
+(cd "$scratch/operators" && python3 -BS operator_replay.py --cross --operators --lanes)
 (cd "$scratch/joint" && python3 -BS joint_replay.py --cross --lanes)
 (cd "$scratch/history" && python3 -BS history_replay.py --cross --all)
 ```
 
-The data export requires the original private research workspace as input. Pass its absolute path to `joint_export.py` and `history_export.py`. Public archives contain abstract programs, synthetic tensor addresses, proof sources, reference outputs and timing samples. They exclude cluster logs, raw symbols, tensor contents and machine identifiers.
+The data export requires the original private research workspace as input. Pass its absolute path to `operator_export.py` and `history_export.py`. The operator exporter verifies the fixed earlier `joint-replay.zip` release by digest before extending it. Use `joint_export.py` only with that earlier source checkpoint. Public archives contain abstract programs, synthetic tensor addresses, proof sources, reference outputs and timing samples. They exclude cluster logs, raw symbols, tensor contents and machine identifiers.

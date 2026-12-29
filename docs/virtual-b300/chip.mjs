@@ -3,11 +3,11 @@
 const check=(ok,s)=>{if(!ok)throw new Error('Bad machine input · '+s)}
 const nat=v=>{const x=Number(v);check(Number.isSafeInteger(x)&&x>=0&&v!=='','natural');return x}
 const kinds=['alu','load','store','copy','shared','barrier','drain','exit']
-const pipes=['fp','sfu','exchange','integer','conversion','uniform','control','memory']
+const pipes=['fp','sfu','exchange','integer','conversion','uniform','control','memory','tensor']
 function unpack(line){
   const [pipe,op,ds,bs,xs]=line
   const p=pipes.indexOf(pipe),d=nat(ds),b=nat(bs),x=nat(xs)
-  check(p>=0&&kinds.includes(op)&&d>0&&d<=8&&b<=1024&&((p===7)===(b>0)),'instruction')
+  check(p>=0&&kinds.includes(op)&&d>0&&d<=(p===8?32:8)&&b<=1024&&((p===7)===(b>0)),'instruction')
   const a=x>>5&7,r=x>>8&7
   check(x<131072&&a!==6&&r!==6,'control')
   return {p,op,bytes:b,external:op==='load'||op==='store'||op==='copy',work:Math.max(d,Math.ceil(b/128)),
@@ -69,7 +69,7 @@ export function simulate(input,mode='stream'){
         return {path,i,pc:0,ready:0,age:0,port:i%4,block:Math.floor(i/w),blocked:false,slots:[0,0,0,0,0,0]}
       })
       const blank=()=>Array(ids.length/w).fill(0)
-      return {warps,copies,ports:[0,0,0,0],units:Array(33).fill(0),copiesDue:blank(),arrivals:blank()}
+      return {warps,copies,ports:[0,0,0,0],units:Array(37).fill(0),copiesDue:blank(),arrivals:blank()}
     })
     let last=0,drain=0,queue=0,visits=0,traffic=0
     while(left--){
@@ -77,7 +77,7 @@ export function simulate(input,mode='stream'){
       // The stable tie order is cohort, then warp within the cohort.
       for(const a of groups)for(const b of a.warps){
         if(b.blocked||b.pc>=b.path.length)continue
-        const j=b.path[b.pc],res=j.bytes?32:b.port*8+j.p
+        const j=b.path[b.pc],res=j.bytes?32:j.p===8?33+b.port:b.port*8+j.p
         let earliest=Math.max(last,b.ready,a.ports[b.port],a.units[res])
         if(j.op==='drain')earliest=Math.max(earliest,a.copiesDue[b.block])
         if(earliest<t||earliest===t&&b.age<age){g=a;v=b;t=earliest;age=b.age;unit=res}
@@ -127,4 +127,21 @@ export function simulate(input,mode='stream'){
   }
   return {mode,waves:waves.length,issues,request_bytes:bytes,barriers,issue_floor:Math.ceil(issues/(4*sms)),
     link_floor:Math.ceil(bytes*clock/rate),events,ticks,after_issue:tail,ns:Math.ceil(ticks*1e6/clock),series}
+}
+
+// Preserve the same program, dependency fields and issue rule in each scenario.
+export function matrixScenarios(input){
+  const runs=[]
+  let perPath=input.programs.map(path=>path.filter(op=>op.p===8).length)
+  const issues=input.waves.reduce((n,w)=>n+w.reduce((s,g)=>s+g.copies*g.ids.reduce((u,i)=>u+perPath[i],0),0),0)
+  if(!issues)return null
+  const demand=4096*4*input.sms*input.clock*1000
+  const dense=36e15/16
+  for(const share of [0,1,2,4,8]){
+    const period=share?Math.ceil(demand*share/dense):1
+    const programs=input.programs.map(path=>path.map(op=>op.p===8?{...op,work:period}:op))
+    const r=simulate({...input,programs},'stream')
+    runs.push({period,ns:r.ns,ticks:r.ticks})
+  }
+  return {issues,runs}
 }
