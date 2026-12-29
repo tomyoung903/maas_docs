@@ -1,8 +1,33 @@
 # Virtual B300
 
-The article under `docs/virtual-b300/` is hand-maintained. The forecasting code lives in `engine.mjs` and the interface lives in `article.mjs`. All model code and data are local to the pack. The observations file supplies comparisons only. The parent site supplies the standard local annotation layer.
+The default article runs a typed instruction interpreter and a restricted SM 10.3 assembly interpreter. `warp.mjs` receives the unsigned input words and program text. It has no parameters derived from timings. `step.mjs` renders the traces and separately loads 60 cases for the hardware validation table. The source of truth is the reference Lean project in `lean-b300.zip`.
 
-## Recheck the browser port
+## Check the Lean project and the browser port
+
+Run from the repository root with Lean 4.37.1, Python 3.12, Node 22 and a POSIX shell. This works without a GPU.
+
+```sh
+pages=docs/virtual-b300
+tools=tools/virtual_b300
+scratch=$(mktemp -d)
+unzip -q "$pages/lean-b300.zip" -d "$scratch/clean"
+python3 -BS "$scratch/clean/replay.py" --web "$scratch/reference"
+cp "$scratch/clean/evidence/"{samples,delays}.csv "$scratch/reference/"
+python3 -BS "$tools/step_export.py" export "$scratch/reference"
+node "$tools/check-step.mjs" "$scratch/reference"
+python3 -BS "$tools/step_export.py" pack "$scratch/clean"
+git diff --exit-code -- "$pages"/{instructions.json,comparisons.json,lean-b300.zip}
+```
+
+The clean replay verifies the source and reference tables, emits PTX again, checks the disassembly, and regenerates the proof inputs and delay expressions. The port check compares all 4,408 steps including 66,112 typed lane values, decoded register dependencies, issued sectors, and 4,716 delay evaluations. It also changes operands and checks wraparound. The independent GPU sample is never read by the interpreter.
+
+## Earlier empirical study
+
+The historical article is `timing.html`. Its direct five-queue schedule is an approximation built using hardware probes. The fitted estimator also uses a separate calibration and reference timings for each implementation. Its results concern familiar kernels at new sizes. Neither supplies costs to the new machine.
+
+The earlier study under `docs/virtual-b300/timing.html` is hand-maintained. The forecasting code lives in `engine.mjs` and the interface lives in `article.mjs`. All model code and data are local to the pack. The observations file supplies comparisons only. The parent site supplies the standard local annotation layer.
+
+### Recheck the historical browser port
 
 Run from the repository root with Python 3.12, Node 22 and a POSIX shell. Use a clean directory for the unzipped CPU kit and the separate experiment tables.
 
@@ -23,7 +48,7 @@ git diff --exit-code -- "$pages"/*.json
 
 The first oracle computes 95,046 predictions independently on a CPU. The other checks cover 15,312 memory predictions and 780 row schedules. Agreement tests the implementation. For hardware accuracy see the disjoint test rows in `tables/blockstudy.csv`. Primary scores exclude `fi_softmax`.
 
-## Rebuild downloads
+### Rebuild historical downloads
 
 Use the same scratch directory. For new measurements, first review the updated sources and rerun all checks including the independent held-out protocol. `packages.py` accepts only the listed input files. Every generated archive has its own digest manifest.
 

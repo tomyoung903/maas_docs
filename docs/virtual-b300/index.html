@@ -4,34 +4,34 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Building a virtual B300 · MaaS Docs</title>
-  <meta name="description" content="Run a B300 timing model in your browser. Step through a launch, check 1,080 held-out forecasts and see why memory history and top-8 row order change performance.">
+  <meta name="description" content="Execute one warp, inspect the compiled SM 10.3 assembly and test a proof about two matrix kernels against 60 paired comparisons on a B300.">
   <meta name="theme-color" content="#f9f8f4">
   <link rel="stylesheet" href="article.css">
-  <link rel="modulepreload" href="engine.mjs">
-  <link rel="preload" href="device.json" as="fetch" crossorigin>
+  <link rel="stylesheet" href="step.css">
+  <link rel="modulepreload" href="warp.mjs">
+  <link rel="preload" href="instructions.json" as="fetch" crossorigin>
   <link rel="icon" href="mark.svg" type="image/svg+xml">
-  <script type="module" src="article.mjs?v=2"></script>
+  <script type="module" src="step.mjs"></script>
 </head>
 <body id="top">
-<a class="skip" href="#run">Skip to the simulator</a>
+<a class="skip" href="#machine">Skip to the interpreter</a>
 <header>
   <div class="bar"><a href="../" class="brand"><img src="mark.svg" alt="" width="25" height="25"> MaaS Docs</a>
     <span class="edition">Performance engineering</span>
-    <div class="links"><a href="#evidence">Data &amp; proofs</a><a class="download" href="virtual-b300.zip" download>Python kit <span aria-hidden="true">↓</span></a></div>
+    <div class="links"><a href="#evidence">Reproduce</a><a class="download" href="lean-b300.zip" download>Lean source <span aria-hidden="true">↓</span></a></div>
   </div>
 </header>
 <div class="layout">
   <nav class="rail" aria-label="Contents">
     <div class="smallcaps">In this article</div>
-    <a href="#run">Run the model</a>
-    <a href="#machine">The virtual machine</a>
-    <a href="#validation">How close is it?</a>
-    <a href="#wall">Where fixed costs fail</a>
-    <a href="#order">The ninth value</a>
-    <a href="#memory">Memory history</a>
-    <a href="#choice">Picking a kernel</a>
-    <a href="#limits">What Lean proves</a>
-    <a href="#evidence">Reproduce the results</a>
+    <a href="#machine">Run one warp</a>
+    <a href="#rules">The step rule</a>
+    <a href="#minimum">The shortest program</a>
+    <a href="#compiler">What survives compilation</a>
+    <a href="#issue">When the ranking flips</a>
+    <a href="#validation">60 tests on a B300</a>
+    <a href="#limits">What remains unknown</a>
+    <a href="#evidence">Code and evidence</a>
     <a class="back" href="#top">↑ &nbsp; Back to top</a>
   </nav>
   <main>
@@ -39,237 +39,156 @@
       <div class="intro">
         <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 29 December 2026</div>
         <h1>Building a <em>virtual</em> B300</h1>
-        <p class="deck">Can we predict a kernel’s runtime before it reaches the GPU? Try the simulator against measurements from one NVIDIA B300.</p>
-        <p class="abstract">The five-queue simulator averaged <b>44.85% absolute error</b> across 1,080 tests on 30 implementations. Only <b>26</b> predictions landed within 3%. An earlier version of this page led with a much smaller error from reusing timings for each kernel. That comparison is <a href="#validation">reported separately</a>.</p>
+        <p class="deck">If two programs multiply the same matrices, can we tell which one will finish first by executing their instructions in Lean?</p>
+        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. Its clock counts issue opportunities. Physical microseconds appear only in the experiment.</p>
       </div>
-      <noscript><p class="warning">The article and downloads work without JavaScript. Enable JavaScript to run the models here.</p></noscript>
       <p class="warning" id="failure" role="alert" hidden></p>
-      <section id="run" aria-labelledby="runtitle">
+      <noscript><p class="warning">Enable JavaScript to step through the instructions. The proofs and measurements are available below without it.</p></noscript>
+      <section id="machine" aria-labelledby="runtitle">
         <div class="lab mainlab">
-          <div class="labhead"><h2 id="runtitle">Run the model</h2><span class="live" id="live">Loading model…</span></div>
-          <form id="query" class="query">
-            <label>Implementation<select id="op" name="op" required><option value="v_cutlass">vLLM · CUTLASS FP8 GEMM</option></select></label>
-            <label><span id="rowsLabel">Rows</span><input name="t" id="rows" type="number" min="32" max="8192" step="16" value="1344" required></label>
-            <label>Width<select id="width" name="d"><option>4096</option></select></label>
-            <button type="submit" class="primary">Run <span aria-hidden="true">↗</span></button>
-          </form>
-          <div id="casehelp" class="hint">Rows from 32 to 8,192 in steps of 16. All times are per operation.</div>
-          <div class="metrics" aria-live="polite" aria-atomic="true">
-            <div><span>Simulated time</span><strong id="guess" class="accent">—</strong></div>
-            <div><span>Measured median</span><strong id="actual">—</strong></div>
-            <div><span>Absolute error</span><strong id="delta">—</strong></div>
+          <div class="labhead"><h2 id="runtitle">Run one warp</h2><span class="live" id="live">Loading instructions…</span></div>
+          <div class="controls">
+            <label>Program<select id="variant"><option value="reload">Load B twice</option><option value="reuse" selected>Reuse B</option><option value="one">Reuse B and share zero</option></select></label>
+            <label>Inner size K<select id="depth"><option>1</option><option>4</option><option selected>8</option><option>16</option><option>32</option><option>64</option></select></label>
+            <label>Instructions<select id="level"><option value="isa">Typed warp</option><option value="sass">Compiled SM 10.3</option></select></label>
           </div>
-          <div class="chart-head"><span id="trendTitle">Runtime by row count</span><span class="key"><b class="swatch forecast"></b>Simulation <b class="swatch dot"></b>B300</span></div>
-          <div class="plot" id="trend"></div>
-          <input id="sweepRows" class="slider" aria-label="Simulate a different row count" type="range" min="32" max="8192" step="16" value="1344">
-          <div class="hint" id="sampleNote">Drag to predict another shape. The dots come from the held-out test.</div>
-          <div class="shortcut">
-            <span>Try</span><button class="preset" data-op="v_cutlass" data-t="1344" data-d="4096">FP8 multiply</button>
-            <button class="preset" data-op="at_sdpa" data-t="304" data-d="3072">Split attention</button>
-            <button class="preset" data-op="at_argmax" data-t="224" data-d="7168">Largest miss</button>
-            <button type="button" id="nextSample">Next measured shape →</button>
+          <div class="headline" id="dimensions"></div>
+          <div id="execution" class="execution">
+            <div>
+              <div class="strap"><span>Program</span><span id="pc"></span></div>
+              <div class="instructions" id="code" aria-label="Nearby instructions"></div>
+            </div>
+            <div>
+              <div class="strap"><span id="inspectorLabel">Registers</span><span id="which"></span></div>
+              <div id="registers" class="registers"></div>
+            </div>
           </div>
-          <div class="cmdrow"><code id="command">python vb300.py v_cutlass --rows 1344 --width 4096</code><a id="caseLink" href="?op=v_cutlass&amp;t=1344&amp;d=4096#run">Link to case</a></div>
-        </div>
-        <p>The simulator gives <strong>9.218 µs</strong> for the opening matrix multiply. The B300 took <strong>12.672 µs</strong>. The simulator underestimates the time by 27.3%. Step through the two rounds below to see how it arrives at that estimate.</p>
-        <p>We followed the approach in Theoric’s <a href="https://theoric.com/blog/building_virtual_hardware_for_real_performance/#y1-simt-an-extremely-simple-virtual-gpu">Building Virtual Hardware for Real Performance</a>. Start with rules small enough to reason about, then look for experiments that could break them. Here the observation we want to predict is the span from the first GPU activity to the last completion in a warm, isolated CUDA Graph replay.</p>
-      </section>
-
-      <section id="machine">
-        <h2><span class="chapter">01</span> The virtual machine</h2>
-        <p>A launch divides work into thread blocks. A streaming multiprocessor, or SM, has room for only so many blocks at once. Threads, registers, shared memory and the compiled kernel’s occupancy constrain that number. Some kernels also group blocks into clusters that must fit together.</p>
-        <p>The model first reconstructs the launch from the operator name and dimensions. Then it groups blocks into rounds. For our opening multiply there are <b>192 blocks</b>. Each occupies a slot on an SM. A separate packing experiment suggests a width of 132 for this four-block cluster configuration. That gives one round of 132 and a last round of 60.</p>
-        <figure class="lab" id="steps">
-          <div class="labhead"><h3>Step through the launch</h3><a href="#run" id="shapeLink">Change shape ↑</a></div>
-          <div class="hint" id="shapeTitle"></div>
-          <div id="geometry" class="facts"></div>
+          <div id="explain" aria-live="polite"></div>
           <div class="roundctrl">
-            <button type="button" id="prev" aria-label="Previous round">←</button><b id="roundText"></b>
-            <input type="range" id="round" min="1" max="2" step="1" value="2" aria-label="Simulation round">
-            <button type="button" id="next" aria-label="Next round">→</button>
+            <button id="first" title="Initial state" aria-label="Initial state">↤</button>
+            <button id="prev" title="Previous" aria-label="Previous instruction">←</button>
+            <input id="position" type="range" min="0" max="44" step="1" value="5" aria-label="Instructions executed">
+            <button id="next" class="primary">Step →</button>
+            <button id="end" title="Final state" aria-label="Final state">↦</button>
           </div>
-          <div id="tiles" class="tiles" role="img" aria-label="Schematic of slots in this round"></div>
-          <div id="tileKey" class="key tilekey"></div>
-          <div class="chart-head">Five resource clocks <span id="detail" class="subtle"></span></div>
-          <div id="clock" class="plot"></div>
-          <div class="hint" id="service"></div>
-          <figcaption id="stepnote">This is a simulated schedule. The map shows counts and has no physical SM coordinates.</figcaption>
-        </figure>
-        <p>Each round waits for the next slot and the issuer. It then adds a service charge to each of five queues. A queue starts work as soon as both it and the request are ready. The round releases its slot after the latest queue finishes and a fixed delay elapses. Different queues can overlap. Competing requests on one queue take turns.</p>
-        <div class="formula" role="group" aria-label="Update of one simulated round">
-          <div><i>t</i> = max(issue clock, slot free time) + issue cost</div>
-          <div><i>e</i><sub>ℓ</sub> = max(previous end<sub>ℓ</sub>, <i>t</i>) + service<sub>ℓ</sub></div>
-          <div>slot free time = max<sub>ℓ</sub> <i>e</i><sub>ℓ</sub> + delay</div>
+          <div id="ribbon" class="ribbon" aria-hidden="true"></div>
+          <div class="key linekey"><b class="swatch na"></b>Setup<b class="swatch mid"></b>Read A<b class="swatch"></b>Read B<b class="swatch slow"></b>MAC<b class="swatch output"></b>Store</div>
+          <div class="chart-head"><span id="vector">Lanes</span><span class="subtle">Select any lane</span></div>
+          <div class="lanes" id="lanes" role="group" aria-label="Lane values"></div>
+          <div class="scoreline" id="counters"></div>
+          <details class="edit"><summary>Change the input and replay both instruction sets</summary>
+            <div class="edits">
+              <label>Inner index<select id="term"></select></label>
+              <label><span id="labelA">A</span><input id="a" type="number" min="0" max="255" step="1" required></label>
+              <label><span id="labelB">B</span><input id="b" type="number" min="0" max="255" step="1" required></label>
+              <button type="button" id="apply">Apply</button><button type="button" id="default">Reset</button>
+            </div>
+            <div class="hint" id="answer"></div>
+          </details>
+          <div class="cmdrow"><span id="check"></span><a id="permalink" href="#machine">Link to this step</a></div>
         </div>
-        <p>The virtual clocks count integer picoseconds. This makes rounding explicit and lets two programs compare results exactly. The unit says nothing about the precision of the hardware measurements.</p>
-        <details>
-          <summary>Which numbers came from the board?</summary>
-          <div class="tablewrap"><table>
-            <thead><tr><th>Quantity</th><th>Model input</th><th>Evidence</th></tr></thead>
-            <tbody>
-              <tr><td>SMs and warp size</td><td>148 and 32 threads</td><td>Device attributes</td></tr>
-              <tr><td>Per SM</td><td>2,048 threads, 32 blocks</td><td>Device attributes</td></tr>
-              <tr><td>Registers and shared memory per SM</td><td>65,536 registers, 228 KiB</td><td>Device attributes</td></tr>
-              <tr><td>L2 capacity</td><td>126.5 MiB</td><td>Device attributes</td></tr>
-              <tr><td>Cluster size 1, 2, 4, 8</td><td>148, 148, 132, 120 blocks</td><td>One-block-per-SM packing probe</td></tr>
-              <tr><td>Launch reference</td><td>1.185 µs</td><td>Local timing probe</td></tr>
-              <tr><td>256-thread copy and streaming rates</td><td>9.709 and 6.478 TB/s</td><td>Logical bytes per elapsed second</td></tr>
-              <tr><td>FP32 and exponential service</td><td>71.28 and 9.32 million ops/µs</td><td>Microbenchmark estimates</td></tr>
-              <tr><td>BF16 and FP8 tensor work</td><td>2 and 4 billion ops/µs</td><td>Assumed rates</td></tr>
-            </tbody>
-          </table></div>
-          <p>The model reuses packing limits from probes on production kernels and treats queue rates as estimates of throughput. Clock variation, register allocation granularity and a different access pattern can break that approximation. The copy rate includes cache effects. The L2 capacity alone does not give the transition between reuse and streaming.</p>
-        </details>
-        <h3>What the earlier result measured</h3>
-        <p>We previously displayed <b>12.657 µs</b> for this example. A run with 1,536 rows took 12.673 µs and used the same 192 blocks. The earlier predictor gave that measurement <b>92% weight</b> and a fitted estimate of 12.471 µs the remaining 8%. The five queues alone do not explain that agreement.</p>
-        <p>That predictor had separate fits for <b>31 implementations</b>, with <b>186 width profiles</b> and <b>3,411 reference timings</b>. Its 1.045% mean error measures how well it predicts new shapes of familiar kernels. The simulator above uses only the schedule. The row-order, memory and implementation-choice experiments below have separate fitted models.</p>
+        <p>Each lane computes one column of a two-row output. The 32 lanes use the same word from A and different words from B. One load brings a whole row of B into a vector register. Both output rows need that vector.</p>
+        <p>At the first multiply-accumulate, or MAC, select <b>Step</b> twice. In the reload program, the second instruction reads the same B vector again. In the reuse program, the register still contains it and the warp can compute the second row immediately.</p>
       </section>
-
-      <section id="validation">
-        <h2><span class="chapter">02</span> How close is it?</h2>
-        <p>We fixed the launch descriptions and the historical predictor before running the shape test on a single B300 SXM6 AC. All 1,116 launch descriptions matched the captured graphs, including 36 cases for an extra softmax implementation. We kept that extra operator out of the primary score. The test held out shapes. The same kernels had already been measured.</p>
-        <figure class="lab">
-          <div class="labhead"><h3>Every held-out prediction</h3><span class="tag">Measured sample</span></div>
-          <div class="pair">
-            <label>Operator<select id="filter"><option value="all">All 30 primary operators</option></select></label>
-            <label>Estimator<select id="estimator"><option value="5">Five-queue simulator</option><option value="4">Per-kernel fit + timings</option><option value="7">Earlier per-kernel fit</option><option value="6">Linear interpolation</option></select></label>
-          </div>
-          <div id="scatter" class="plot"></div>
-          <div class="hint" id="scatterHint">Select a dot to inspect its shape. The diagonal marks exact agreement.</div>
-          <div class="scoreline" id="score" aria-live="polite"></div>
-          <div class="pointline"><span id="picked"></span><button id="inspect" type="button">Run this shape ↑</button></div>
-          <figcaption>Both axes use a logarithmic scale, in µs. Hollow circles miss by more than 3%. The selected case starts at the largest miss in the current sample.</figcaption>
-        </figure>
-        <div class="tablewrap">
-          <table class="numeric">
-            <caption>Same 1,080 cases, different estimates</caption>
-            <thead><tr><th>Estimator</th><th>Mean error</th><th>Median</th><th>Within 3%</th><th>Worst</th></tr></thead>
-            <tbody>
-              <tr class="emph"><td>Five-queue simulator</td><td>44.85%</td><td>45.49%</td><td>26</td><td>92.59%</td></tr>
-              <tr><td>Linear interpolation</td><td>1.77%</td><td>0.76%</td><td>898</td><td>27.44%</td></tr>
-              <tr><td>Earlier per-kernel fit</td><td>1.579%</td><td>1.03%</td><td>916</td><td>11.62%</td></tr>
-              <tr><td>Per-kernel fit + timings</td><td>1.045%</td><td>0.609%</td><td>1,013</td><td>13.24%</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p>The simulator missed most on PyTorch argmax at 224 × 7,168. It predicted 1.703 µs for a measured 22.976 µs. The per-kernel predictor missed most on PyTorch sum at 5,472 × 7,168. It predicted 9.713 µs for a measured 8.577 µs.</p>
-        <aside class="note"><b>What changes for a new kernel?</b> On a separate test of 13 unfamiliar implementations, a transfer model using launch metadata averaged <strong>14.19%</strong> error over 208 cases. On the 104-case calibration subset, adding five reference timings per implementation cut the mean from 15.28% to 2.99%. The worst miss there was still 26.95%.</aside>
-        <details><summary>How we timed and scored each replay</summary>
-          <p>We captured one operation per graph, checked the output, replayed it on the same buffers and synchronized the stream between replays. We discarded three preliminary traces and used the median of 31 GPU activity spans. Capture, compilation, host waiting and the cost of forecasting are excluded.</p>
-          <p>The main test spans six widths and six row-count bands. Two attention cases launched a second kernel. Replacing attention with the extra FlashInfer softmax produces a set of 1,080 single-launch cases with 1.03% mean error for the per-kernel predictor.</p>
-          <p>For each case we divide the absolute difference between prediction and median by that median. We average those percentages with equal weight. An operator that takes 2 µs counts as much as one that takes 200 µs. The average absolute difference was 23.566 µs for the simulator and 0.430 µs for the per-kernel predictor.</p>
-        </details>
-      </section>
-      <section id="wall">
-        <h2><span class="chapter">03</span> Where fixed costs fail</h2>
-        <p>Suppose every full round requires the same work, the same issue cost and the same delay. Could better constants make that schedule accurate to 3%? Three measured medians rule that out, even if we let the model choose any positive number of slots.</p>
-        <p>Let <i>T</i>(<i>r</i>) be the modeled time for <i>r</i> full rounds, including setup. In this machine each extra round has a steady cost, with a possible extra wait whenever a slot is reused. With one slot that wait happens every round. With more slots the second round cannot incur it. In either case, the increase from one to two rounds cannot exceed the average increase per round from one to sixteen.</p>
-        <div class="formula center">15 <i>T</i>(2) ≤ 14 <i>T</i>(1) + <i>T</i>(16)</div>
-        <div class="tablewrap"><table class="numeric">
-          <caption>FlashInfer FP32 top-8 at width 7,168 · 21 readings per shape</caption>
-          <thead><tr><th>Full rounds</th><th>Rows</th><th>Median</th><th>Observed range</th></tr></thead>
-          <tbody><tr><td>1</td><td>148</td><td>6.752 µs</td><td>6.720–6.816 µs</td></tr>
-          <tr><td>2</td><td>296</td><td>13.632 µs</td><td>13.536–13.696 µs</td></tr>
-          <tr><td>16</td><td>2,368</td><td>89.952 µs</td><td>89.600–90.272 µs</td></tr></tbody>
-        </table></div>
-        <p>Substituting the medians puts 204.480 µs on the left and 184.480 µs on the right. Even if the model underestimates the left and overestimates the right, each by 3%, the inequality still fails. The smallest possible worst error is at least <strong>125/2,431 ≈ 5.14%</strong>. Letting each observation move anywhere inside its measured range still leaves a <strong>4.46%</strong> lower bound.</p>
-        <p>That contradiction tells us to look for a missing variable. It doesn’t tell us which one. We held the shape, kernel, addresses and winning output fixed, and changed a single losing value in each row.</p>
-      </section>
-      <section id="order">
-        <h2><span class="chapter">04</span> The ninth value</h2>
-        <p>Top-8 returns eight winners. But the algorithm may have to look deeper into their bit patterns to separate the eighth key from the ninth. Moving just the ninth key closer to the eighth increased runtime by a median of <b>70.1%</b> across 60 shapes. At 2,368 × 3,072, it went from 53.632 to 98.176 µs.</p>
-        <p>For positive finite FP32 boundary keys, take the bitwise XOR of the two encodings and call it <i>x</i>. If a pass inspects eleven leading bits, the model counts the following histogram passes, including ties in the last group.</p>
-        <div class="formula center">passes = 1 + [<i>x</i> &lt; 2<sup>21</sup>] + [<i>x</i> &lt; 2<sup>10</sup>]</div>
-        <p>Each bracket is one when its comparison holds and zero otherwise. The <a href="https://github.com/NVIDIA/cccl/blob/9f00ca053598a85825e5d715dde4a2e7a6bf8eb8/cub/cub/device/dispatch/tuning/tuning_batched_topk.cuh#L272-L289">CUB cluster policy</a> and <a href="https://github.com/NVIDIA/cccl/blob/9f00ca053598a85825e5d715dde4a2e7a6bf8eb8/cub/cub/agent/agent_batched_topk_cluster.cuh#L2953-L2964">early stopping rule</a> suggest this test. A one-bit sweep over 12 shapes found jumps larger than 3% only at bits 12 and 23, counting from the most significant bit. That matches the predicted boundaries. The launch metadata also matched the inferred block size and shared memory in 291 captured graphs.</p>
-        <figure class="lab">
-          <div class="labhead"><h3>Move the slow rows</h3><span class="tag">Row simulation</span></div>
-          <div class="query three">
-            <label>Row pattern<select id="pattern"><option value="first">Slow half first</option><option value="last">Slow half last</option><option value="even">Alternate fast and slow</option><option value="p1">All one pass</option><option value="p2">All two passes</option><option value="p4">All three passes</option></select></label>
-            <label>Rows<select id="ntop"></select></label><label>Width<select id="dtop"></select></label>
-          </div>
-          <div class="chart-head">Rows in launch order<span class="key"><b class="swatch forecast"></b>1 pass <b class="swatch mid"></b>2 <b class="swatch slow"></b>3</span></div>
-          <div id="roworder" class="plot"></div>
-          <div class="chart-head">Time on 148 virtual slots<span class="subtle">µs</span></div>
-          <div id="slotorder" class="plot"></div>
-          <div class="scoreline" id="rankResult" aria-live="polite"></div>
-          <div class="pointline"><span id="rankRange" class="hint"></span><button type="button" id="switchRows">Move slow rows last →</button></div>
-          <figcaption>Each stripe is a block assigned to the next available slot. The row model uses calibrated costs, a 250 ns launch spread and up to 5% faster slot reuse. Measured times come from the same controlled experiment used to tune it.</figcaption>
-        </figure>
-        <p>With 152 rows, only four rows need a slot twice. Put the slow half first and those four final rows are fast. Place the slow half last and the final four run long after the first slots free up. The same 76 fast and 76 slow rows took <strong>7.104 µs</strong> in one order and <strong>9.792 µs</strong> in the other.</p>
-        <p>On 600 engineered examples, the ordered simulation fit the data with 0.878% mean error. It needs the rank boundary of each row as input. Finding that boundary can itself be expensive. The calculation is useful for understanding timing when we already know the input distribution.</p>
-      </section>
-
-      <section id="memory">
-        <h2><span class="chapter">05</span> Memory history</h2>
-        <p>Run a reduction once to warm its buffers. Before timing it again, sweep two scratch regions, each involving 32 MiB of reads and writes combined. The reduction is unchanged. The last sweep is unchanged. The total traffic is unchanged. Only the overlap between the scratch regions differs.</p>
-        <figure class="lab">
-          <div class="labhead"><h3>Reuse the same addresses</h3><span class="tag">Memory simulation</span></div>
-          <div class="query three"><label>Target at width 4,096<select id="memop"></select></label><label>Rows<select id="memt"></select></label>
-            <label>Per sweep<select id="size"><option value="32">32 MiB</option><option value="48">48 MiB</option><option value="64">64 MiB</option></select></label>
-          </div>
-          <div class="chart-head">Logical addresses<span id="total" class="subtle"></span></div>
-          <div class="plot" id="ranges"></div>
-          <label for="shift" class="rangeLabel">Offset of the first sweep<span id="offset"></span></label>
-          <input type="range" class="slider" id="shift" min="0" max="32" value="0" step="2">
-          <div class="notches"><button type="button" data-shift="0">Same range</button><button type="button" data-shift="0.5">Half overlap</button><button type="button" data-shift="1">Disjoint</button></div>
-          <div class="scoreline" id="memResult" aria-live="polite"></div>
-          <div id="memCase" class="hint"></div>
-          <figcaption>Only the target operation is timed. The model interpolates a fitted curve by distinct logical bytes. The table has measurements for three offsets per shape. Intermediate offsets are estimates.</figcaption>
-        </figure>
-        <p>For PyTorch sum at 3,888 × 4,096, using the same range twice took <b>5.569 µs</b>. Disjoint ranges took <b>10.944 µs</b>. Any predictor that returns one time for both has to miss by at least <strong>32.55%</strong> on one of them. For two positive times <i>a</i> ≤ <i>b</i>, the best common prediction has relative error (<i>b</i> − <i>a</i>) / (<i>b</i> + <i>a</i>).</p>
-        <p>On 44 implementations, 12 shapes and 23 histories, the original warm model averaged 11.592% error. Using just the last sweep gave 3.470%. Summing the bytes gave 4.490%. Counting distinct addresses gave <strong>2.735%</strong>, with a worst case of 41.72%. All four numbers are for the original held-out history experiment. The interactive version above uses a later curve fitted to that panel.</p>
-        <p>How much detail must a history keep? We asked for one labeling of the 23 histories that works for every one of the 528 operator and shape combinations. A decoder can pick any time for a given label and combination. To hit every observed median within 3%, it needs <strong>exactly 20 labels</strong>. Lean checks both a working code and 190 pairs that cannot be merged. If we allow the most favorable time anywhere in each observed range, the answer drops to eight. These are properties of the table. Physical cache state can be much more complex.</p>
-      </section>
-      <section id="choice">
-        <h2><span class="chapter">06</span> Picking a kernel</h2>
-        <p>For optimization, the useful question is often which implementation to run. We gave a separate predictor the candidates’ untimed launch descriptions. We compared its choices with the fastest measured median in each of <strong>160 decisions</strong>. Every candidate received the same operands as its rivals.</p>
-        <div class="tablewrap"><table class="numeric"><caption>Five problems, each at 32 shapes · sums of medians in µs</caption>
-          <thead><tr><th>Problem</th><th>Correct picks</th><th>Baseline</th><th>Model picks</th><th>Best possible<sup>†</sup></th></tr></thead>
+      <section id="rules">
+        <h2><span class="chapter">01</span> The step rule</h2>
+        <p>Harsh Gupta’s <a href="https://theoric.com/blog/building_virtual_hardware_for_real_performance/#y1-simt-an-extremely-simple-virtual-gpu">virtual GPU</a> starts with a small instruction set and makes each instruction a state transition. Our machine has four vector registers, two read-only input matrices and two output rows. Registers and outputs start empty.</p>
+        <div class="formula equation"><div><i>step</i> (arithmetic, input, state, instruction)</div><div>→ next state &nbsp; or &nbsp; execution error</div></div>
+        <p>The instruction carries bounded register and matrix indices. Each successful step increments the program counter by one. Reading a register before its first write produces an error. The browser replays the programs using unsigned 32-bit words. Lean also checks the program logic for arbitrary scalar operations.</p>
+        <div class="tablewrap"><table>
+          <caption>Five instructions in the small machine</caption>
+          <thead><tr><th>Instruction</th><th>Effect in lane ℓ</th></tr></thead>
           <tbody>
-            <tr><td>RMSNorm</td><td>32 / 32</td><td>378.402</td><td>256.291</td><td>256.291</td></tr>
-            <tr><td>RoPE</td><td>32 / 32</td><td>847.556</td><td>749.413</td><td>749.413</td></tr>
-            <tr><td>SwiGLU</td><td>32 / 32</td><td>464.995</td><td>344.320</td><td>344.320</td></tr>
-            <tr><td>GeGLU (tanh)</td><td>32 / 32</td><td>507.329</td><td>355.232</td><td>355.232</td></tr>
-            <tr><td>FP8 GEMM</td><td>29 / 32</td><td>932.580</td><td>641.697</td><td>641.058</td></tr>
-            <tr class="emph"><td>All</td><td>157 / 160</td><td>3,130.862</td><td>2,346.953</td><td>2,346.314</td></tr>
+            <tr><td><code>CLR d</code></td><td>Write zero to register d.</td></tr>
+            <tr><td><code>LDB d, A[i,p]</code></td><td>Broadcast the word A[i,p] to every lane of d.</td></tr>
+            <tr><td><code>LDV d, B[p,:]</code></td><td>Write B[p,ℓ] to lane ℓ of d.</td></tr>
+            <tr><td><code>MAC d, x, y, z</code></td><td>Read x, y and z. Write x × y + z to d.</td></tr>
+            <tr><td><code>STV C[i,:], x</code></td><td>Write lane ℓ of x to C[i,ℓ].</td></tr>
           </tbody>
         </table></div>
-        <p class="foot">† Fastest measured candidate for each shape. Adding isolated medians does not estimate end-to-end inference time.</p>
-        <p>FlashInfer won every shape for the first four problems. A fixed choice would have done just as well there. GEMM was different. CUTLASS won 19 shapes, FlashInfer won ten and vLLM’s block-scaled kernel won three. The picker’s three mistakes all favored CUTLASS over FlashInfer. The largest loss was 0.8633% rounded up.</p>
+      </section>
+      <section id="minimum">
+        <h2><span class="chapter">02</span> The shortest program</h2>
+        <p>For two rows and inner size K, we need 2K words from A and K vectors from B. Could a more ingenious program avoid one of these reads? Hold all other inputs fixed and vary just the missing operand. The correct output can change, but a program that never reads that operand must return the same result. Lean formalizes this argument for all natural-number matrices.</p>
+        <p>A second theorem asks for the shortest program that preserves the specified arithmetic expression. A different arrangement of the multiply-accumulates could give a different answer for some arithmetic. We therefore require the same ordered expression for <b>every choice of scalar operations</b>.</p>
+        <div class="formula equation"><div>3K operand loads + 2K multiply-accumulates</div><div>+ 1 shared zero + 2 stores = <b>5K + 3</b></div></div>
+        <p>Lean can treat each intermediate value as an expression tree. Every required input leaf, multiply-accumulate and store needs a distinct instruction, with one initialization shared by both rows. The third program reaches the bound with four registers. The lower bound holds for any register count and at least one lane.</p>
+        <aside class="note"><b>Scope of the minimum.</b> This is the exact instruction minimum for a fixed straight-line program in the five-instruction language with empty initial registers. Tensor operations, algebraic reassociation and alternative memory ports change the problem.</aside>
+      </section>
+      <section id="compiler">
+        <h2><span class="chapter">03</span> What survives compilation</h2>
+        <p>Lean emits <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/">PTX</a> from these same instruction lists. NVIDIA’s assembler targets SM 10.3. The second interpreter reads the compiled machine instructions, or SASS, from <a href="https://docs.nvidia.com/cuda/cuda-binary-utilities/">cuobjdump</a>. It follows pointer arithmetic and every dot-product dependency through to the two stores.</p>
         <figure class="lab">
-          <div class="labhead"><h3>Inspect a decision</h3><span class="tag">Measured menu</span></div>
-          <div class="pair"><label>Problem<select id="family"><option value="e4m3_unit">Unit-scale FP8 GEMM</option><option value="rmsnorm">RMSNorm</option><option value="rope">RoPE</option><option value="swiglu">SwiGLU</option><option value="tanh_gate">GeGLU (tanh)</option></select></label>
-            <label>Rows at width 4,096<select id="choiceT"></select></label></div>
-          <div id="pickplot" class="plot"></div>
-          <div class="pointline"><span id="pickResult"></span><button type="button" id="mistake">Next missed pick →</button></div>
-          <figcaption>Each bar is the measured median for that implementation over 41 retained rounds. The selection was made before timing. See the evidence archive for every candidate, including the unselected ones.</figcaption>
+          <div class="labhead"><h3>From typed program to SASS</h3><label class="inline">K<select id="compilerK"></select></label></div>
+          <div id="compileBars"></div>
+          <div class="tablewrap"><table class="numeric compact">
+            <thead><tr><th>Program</th><th>Typed steps</th><th>SASS</th><th>Loads</th><th>Read sectors</th></tr></thead>
+            <tbody id="compileTable"></tbody>
+          </table></div>
+          <div class="shortcut"><button id="toSass">Inspect compiled reuse ↑</button></div>
+          <figcaption>Both output rows together request eight 32-byte write sectors. Sector counts assume aligned, packed operands. They count requested sectors before any cache reuse. The bars count instructions through the unconditional EXIT.</figcaption>
         </figure>
-        <details><summary>What did we check about equivalent work?</summary>
-          <p>We compared full outputs with FP64 references before and after timing. Unit-scale GEMM used integer E4M3 values between −7 and 7 and had to match the BF16-rounded reference exactly. For the other four problems, each absolute deviation had to be no larger than 0.02 times the absolute reference plus 0.014 for RMSNorm or 0.017 for the other three.</p>
-          <p>The baseline was vLLM for each family, with a prepared RoPE table and a block-scaled baseline for GEMM. These tests exclude preparation. Every baseline had at least one shape where even its fastest observed sample lost to the slowest sample from a challenger. Each finding is limited to the specified inputs, tolerances and candidates.</p>
+        <p>At K = 8 the three programs have <b>52, 44 and 43</b> typed instructions. Their compiled versions have <b>67, 59 and 59</b>. Reusing the vector saves eight global loads. Sharing the initial zero saves a typed instruction, yet both reuse programs compile to identical machine instructions at each of the six tested K values.</p>
+        <p>We use volatile global loads to keep the deliberate reload in the compiled baseline. The example isolates one program change. A compiler may remove redundant ordinary loads on its own.</p>
+      </section>
+      <section id="issue">
+        <h2><span class="chapter">04</span> When the ranking flips</h2>
+        <p>Suppose a warp can issue at most one instruction per tick, in program order. The next instruction waits for every register it reads or overwrites. Each result becomes available at the next tick plus an unknown delay. How much can we conclude without choosing the delay?</p>
+        <figure class="lab">
+          <div class="labhead"><h3>Change one assumption</h3><span class="tag">One warp · K = 8</span></div>
+          <div class="controls delays">
+            <label>Instruction with extra delay<select id="class"><option value="ld">Global loads · LDG</option><option value="mad" selected>Integer multiply-adds · IMAD</option></select></label>
+            <label><span>Additional issue ticks &nbsp; <output id="priceLabel"></output></span><input type="range" id="price" min="0" max="40" step="1" value="16"></label>
+          </div>
+          <div id="tickScores" class="metrics"></div>
+          <div class="chart-head"><span>Issue ticks saved by reuse</span><span class="subtle">Below zero favors reloading</span></div>
+          <div class="plot" id="ranking"></div>
+          <div class="shortcut"><span>Try</span><button data-d="0">No extra delay</button><button data-d="16">16 ticks</button><button data-d="32">32 ticks</button></div>
+          <div class="equationText" id="clocklaw"></div>
+          <figcaption>These are hypothetical delays. The slider reruns the scoreboard on both instruction lists. All other instructions have zero extra delay. IMAD includes the thread-index instruction and excludes wide address arithmetic. Execution ends when EXIT issues. This rule omits store drain and other warps.</figcaption>
+        </figure>
+        <p>Lean proves both conclusions for every nonnegative integer delay. With only a global-load delay, reuse saves at least <b>eight issue ticks</b>. With only an integer multiply-add delay, reuse wins below <b>16</b>, ties at 16 and loses above 16. A shorter program can still have a longer chain of dependencies.</p>
+        <details><summary>How the proof covers infinitely many possible delays</summary>
+          <p>Each dependency path contributes a line of the form <i>a + bL</i>. Waiting for several inputs takes the maximum of their lines. Removing a line whose intercept and slope are both dominated cannot affect that maximum for L ≥ 0. Lean proves that this calculation gives the same answer as replaying the scoreboard at each delay.</p>
+          <p>For the load-only experiment, the two issue counts are max(59, 45 + L, 30 + 2L) for reuse and max(67, 59 + L, 47 + 2L) for reload. Lean checks these expressions directly against the two decoded instruction lists. The proof does not select a physical value of L.</p>
+        </details>
+      </section>
+      <section id="validation">
+        <h2><span class="chapter">05</span> Sixty tests on a B300</h2>
+        <p>Before measuring, we predicted that reuse would beat reloading and that the two compiled reuse programs would tie. We fixed a 3% margin relative to the faster median. Then we ran all three on the same inputs on a single NVIDIA B300 SXM6 AC.</p>
+        <figure class="lab">
+          <div class="labhead"><h3>Where reuse helped</h3><span class="tag">Measured GPU time</span></div>
+          <div class="facts"><span><b>48</b> wins</span><span><b>12</b> ties</span><span><b>0</b> losses</span><span><b>1.157×</b> median speedup</span></div>
+          <div id="hardware" class="tablewrap"><div class="hint">Loading the separate hardware sample…</div></div>
+          <div class="hint">Select a cell to see all three medians. Each pair of columns shows 128 and 512 threads per block. A tile is one independent warp’s matrix problem.</div>
+          <div id="chosenCase" class="chart-head"></div>
+          <div id="measures"></div>
+          <div id="control" class="hint"></div>
+          <div class="shortcut"><button id="largest">Largest speedup</button><button id="noise">Largest control gap</button><button id="replayCase">Inspect this K ↑</button></div>
+          <figcaption>Each cell is the reload median divided by the reuse median. Teal cells cleared the 3% margin. In two of 60 cases, even the two byte-identical compiled controls differed by more than 3%. The largest such gap was 5.56%.</figcaption>
+        </figure>
+        <p>Reuse won all 40 comparisons with K ≥ 8. The largest speedup was <b>1.284×</b> at K = 64 with 592 tiles and 512 threads per block. The two medians were 4.480 and 3.488 µs. Small cases sometimes fit inside the tie margin. The tie rule describes the observed gap. It makes no statistical claim of equivalence.</p>
+        <details><summary>Test protocol and numerical checks</summary>
+          <p>The grid combines six values of K, five tile counts, and two thread counts. Inputs are unsigned integers from 0 to 15. The largest possible sum is 14,400. We checked every result against a double-precision matrix product before and after timing, covering 459,694,080 elements in each pass.</p>
+          <p>Each launch replays one CUDA graph on the same buffers. We synchronized the stream between replays and used GPU activity durations. After three discarded traces per program we took 24 samples each, with all six orders appearing four times. The 1,440 matched triples contain 4,320 timed launches. We give each case equal weight.</p>
+          <p>The ranking tests the expected direction of the code change. The symbolic clocks were never fitted to these durations. There is no prediction of absolute GPU time here.</p>
         </details>
       </section>
       <section id="limits">
-        <h2><span class="chapter">07</span> What Lean proves</h2>
-        <p>There is a precise sense in which the virtual machine is complete. If we only care about the last completion time, which past events can we safely forget? Two histories are interchangeable when <em>every legal sequence of future requests</em> produces the same final time from both.</p>
-        <p>For each slot keep the later of its free time and the issuer’s time. For each queue keep the later of its end time and the earliest available slot. Those numbers suffice. Lean proves the converse too. Whenever these reduced states differ, a single legal request can distinguish them. With only one slot, one number suffices.</p>
-        <aside class="note"><b>The scope matters.</b> This proof allows arbitrary nonnegative charges and a choice of slot for the next request. The hardware may never issue the distinguishing request. Changing which requests are legal, or what we observe, changes the minimal state.</aside>
-        <p>We can also prove cyclic slot assignment optimal for a fixed order if service costs are independent of the slot and post-service delays never decrease. Drop the last assumption and three requests can cost 200 ticks in cyclic order versus 100 with a different assignment.</p>
-        <p>For a physical B300, we still need a justified link from machine instructions and prior state to service charges, a rule for scheduler choices, an account of interference between resources, and progress guarantees. Neither a finite timing study nor an exact proof about these queues supplies that link. The experiments above give concrete cases any stronger model must handle.</p>
+        <h2><span class="chapter">06</span> What remains unknown</h2>
+        <p>These are three implementations of one controlled matrix operation. They use ordinary integer instructions. They say little directly about Tensor Cores, collective instructions, the cache state left by earlier kernels or the way many warps share an SM.</p>
+        <p>The typed instruction minimum and the issue inequalities are mathematical results. Interpreting the disassembly requires assumptions about the compiler, register pairs and memory layout. Connecting those transitions to a physical clock still requires scheduling, service, overlap and progress rules. The interpreter rejects instructions outside its supported fragment.</p>
+        <aside class="note"><b>Correction to the earlier study.</b> The earlier 1.045% error came from a predictor that reused timings for each kernel. Its five-queue simulation alone averaged 44.85%. The <a href="timing.html#validation">earlier 30-operator study</a> remains available for comparison. The instruction interpreter above loads no historical kernel profiles.</aside>
       </section>
       <section id="evidence">
-        <h2><span class="chapter">08</span> Reproduce the results</h2>
-        <p>All three interactive estimates run in this tab. The browser and Python implementations agree on the warm forecasts for all 95,046 supported inputs. The test measurements are separate. The historical predictor includes earlier training measurements. In the Python package, use the <code>engine.us</code> field of <code>--detail</code> for the simulator. The top-level <code>predicted_us</code> value uses the per-kernel fit. No request is sent to a GPU when you change a control.</p>
-        <div class="files"><a href="virtual-b300.zip" download><span><strong>Simulator and historical fits</strong><small>Python 3.12 · standard library · ZIP</small></span><b>↓</b></a>
-          <a href="evidence.zip" download><span><strong>Evidence and proofs</strong><small>CSV tables · Lean 4.37.1 · ZIP</small></span><b>↓</b></a></div>
-        <p>Extract the simulator, open a terminal in the extracted folder and try these examples.</p>
-        <pre><code>python vb300.py v_cutlass --rows 1344 --width 4096 --detail
-python after_traffic.py at_sum --rows 3888 --sweep 32 32 --sweep 0 32
-python rank_model.py --width 4096 --pairs examples/rank-pairs.json
-python check_kit.py</code></pre>
-        <p>For the proofs, extract the evidence archive separately and run <code>python verify.py</code> with Lean 4.37.1 available. The files contain exact numerical inputs for selected claims. They verify the mathematics given those observations. The timing process remains empirical.</p>
-        <p class="foot">The measured environment used PyTorch 2.14.0+cu132, vLLM 0.35.0rc1.dev1031+g5443de9e9 and FlashInfer 0.7.6.post1. Dispatch rules are inferred for this build. See the <a href="https://github.com/pytorch/pytorch/blob/08187d9e0fba026dc8217405802ab5381dc88d90/aten/src/ATen/native/transformers/cuda/flash_attn/flash_api.cpp#L279-L330">attention dispatch</a>, <a href="https://github.com/vllm-project/vllm/blob/5443de9e975463966b139b7d0432f074b3f0cfc2/csrc/activation_kernels.cu#L233-L253">activation kernel</a> and <a href="https://github.com/NVIDIA/cccl/blob/9f00ca053598a85825e5d715dde4a2e7a6bf8eb8/cub/cub/device/dispatch/dispatch_batched_topk.cuh#L331-L343">batched top-k selector</a>.</p>
-        <footer><a href="../">← MaaS Docs</a><a href="engine.mjs">Browser model source</a><a href="#top">Back to top ↑</a></footer>
+        <h2><span class="chapter">07</span> Code and evidence</h2>
+        <p>Lean defines the reference interpreter and the proofs. This tab runs a JavaScript port. We compared 4,408 instruction steps, 66,112 lane values and 4,716 scheduling evaluations against Lean. Each check agreed.</p>
+        <div class="files"><a href="lean-b300.zip" download><span><strong>Lean source and evidence</strong><small>Lean 4.37.1 · PTX · SASS · 1,440 triples</small></span><b>↓</b></a>
+          <a href="warp.mjs"><span><strong>Browser interpreter</strong><small>Instruction semantics and scoreboard</small></span><b>↗</b></a></div>
+        <p>Extract the archive on a CPU with Lean 4.37.1 and Python 3.10 or newer. The replay builds the Lean modules, checks the proofs, regenerates the assembly inputs and recomputes the comparisons. It uses only the Python standard library.</p>
+        <pre><code>python3 -BS replay.py</code></pre>
+        <p class="foot">See <code>Warp.lean</code> for the instruction semantics, <code>Shortest.lean</code> for the minimum and <code>VerifiedEight.lean</code> for the compiled comparison. The <a href="instructions.json">input programs</a> and <a href="comparisons.json">observed medians</a> are separate files. The measurement table can fail to load without affecting the interpreter.</p>
+        <footer><a href="../">← MaaS Docs</a><a href="timing.html">Earlier timing study</a><a href="#top">Back to top ↑</a></footer>
       </section>
     </article>
   </main>
