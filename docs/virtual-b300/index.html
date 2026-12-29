@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="chip.css?v=56">
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="grid.css">
+  <link rel="stylesheet" href="admission.css">
+  <script type="module" src="admission-ui.mjs"></script>
   <link rel="stylesheet" href="radix.css">
   <link rel="stylesheet" href="ring.css?v=59">
   <link rel="stylesheet" href="cluster.css?v=61">
@@ -51,6 +53,7 @@
     <a href="#pair">Two blocks, one tile</a>
     <a href="#radix">One bit changes the work</a>
     <a href="#grid">When waves fail</a>
+    <a href="#admission">Overlapping blocks</a>
     <a href="#history">Address history</a>
     <a href="#limits">What remains unknown</a>
     <a href="#evidence">Code and evidence</a>
@@ -563,8 +566,63 @@
         </details>
         <p class="foot"><a href="full-grid.zip" download>Download the Lean proofs, replay and individual samples</a> · <a href="grid.mjs">Browser computation</a> · <a href="grid-ticks.json">Simulated ticks</a> · <a href="grid-fresh.json">New durations</a> · <a href="grid-activity.json">Earlier durations</a></p>
       </section>
+      <section id="admission">
+        <h2><span class="chapter">13</span> Can the blocks fit into waves?</h2>
+        <p>On a 148-SM B300, 2,368 blocks divide evenly into 16 groups. Each SM reported exactly 16 blocks. Did all 148 finish a round before anyone began the next one?</p>
+        <p>In a separate probe, each block reserved 180 KiB of shared memory. That limited an SM to one resident block. Thread zero recorded two timestamps inside the block. Block 2,219 recorded its second mark at <b>72,448 ns</b>. Block 2,220 had already recorded its first at <b>70,528 ns</b>. Block 2,219 also overlaps 147 other blocks. A wave would have to contain all 149.</p>
+        <div class="lab admission" aria-labelledby="admTitle">
+          <div class="labhead"><h3 id="admTitle">Try to separate the waves</h3><span id="admStatus" class="live" role="status">Reading markers…</span></div>
+          <div id="admBody" hidden>
+            <div class="wave-set" role="group" aria-label="Grid size">
+              <button data-adm="297" aria-pressed="false">297 blocks</button>
+              <button data-adm="1184" aria-pressed="false">1,184</button>
+              <button data-adm="2368" aria-pressed="true">2,368</button>
+              <button data-adm="4736" aria-pressed="false">4,736</button>
+            </div>
+            <label class="adm-label" for="admTolerance">Allowed error per timestamp <output id="admBudget" for="admTolerance">32 ns</output></label>
+            <input type="range" id="admTolerance" min="0" max="1024" step="1" value="32">
+            <div class="wave-examples adm-buttons">
+              <button id="admMeasured">As recorded</button><button id="admDefault">32 ns</button>
+              <button id="admBelow">1 ns below threshold</button><button id="admFit">At threshold</button>
+            </div>
+            <div class="wave-stats" aria-live="polite" aria-atomic="true">
+              <div><span>Largest linked group</span><strong id="admSize">—</strong></div>
+              <div><span>Limit per wave</span><strong>148</strong></div>
+              <div><span>Minimum error</span><strong id="admBound">—</strong></div>
+            </div>
+            <p class="adm-take" id="admResult"></p>
+            <figure class="adm-time">
+              <div class="adm-key"><span>Recorded interval</span><span>Unavoidable part</span></div>
+              <div id="admIntervals" role="img"></div>
+              <figcaption id="admExplain"></figcaption>
+            </figure>
+            <details><summary>How can a chain of overlaps rule out every grouping?</summary>
+              <p>Suppose an endpoint can move by at most <i>q</i> ns. The latest possible start is the measured start plus <i>q</i>. The earliest possible end is the measured end minus <i>q</i>. The solid portion between them must stay in the block. Every interval here stays positive throughout the slider range.</p>
+              <p>Whenever two solid intervals overlap, the two blocks must belong to the same wave. Follow these links as far as they go. A group of 149 or more fails the capacity test, even if those blocks were never all active at once.</p>
+              <p>If all groups fit, choose these shortened intervals and put each group in a separate wave. This constructs a schedule for the marks. It permits any number of partial waves and puts no constraints on unmarked work. Real execution could need more time.</p>
+              <p id="admWitness"></p>
+            </details>
+          </div>
+        </div>
+        <p>Lean checks both directions using the recorded numbers. The smallest per-timestamp error compatible with waves is <b>80 ns</b> for 297 blocks, <b>400 ns</b> for 1,184, <b>960 ns</b> for 2,368 and <b>720 ns</b> for 4,736. The last case fits by using 31 full waves and two partial waves of 76 and 72 blocks.</p>
+        <p>The recorded values fall on a 32 ns grid. That spacing alone tells us little about accuracy. The slider tests an assumption about each timestamp, including any skew across SMs. NVIDIA describes <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#special-registers-globaltimer-globaltimer-lo-globaltimer-hi">global timer behavior</a> as target dependent. These thresholds concern the intervals in the probe. They are never added to the predicted runtime.</p>
+        <h3>Where did the time go?</h3>
+        <p>Sort the records by sampled SM ID, then by time. In the 4,736-block run, 68 SMs reported 31 blocks, 12 reported 32 and 68 reported 33. Every block after the first on each SM took exactly <b>4,628 clock cycles</b> between its two clock reads. Look at the time between consecutive blocks instead.</p>
+        <figure class="adm-map">
+          <div class="adm-map-head"><b>Time between marks on each SM</b><span>First 30 gaps summed · ns</span></div>
+          <div id="admMap" role="img" aria-label="Gap totals in reported SM ID order. 76 have shorter totals and 72 longer ones."></div>
+          <figcaption id="admMapNote">The same 76 SM IDs have shorter totals on all three large grids. The recorded ID is a tag. No physical location is inferred.</figcaption>
+        </figure>
+        <p>For the first 30 transitions on each SM, the largest total in the lower group is 6,016 ns. The smallest in the upper group is 8,096 ns. Even with an allowance of <b>32 ns per gap</b>, a common sequence of 30 delays misses at least one SM. The two totals can move toward each other by at most 1,920 ns, leaving 160 ns. This test assigns error to a gap directly. The slider above assigns it to each endpoint.</p>
+        <details><summary>Do these gaps measure the scheduler?</summary>
+          <p>They include instructions after one block’s second mark and before the next block’s first mark. We cannot isolate the scheduler from that work. The SM ID was sampled once per block. NVIDIA warns that <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#special-registers-smid">the ID can change after preemption</a>. The proof about waves uses no SM IDs.</p>
+          <p>The probe used 128 threads and 16 dependent fused multiply-add instructions per loop. Across seven grid sizes, 8,142 blocks followed another block with the same SM tag. Their clock differences were 4,628 cycles at 64 iterations, 9,172 at 128 and 18,260 at 256. We retained one detailed trace per size.</p>
+          <p>The original binary was unavailable. In a rebuild of the same source, summing the proposed issue gaps gives 48 cycles plus 67 per iteration. Even if this rebuild matches the original, a single fixed offset leaves a worst error of at least <b>384 cycles</b> across these depths. That leaves a cost that changes with the work. It does not locate its cause.</p>
+        </details>
+        <p class="foot"><a href="admission-replay.zip" download>Download the CPU replay and Lean proofs</a> · <a href="admission-data.json">9,178 block records</a> · <a href="admission.mjs">Interval calculation</a></p>
+      </section>
       <section id="history">
-        <h2><span class="chapter">13</span> Same kernel, different history</h2>
+        <h2><span class="chapter">14</span> Same kernel, different history</h2>
         <p>Keep the code, data, grid and GPU fixed. Run a 48 MiB addition twice. Between the two launches, run eight identical sweeps over unrelated arrays. When every sweep uses the same buffer, the final addition takes <b>5.952 µs</b>. Give each sweep a different buffer and it takes <b>10.144 µs</b>. Both are medians of 33 trials.</p>
         <div class="lab hist-lab" aria-labelledby="histTitle">
           <div class="labhead"><h3 id="histTitle">Change the address history</h3><span class="live" id="histStatus" role="status">Loading experiment…</span></div>
@@ -603,13 +661,13 @@
         <p class="foot"><a href="history.zip" download>Download the proofs, frozen forecasts and individual trials</a> · <a href="history.mjs">Browser computation</a> · <a href="sweep-activity.json">GPU activity data</a></p>
       </section>
       <section id="limits">
-        <h2><span class="chapter">14</span> What remains unknown</h2>
+        <h2><span class="chapter">15</span> What remains unknown</h2>
         <p>The paired experiments cover three implementations of one integer matrix operation. The library launches include reductions, activation functions, scaled matrix operations, and attention across two blocks. Neither experiment establishes a timing rule for Tensor Cores, persistent work queues, cross-block communication or arbitrary kernels.</p>
         <p>The typed instruction minimum and the issue inequalities are mathematical results. Interpreting the disassembly requires assumptions about the compiler, register pairs and memory layout. Connecting those transitions to a physical clock still requires scheduling, service, overlap and progress rules. The interpreter rejects instructions outside its supported fragment.</p>
         <aside class="note"><b>Correction to the earlier study.</b> The earlier 1.045% error came from a predictor that reused timings for each kernel. Its five-queue simulation alone averaged 44.85%. The <a href="timing.html#validation">earlier 30-operator study</a> remains available for comparison. The instruction interpreter above loads no historical kernel profiles.</aside>
       </section>
       <section id="evidence">
-        <h2><span class="chapter">15</span> Code and evidence</h2>
+        <h2><span class="chapter">16</span> Code and evidence</h2>
         <p>Lean defines the reference interpreter and the proofs. This tab runs a JavaScript port. We compared 4,408 instruction steps, 66,112 lane values and 9,934 single-warp scheduling evaluations against Lean. We also compared the warp and tick of each of 171,360 instruction grants across 320 shared-port schedules. Each check agreed.</p>
         <div class="files"><a href="lean-b300.zip" download><span><strong>Lean source and evidence</strong><small>Lean 4.37.1 · PTX · SASS · 1,440 triples</small></span><b>↓</b></a>
           <a href="warp.mjs"><span><strong>Browser interpreter</strong><small>Instruction semantics and scoreboard</small></span><b>↗</b></a>
@@ -636,6 +694,8 @@ python3 -BS radix_replay.py --all --cross --jobs 4</code></pre>
         <pre><code>python3 -BS operator_replay.py --score-only
 python3 -BS operator_replay.py --cross --lanes --operators</code></pre>
         <p class="foot">The first 56 use <a href="chip-full.txt">anonymous launch programs</a>. The chart loads <a href="chip-full.json">durations and footprint counts</a> separately. The <a href="joint-replay.zip" download>49-launch snapshot</a> preserves the previous score of 57.68%. The <a href="whole-chip.zip" download>original 30-launch comparison</a> reproduces the two earlier options.</p>
+        <div class="files"><a href="admission-replay.zip" download><span><strong>Overlapping blocks</strong><small>9,178 marker records · Four exact wave thresholds · CPU replay</small></span><b>↓</b></a>
+          <a href="admission-data.json"><span><strong>Interior timestamps</strong><small>Block index order · Seven launch grids</small></span><b>↗</b></a></div>
         <div class="files"><a href="history.zip" download><span><strong>Address history</strong><small>Memory rules · 256 conditions · 8,448 target activities</small></span><b>↓</b></a>
           <a href="history.mjs"><span><strong>Reuse distance</strong><small>Orders, residency and paired comparison</small></span><b>↗</b></a></div>
         <pre><code>python3 -BS history_replay.py --score-only
