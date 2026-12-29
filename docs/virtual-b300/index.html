@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="chip.css?v=56">
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="grid.css">
+  <link rel="stylesheet" href="tiles.css">
+  <script type="module" src="tiles-ui.mjs"></script>
   <link rel="stylesheet" href="admission.css">
   <script type="module" src="admission-ui.mjs"></script>
   <link rel="stylesheet" href="flow.css">
@@ -58,6 +60,7 @@
     <a href="#admission">Overlapping blocks</a>
     <a href="#refill">Reusing a block slot</a>
     <a href="#history">Address history</a>
+    <a href="#tiles">Choosing an FP8 kernel</a>
     <a href="#limits">What remains unknown</a>
     <a href="#evidence">Code and evidence</a>
     <a class="back" href="#top">↑ &nbsp; Back to top</a>
@@ -68,7 +71,7 @@
         <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 30 December 2026</div>
         <h1>Building a <em>virtual</em> B300</h1>
         <p class="deck">If two programs multiply the same matrices, can we tell which one will finish first by executing their instructions in Lean?</p>
-        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. The <a href="#chip">whole-chip test</a> is harder. Across 61 library launches the mean absolute percentage error is <b>56.74%</b>. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair.</p>
+        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. The <a href="#chip">whole-chip test</a> is harder. Across 61 library launches the mean absolute percentage error is <b>56.74%</b>. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair. Try <a href="#tiles">choosing an FP8 kernel</a> at 32 sizes. Five of them defeat all three memory rules.</p>
       </div>
       <p class="warning" id="failure" role="alert" hidden></p>
       <noscript><p class="warning">Enable JavaScript to step through the instructions. The proofs and measurements are available below without it.</p></noscript>
@@ -712,14 +715,87 @@
         <p>Across all 256 cells the fully associative rule averaged <b>33.92%</b> absolute percentage error, compared with <b>24.72%</b> for streaming and <b>50.30%</b> for local service. These tests reject the combination of a replacement rule, a traversal order and a timing rule. Physical cache residency remains unknown.</p>
         <p class="foot"><a href="history.zip" download>Download the proofs, frozen forecasts and individual trials</a> · <a href="history.mjs">Browser computation</a> · <a href="sweep-activity.json">GPU activity data</a></p>
       </section>
+      <section id="tiles">
+        <h2><span class="chapter">15</span> Can we pick the fastest FP8 kernel?</h2>
+        <p>At 1,392 rows, all three versions of the model pick FlashInfer MXFP8. On the B300, the axis-scaled CUTLASS kernel wins <b>every one of 41 rounds</b>. Even its slowest run finishes 224 ns before the fastest MXFP8 run.</p>
+        <p>Here the unit of work is a tile. Each worker is a group of SMs that loads two input panels, performs four matrix instructions per K section, applies scales and writes its result. A queue orders external transfers. Run the model with three different rules for how many requests reach that queue.</p>
+        <div class="lab" aria-labelledby="fpTitle">
+          <div class="labhead"><h3 id="fpTitle">Choose a kernel</h3><span class="live" id="fpState" role="status">Preparing</span></div>
+          <div id="fpReady" hidden>
+            <form id="fpForm" class="fp-form">
+              <label>Recorded size<select id="fpSize" disabled><option value="">Custom rows</option></select></label>
+              <label>Rows M<input type="number" id="fpN" min="80" max="8192" step="16" value="1392" required></label>
+              <label>Memory rule<select id="fpPolicy">
+                <option value="stream">Streaming</option>
+                <option value="cold">Cold with sharing</option>
+                <option value="resident">Resident</option>
+              </select></label>
+              <button type="submit" class="primary">Predict</button>
+            </form>
+            <div class="fp-examples">
+              <button id="fpFault">1,392 · unanimous miss</button>
+              <button id="fpInversion">304 · cold miss</button>
+              <button id="fpCapacity">1,120 · excess traffic</button>
+            </div>
+            <div id="fpError" role="alert" hidden></div>
+            <figure class="fp-fig" aria-label="Predicted and observed times on a common scale">
+              <div class="fp-legend"><strong id="fpSizeLabel"></strong><span>Predicted</span><span>B300 median</span></div>
+              <div id="fpRows"></div>
+            </figure>
+            <p id="fpTake" role="status"></p><p id="fpStats"></p><p id="fpFloor"></p><p id="fpConfirm"></p>
+            <div id="fpResults" hidden>
+              <p id="fpRate"></p>
+              <div id="fpStrip" role="group" aria-label="Pick a recorded size, from 224 to 8080 rows"></div>
+              <p>Each mark is one size, in increasing order. Teal means fastest, pale green within 3%, orange slower. A white dot marks an error that all three rules make.</p>
+            </div>
+          </div>
+        </div>
+        <p><b>Streaming</b> sends each request through the HBM link. <b>Cold</b> starts empty, keeps each input panel for the whole launch and joins readers waiting for the same panel. <b>Resident</b> charges only local service for inputs and outputs. We fixed streaming as the primary rule before computing these scores. This is a retrospective comparison on existing data.</p>
+        <div class="tablewrap">
+          <table aria-label="Choice quality on 32 FP8 sizes">
+            <thead><tr><th>Rule</th><th>Fastest</th><th>Within 3%</th><th>Total time</th><th>Worst loss</th></tr></thead>
+            <tbody>
+              <tr><td>Streaming</td><td>13</td><td>18</td><td>668.225 µs</td><td>21.55%</td></tr>
+              <tr><td>Cold</td><td>21</td><td>26</td><td>653.951 µs</td><td>38.62%</td></tr>
+              <tr><td>Resident</td><td>18</td><td>23</td><td>656.865 µs</td><td>38.62%</td></tr>
+              <tr><td>Always axis</td><td>19</td><td>23</td><td>661.310 µs</td><td>21.55%</td></tr>
+              <tr><td>Always blockwise</td><td>3</td><td>3</td><td>932.580 µs</td><td>93.14%</td></tr>
+              <tr><td>Always MXFP8</td><td>10</td><td>14</td><td>697.345 µs</td><td>125.14%</td></tr>
+              <tr><td>Measured minimum</td><td>32</td><td>32</td><td>641.058 µs</td><td>0%</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="foot">Total time sums one measured median at each size. The loss at a size is the extra time relative to its fastest median. Streaming adds 4.24% in total. Cold adds 2.01% in total, yet its mean loss when each size gets equal weight is 3.97%, above the 3.07% for always choosing axis.</p>
+        <h3>What Lean can rule out</h3>
+        <p>With resident inputs, two or more buffers, independent workers and one task at a time per worker, Lean proves the shortest schedule allowed by the resource rules. For 32 K sections, the first section pays for delivery, matrix work and reduction. Each of the next 31 needs at least the longest of those recurring stages. An explicit schedule meets the bound. The worker then finishes and stores the tile. The whole grid needs as many rounds as the task count divided by the worker count, rounded up.</p>
+        <p>That optimum is conditional. Across 96 launches the resident model misses the observed times by 26.19% on average in absolute percentage terms. Streaming misses by 44.99% and cold by 23.24%. The predicted winner is wrong under <b>all three rules</b> at 1,392, 1,584, 7,504, 7,808 and 8,080 rows.</p>
+        <aside class="note">Lean checks a stronger statement. Any rule that prefers a candidate when all three forecasts are strictly smaller makes these five errors, even if the rule changes with the row count. At 1,392 rows, 13,375 ns versus 12,672 ns is a 5.55% loss. It stays above 3% for any independent changes to those two medians of up to 159 ns. At 160 ns the guarantee fails.</aside>
+        <h3>Can all the input bytes cross the link?</h3>
+        <p>At 1,120 rows the blockwise kernel has 9 row tiles and 16 column tiles. Count only the A and B panels. Exclude scales, stack traffic, padding and output writes. Every column tile reads the rows of A and every row tile reads the columns of B.</p>
+        <pre><code>A     1,120 × 4,096 × 16  =   73,400,320 bytes
+B     2,048 × 4,096 ×  9  =   75,497,472 bytes
+                             148,897,792 bytes</code></pre>
+        <p>Allow a generous 8 TB/s for the entire 12,129 ns of the slowest trial. At most 97,032,000 bytes fit. At least <b>51,865,792 bytes</b> of logical demand must avoid separate external transfers in that window. The same contradiction appears in all 246 samples across six sizes. The bound assumes the stated tile coverage, time interval and bandwidth ceiling. It cannot tell us how much came from cache, concurrent sharing or work outside the interval.</p>
+        <details><summary>Inputs, sources and replay</summary>
+          <p>Each implementation multiplies the same E4M3 matrices with integer values from −7 to 7, unit scales and BF16 output. The methods differ in scale layout. They are interchangeable on these inputs. The experiment makes no such claim for arbitrary quantization. Before and after timing, all 605,159,424 output values matched the reference rounded from FP64 to BF16 on each pass.</p>
+          <p>We discarded the initial round. In each of the next 41 rounds the order was shuffled. We recorded the sixth graph activity for each implementation after five primes. The archive contains the activity times and orders. The CPU replay starts from these anonymous records. It does not repeat the GPU output checks.</p>
+          <p>Tile shapes and launch choices follow <a href="https://github.com/vllm-project/vllm/blob/5443de9e975463966b139b7d0432f074b3f0cfc2/csrc/quantization/w8a8/cutlass/c3x/scaled_mm_blockwise_sm100_fp8_dispatch.cuh">vLLM blockwise dispatch</a>, <a href="https://github.com/vllm-project/vllm/blob/5443de9e975463966b139b7d0432f074b3f0cfc2/csrc/quantization/w8a8/cutlass/c3x/scaled_mm_sm100_fp8_dispatch.cuh">vLLM axis dispatch</a> and <a href="https://github.com/flashinfer-ai/flashinfer/blob/63fc08d161e2e1fc0627d95c28ddc8fcd6ff60bd/flashinfer/gemm/kernels/dense_blockscaled_gemm_sm100.py">FlashInfer’s block-scaled GEMM</a>. The simulated workers use a simplified <a href="https://docs.nvidia.com/cutlass/4.3.4/media/docs/cpp/blackwell_cluster_launch_control.html">work assignment</a>. This calculator models resource stages and packet transfers. It omits individual instructions, launch gaps and signal propagation.</p>
+        </details>
+        <p class="foot"><a href="tiles-replay.zip" download>Download Lean, Python and the 3,936 timings</a> · <a href="tiles.mjs">Browser simulator</a> · <a href="tiles-forecast.csv">All forecasts</a> · <a href="tiles-results.json">Measurements</a></p>
+      </section>
       <section id="limits">
-        <h2><span class="chapter">15</span> What remains unknown</h2>
-        <p>The paired experiments cover three implementations of one integer matrix operation. The library launches include reductions, activation functions, scaled matrix operations, and attention across two blocks. Neither experiment establishes a timing rule for Tensor Cores, persistent work queues, cross-block communication or arbitrary kernels.</p>
+        <h2><span class="chapter">16</span> What remains unknown</h2>
+        <p>The small integer example covers three implementations. The FP8 comparison uses three specific unit-scale programs. The library launches include reductions, activation functions, scaled matrix operations, and attention across two blocks. Neither experiment establishes a timing rule for Tensor Cores, persistent work queues, cross-block communication or arbitrary kernels.</p>
         <p>The typed instruction minimum and the issue inequalities are mathematical results. Interpreting the disassembly requires assumptions about the compiler, register pairs and memory layout. Connecting those transitions to a physical clock still requires scheduling, service, overlap and progress rules. The interpreter rejects instructions outside its supported fragment.</p>
         <aside class="note"><b>Correction to the earlier study.</b> The earlier 1.045% error came from a predictor that reused timings for each kernel. Its five-queue simulation alone averaged 44.85%. The <a href="timing.html#validation">earlier 30-operator study</a> remains available for comparison. The instruction interpreter above loads no historical kernel profiles.</aside>
       </section>
       <section id="evidence">
-        <h2><span class="chapter">16</span> Code and evidence</h2>
+        <h2><span class="chapter">17</span> Code and evidence</h2>
+        <div class="files"><a href="tiles-replay.zip" download><span><strong>FP8 choice and proofs</strong><small>32 row counts · 96 launches · 3,936 observed times</small></span><b>↓</b></a>
+          <a href="tiles.mjs"><span><strong>Tile scheduler</strong><small>One shared link, finite buffers and independent workers</small></span><b>↗</b></a></div>
+        <p>Try a new row count with Python alone. The second command rebuilds Lean in an empty directory, checks all 288 schedules with a separate Python implementation and verifies the proof witnesses against the raw samples.</p>
+        <pre><code>python3 -BS tiles_replay.py --rows 1392
+python3 -BS tiles_replay.py --lean</code></pre>
         <p>Lean defines the reference interpreter and the proofs. This tab runs a JavaScript port. We compared 4,408 instruction steps, 66,112 lane values and 9,934 single-warp scheduling evaluations against Lean. We also compared the warp and tick of each of 171,360 instruction grants across 320 shared-port schedules. Each check agreed.</p>
         <div class="files"><a href="lean-b300.zip" download><span><strong>Lean source and evidence</strong><small>Lean 4.37.1 · PTX · SASS · 1,440 triples</small></span><b>↓</b></a>
           <a href="warp.mjs"><span><strong>Browser interpreter</strong><small>Instruction semantics and scoreboard</small></span><b>↗</b></a>
