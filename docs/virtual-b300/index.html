@@ -4,12 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Building a virtual B300 · MaaS Docs</title>
-  <meta name="description" content="Execute one warp, inspect the compiled SM 10.3 assembly and test a proof about two matrix kernels against 60 paired comparisons on a B300.">
+  <meta name="description" content="Run an instruction model in Lean, replay 30 launch shapes from PyTorch, FlashInfer and vLLM and inspect its errors on a B300.">
   <meta name="theme-color" content="#f9f8f4">
   <link rel="stylesheet" href="article.css">
   <link rel="stylesheet" href="step.css?joint=1">
   <link rel="modulepreload" href="warp.mjs">
   <link rel="stylesheet" href="port.css">
+  <link rel="stylesheet" href="chip.css">
+  <script type="module" src="chip-ui.mjs"></script>
   <script type="module" src="port.mjs"></script>
   <link rel="preload" href="instructions.json" as="fetch" crossorigin>
   <link rel="icon" href="mark.svg" type="image/svg+xml">
@@ -34,6 +36,7 @@
     <a href="#port">Sharing one port</a>
     <a href="#validation">60 tests on a B300</a>
     <a href="#dispatch">A real kernel branch</a>
+    <a href="#chip">30 launch predictions</a>
     <a href="#limits">What remains unknown</a>
     <a href="#evidence">Code and evidence</a>
     <a class="back" href="#top">↑ &nbsp; Back to top</a>
@@ -44,7 +47,7 @@
         <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 29 December 2026</div>
         <h1>Building a <em>virtual</em> B300</h1>
         <p class="deck">If two programs multiply the same matrices, can we tell which one will finish first by executing their instructions in Lean?</p>
-        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. Its clock counts issue opportunities. Physical microseconds appear only in the experiment.</p>
+        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. The <a href="#chip">whole-chip test</a> is harder. Across 30 library launches the mean absolute percentage error is <b>55.49%</b>. You can replay both experiments here.</p>
       </div>
       <p class="warning" id="failure" role="alert" hidden></p>
       <noscript><p class="warning">Enable JavaScript to step through the instructions. The proofs and measurements are available below without it.</p></noscript>
@@ -220,14 +223,78 @@
         <p>All 128 blocks pass. With four warps per block, the predicted count is <b>512 × 59 = 30,208</b> warp instructions. Multiplying by the full function length would give 139,264. The download includes the control-flow example. Remove the length and the interpreter reports the unresolved branch at position 7.</p>
         <aside class="note"><b>What has been checked.</b> Lean checks the word arithmetic and replays the control slice. We still need a direct instruction count from the chip. The branch prediction alone does not give a duration.</aside>
       </section>
+      <section id="chip">
+        <h2><span class="chapter">08</span> Can it predict a whole launch?</h2>
+        <p>Try the 32 × 4,096 addition from the previous section. A complete execution of the virtual machine gives <b>127 ns</b>. The B300 took <b>1,248 ns</b>. Counting 30,208 instructions was only the beginning.</p>
+        <p>For this test we extracted 86 launches across 44 library operators. The path interpreter could follow every warp through 19 launches. Another 11 required assuming that floating-point checks never enter a slow path. These 30 launch shapes cover <b>15 distinct operators</b>, including eight of the 30 primary targets. The other 56 launches stay out of the error calculation because the machine cannot yet run them.</p>
+        <div class="lab chiplab" aria-labelledby="chipTitle">
+          <div class="labhead"><h3 id="chipTitle">Replay the grid</h3><span class="live" id="chipStatus" role="status">Loading the machine…</span></div>
+          <div class="chip-controls">
+            <label>Library operation and shape<select id="chipCase" aria-label="Library operation and shape" disabled></select></label>
+            <label>Lane activity<select id="chipLanes"><option value="sector">Replay addresses</option><option value="flat">All lanes active</option></select></label>
+            <label>Global requests<select id="chipMode"><option value="stream">Stream through HBM</option><option value="local">Local service</option></select></label>
+          </div>
+          <div id="chipResult" hidden>
+            <div class="shortcut chip-short"><span>Compare</span>
+              <button data-choice="at_mul:64">Multiply · 64</button><button data-choice="at_mul:1024">Multiply · 1,024</button>
+              <button data-choice="at_tanhgelu:1024">GELU</button><button data-choice="fi_swiglu:1024">SwiGLU</button>
+            </div>
+            <div class="chip-cols">
+              <figure class="chip-scatter">
+                <figcaption>Predicted time (µs)</figcaption>
+                <svg id="chipPlot" viewBox="0 0 354 318" role="img" aria-labelledby="chipPlotText"></svg>
+                <div>Measured time (µs)</div>
+              </figure>
+              <div class="chip-detail" aria-live="polite">
+                <div class="chip-caption" id="chipLabel"></div>
+                <div class="chip-times">
+                  <div class="chip-compare">Predicted <b id="chipPrediction"></b></div>
+                  <div class="chip-track"><span id="chipEstBar"></span></div>
+                  <div class="chip-compare">Measured <b id="chipObserved"></b></div>
+                  <div class="chip-track"><span id="chipObsBar"></span></div>
+                </div>
+                <div id="chipMiss"></div>
+                <dl id="chipFacts"></dl>
+                <div id="chipCondition"></div>
+              </div>
+            </div>
+            <div class="metrics">
+              <div><span>Mean absolute % error</span><strong id="chipError"></strong></div>
+              <div><span>Within 10%</span><strong id="chipWithin"></strong></div>
+              <div><span>Too fast</span><strong id="chipLow"></strong></div>
+            </div>
+            <p class="chip-help">Select a point or a table row to inspect a launch. Both axes use logarithmic scales. A point below the diagonal means the model predicts too little time. Each launch carries the same weight.</p>
+            <details class="chip-table">
+              <summary>See all 30 launches</summary>
+              <div class="tablewrap"><table><thead><tr><th>Operator</th><th>Shape</th><th>Predicted<br>ns</th><th>Measured<br>ns</th><th>Error</th></tr></thead><tbody id="chipBody"></tbody></table></div>
+            </details>
+          </div>
+          <p class="warning" id="chipFail" hidden role="alert"></p>
+        </div>
+        <p><b>The default model is too fast in 28 of 30 cases.</b> Its mean absolute percentage error is 55.49%. Only two launches fall within 10%. The earlier version, which charged every lane, scored 55.03%. More precise memory accounting made the timing estimate slightly worse on this sample.</p>
+        <p>The scheduler gets anonymous instruction paths, resource demands, the launch geometry and the chip description. It finishes each prediction without reading a GPU time. The chart then compares it with the median of 21 or 31 isolated GPU activity samples for that launch. These are retrospective checks on one board. Earlier work already used the measurements.</p>
+        <details class="chip-method">
+          <summary>What the virtual chip does on each step</summary>
+          <p>The device reported 148 SMs, a core clock of 2.032 GHz, a memory clock of 3.996 GHz and a 7,680-bit memory interface. With two transfers per memory clock, that gives a nominal 7.67232 TB/s. The model uses those reported numbers throughout. Actual clocks can change.</p>
+          <p>Blocks go to SMs cyclically up to the reported residency limit. Each resident warp has a fixed issue port out of four. A grant waits for the port, its execution unit, the encoded stall count, a six-slot scoreboard, barriers and outstanding copies. The earliest grant wins. Ties favor the warp that waited longest. Identical SMs move together and send requests in batches. All SMs finish one wave before the next wave begins.</p>
+          <p>The address pass executes the integer instructions that form each lane’s address. It counts distinct 32-byte sectors and the busiest of 32 shared-memory banks. Across 110,608 warps, two hypothetical aligned layouts produced the same counts. Of 936,592 memory instructions, all lanes were disabled on 132,512 and some lanes were disabled on another 93,248. Real pointer layouts and instruction counts still need independent verification.</p>
+          <p>Streaming sends every requested global sector to one shared FIFO at the nominal transfer rate. Local service removes that queue. These are two scenarios. Neither establishes the actual cache hit rate or bounds the B300. The model omits propagation and launch delays. Its execution-unit assignments, grouping of identical SMs, barrier handling and issue policy are hypotheses.</p>
+          <p>Lean proves that every finite sequence of grants in streaming mode needs enough link time to carry the bytes it submitted. It also checks clock conversion and sector boundaries. Applying those results to silicon depends on the hardware premises.</p>
+          <p class="foot">Sources include NVIDIA’s <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/">SM and memory model</a>, <a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html">coalescing, shared memory and throughput tables</a> and <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html">PTX arithmetic specification</a>.</p>
+        </details>
+        <h3 class="chip-sub">Why a fixed launch cost fails</h3>
+        <p>Consider the same compiled PyTorch multiply kernel at width 4,096. Each warp follows the same 58 instructions. With 64 rows the model gives 230 ns against 1,312 ns. With 1,024 rows it gives 3,559 ns against 3,552 ns. Adding enough time to fix the small launch would spoil the larger one.</p>
+        <p>Lean proves that adding <em>any</em> nonnegative constant to both leaves a relative error of at least 1,089 / 4,864 (about 22.39%) on one of them. The result still holds if the larger grid gets more extra time. A separate pair reverses order. At 1,024 × 4,096 the streaming model says PyTorch tanh GELU beats FlashInfer SwiGLU. The chip says the opposite. Any order-preserving transformation of those predictions must miss at least one by 22 / 133 (about 16.54%).</p>
+        <aside class="note">Those are arithmetic consequences of the observed medians. The same argument would need new premises on another device. Our next hardware questions concern cache residency, overlapping execution and the delay between issuing a load and making its result available.</aside>
+      </section>
       <section id="limits">
-        <h2><span class="chapter">08</span> What remains unknown</h2>
-        <p>The timed experiments cover three implementations of one controlled matrix operation. They use ordinary integer instructions. They say little directly about Tensor Cores, collective instructions, the cache state left by earlier kernels or the way many warps share an SM.</p>
+        <h2><span class="chapter">09</span> What remains unknown</h2>
+        <p>The paired experiments cover three implementations of one integer matrix operation. The library launches add reductions, normalizations and activation functions. Neither experiment establishes a timing rule for Tensor Cores, persistent work queues, cross-block communication or arbitrary kernels.</p>
         <p>The typed instruction minimum and the issue inequalities are mathematical results. Interpreting the disassembly requires assumptions about the compiler, register pairs and memory layout. Connecting those transitions to a physical clock still requires scheduling, service, overlap and progress rules. The interpreter rejects instructions outside its supported fragment.</p>
         <aside class="note"><b>Correction to the earlier study.</b> The earlier 1.045% error came from a predictor that reused timings for each kernel. Its five-queue simulation alone averaged 44.85%. The <a href="timing.html#validation">earlier 30-operator study</a> remains available for comparison. The instruction interpreter above loads no historical kernel profiles.</aside>
       </section>
       <section id="evidence">
-        <h2><span class="chapter">09</span> Code and evidence</h2>
+        <h2><span class="chapter">10</span> Code and evidence</h2>
         <p>Lean defines the reference interpreter and the proofs. This tab runs a JavaScript port. We compared 4,408 instruction steps, 66,112 lane values and 9,934 single-warp scheduling evaluations against Lean. We also compared the warp and tick of each of 171,360 instruction grants across 320 shared-port schedules. Each check agreed.</p>
         <div class="files"><a href="lean-b300.zip" download><span><strong>Lean source and evidence</strong><small>Lean 4.37.1 · PTX · SASS · 1,440 triples</small></span><b>↓</b></a>
           <a href="warp.mjs"><span><strong>Browser interpreter</strong><small>Instruction semantics and scoreboard</small></span><b>↗</b></a>
@@ -235,6 +302,11 @@
         <p>Extract the archive on a CPU with Lean 4.37.1 and Python 3.10 or newer. The replay builds the Lean modules, checks the proofs, regenerates the assembly inputs and recomputes the comparisons. It uses only the Python standard library.</p>
         <pre><code>python3 -BS replay.py</code></pre>
         <p class="foot">See <code>Warp.lean</code> for the instruction semantics, <code>Shortest.lean</code> for the minimum and <code>JointThreshold.lean</code> for the two-delay comparison. The <a href="instructions.json">input programs</a> and <a href="comparisons.json">observed medians</a> are separate files. The measurement table can fail to load without affecting the interpreter.</p>
+        <div class="files"><a href="whole-chip.zip" download><span><strong>Whole-chip Lean replay</strong><small>Two virtual layouts · 30 launches · 740 GPU samples</small></span><b>↓</b></a>
+          <a href="chip.mjs"><span><strong>Browser simulation</strong><small>Chip state, grant selection and memory service</small></span><b>↗</b></a></div>
+        <p>The second download starts at the extracted instruction paths. It includes both memory models and the arithmetic counterexamples. Use the same toolchain with <code>leanc</code>. The optional switches recheck both virtual layouts and compare the reference scheduler with an independent cycle-by-cycle simulation.</p>
+        <pre><code>python3 -BS chip_replay.py --cross --lanes</code></pre>
+        <p class="foot">The worker reads <a href="chip-sector.txt">the launch program with address replay</a> or <a href="chip-flat.txt">the full-warp alternative</a>. The page loads <a href="chip-activity.json">measurements</a> separately. The browser and Lean agreed on every output field for 120 simulations.</p>
         <footer><a href="../">← MaaS Docs</a><a href="timing.html">Earlier timing study</a><a href="#top">Back to top ↑</a></footer>
       </section>
     </article>
