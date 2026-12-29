@@ -1,15 +1,15 @@
 const $=id=>document.getElementById('chip'+id)
 const fmt=n=>n.toLocaleString('en-US')
-const names={v_cutlass:'vLLM FP8 GEMM',v_blockmm:'vLLM block-scaled GEMM',fi_topk:'FlashInfer top-8',at_embedding:'PyTorch embedding',at_sum:'PyTorch sum',at_argmax:'PyTorch argmax',at_layernorm:'PyTorch LayerNorm',at_sdpa:'PyTorch SDPA',v_route:'vLLM MoE router',at_softmax:'PyTorch softmax',fi_rope:'FlashInfer RoPE',fi_rms:'FlashInfer RMSNorm',v_swiglu:'vLLM SwiGLU',at_add:'PyTorch add',at_gelu:'PyTorch GELU',v_combine:'vLLM MoE sum',at_silu:'PyTorch SiLU',fi_softmax:'FlashInfer softmax',at_mul:'PyTorch multiply',at_tanhgelu:'PyTorch GELU (tanh)',v_geglu:'vLLM GeGLU',fi_swiglu:'FlashInfer SwiGLU',v_tanhglu:'vLLM tanh GeGLU',at_logsoftmax:'PyTorch log-softmax',fi_merge:'FlashInfer merge states',v_rms:'vLLM RMSNorm',v_rope:'vLLM RoPE',v_cache:'vLLM cache write',v_block8:'vLLM group FP8',v_block_int8:'vLLM group INT8',v_dynamic8:'vLLM dynamic FP8',v_dynamic_int8:'vLLM dynamic INT8',v_fp8:'vLLM static FP8',v_int8:'vLLM static INT8',v_rms8:'vLLM RMSNorm + FP8',v_rmsdyn8:'vLLM RMSNorm + dynamic FP8',v_rmsblock8:'vLLM RMSNorm + group FP8',v_swiglu8:'vLLM SwiGLU + FP8',v_swiglublock8:'vLLM SwiGLU + group FP8'}
+const names={fi_mxmm:'FlashInfer MXFP8 GEMM',v_mla:'vLLM MLA decode',v_cutlass:'vLLM FP8 GEMM',v_blockmm:'vLLM block-scaled GEMM',fi_topk:'FlashInfer top-8',at_embedding:'PyTorch embedding',at_sum:'PyTorch sum',at_argmax:'PyTorch argmax',at_layernorm:'PyTorch LayerNorm',at_sdpa:'PyTorch SDPA',v_route:'vLLM MoE router',at_softmax:'PyTorch softmax',fi_rope:'FlashInfer RoPE',fi_rms:'FlashInfer RMSNorm',v_swiglu:'vLLM SwiGLU',at_add:'PyTorch add',at_gelu:'PyTorch GELU',v_combine:'vLLM MoE sum',at_silu:'PyTorch SiLU',fi_softmax:'FlashInfer softmax',at_mul:'PyTorch multiply',at_tanhgelu:'PyTorch GELU (tanh)',v_geglu:'vLLM GeGLU',fi_swiglu:'FlashInfer SwiGLU',v_tanhglu:'vLLM tanh GeGLU',at_logsoftmax:'PyTorch log-softmax',fi_merge:'FlashInfer merge states',v_rms:'vLLM RMSNorm',v_rope:'vLLM RoPE',v_cache:'vLLM cache write',v_block8:'vLLM group FP8',v_block_int8:'vLLM group INT8',v_dynamic8:'vLLM dynamic FP8',v_dynamic_int8:'vLLM dynamic INT8',v_fp8:'vLLM static FP8',v_int8:'vLLM static INT8',v_rms8:'vLLM RMSNorm + FP8',v_rmsdyn8:'vLLM RMSNorm + dynamic FP8',v_rmsblock8:'vLLM RMSNorm + group FP8',v_swiglu8:'vLLM SwiGLU + FP8',v_swiglublock8:'vLLM SwiGLU + group FP8'}
 const failure=message=>{$('Fail').hidden=false;$('Fail').textContent=String(message);$('Status').textContent='Unavailable'}
-const shape=x=>fmt(x.t)+' × '+fmt(x.d)
+const shape=x=>x.op==='v_mla'?'16 sequences · 48 tokens':x.op==='fi_mxmm'?'32 × 2,048 × 4,096':fmt(x.t)+' × '+fmt(x.d)
 const rowName=x=>names[x.op]+' · '+shape(x)
 const percent=n=>(n>0?'+':'')+n.toFixed(1)+'%'
 const ns=n=>fmt(n)+' ns'
 const summary=(text,label,value)=>text+'<dt>'+label+'</dt><dd>'+value+'</dd>'
 function plot(rows,index){
-  const x=t=>43+284*Math.log(t/64)/Math.log(300)
-  const y=t=>292-279*Math.log(t/64)/Math.log(300)
+  const x=t=>43+284*Math.log(t/64)/Math.log(400)
+  const y=t=>292-279*Math.log(t/64)/Math.log(400)
   let s='<title id="chipPlotText">Predicted time against measured time. Selected '+rowName(rows[index])+'</title>'
   for(const t of [100,250,500,1000,2000,4000,8000,16000]){
     s+='<path class="chip-grid" d="M'+x(t)+' 13V292M43 '+y(t)+'H327"/>'
@@ -55,7 +55,7 @@ function matrixView(rows){
   node('Figures').hidden=false
 }
 async function setup(){
-  const worker=new Worker(new URL('./chip-worker.mjs?v=59',import.meta.url),{type:'module'})
+  const worker=new Worker(new URL('./chip-worker.mjs?v=61',import.meta.url),{type:'module'})
   let rows=[],all=[],selected=''
   const labels=new Map()
   const buttons=[...document.querySelectorAll('[data-choice]')]
@@ -72,7 +72,7 @@ async function setup(){
     $('EstBar').style.width=100*x.ns/span+'%'
     $('ObsBar').style.width=100*x.y/span+'%'
     $('Miss').textContent=percent(x.error)+' relative error'
-    const info=[['Blocks × warps',fmt(x.grid)+' × '+x.w],['Warp instructions',fmt(x.issues)],['Sector requests',fmt(x.request_bytes/32)],['SM clock ticks',fmt(x.ticks)],['GPU samples',x.samples.length]]
+    const info=[[x.conditions?.includes('paired')?'Pairs × warps':'Blocks × warps',fmt(x.grid)+' × '+x.w],['Warp instructions',fmt(x.issues)],['Sector requests',fmt(x.request_bytes/32)],['SM clock ticks',fmt(x.ticks)],['GPU samples',x.samples.length]]
     if(x.footprint)info.splice(3,0,['Distinct sectors',fmt(x.footprint.union)])
     $('Facts').innerHTML=info.reduce((s,[k,v])=>summary(s,k,v),'')
     const notes=[x.primary?'Original target.':'Additional operator.']
@@ -93,7 +93,9 @@ async function setup(){
     if(guards.includes('radix'))notes.push('Fresh normal draws. The historical values are unavailable. Sector counts include per-thread stacks. The one-bit experiment below uses exact input words.')
     if(guards.includes('normal-sum'))notes.push('Each final sum must lie between 0.5 and 256. Includes an inferred log-sum-exp buffer and local stack slots.')
     if(guards.includes('bf16-peak'))notes.push('The dense BF16 peak gives a nominal 3 ticks per matrix instruction.')
-    if(guards.includes('tensor'))notes.push('Reduction length 2,048. Unit scales and 16 blocks. A failed phase test runs the fallback path. Sector equivalents include bulk transfers and stack accesses.')
+    if(x.op==='fi_mxmm')notes.push('Eight pairs of blocks. Only 32 of 256 rows have data. Out-of-range copies still count toward the barrier.')
+    if(x.op==='v_mla')notes.push('16 pairs of blocks. 128 heads. Each sequence has 48 live cache entries and four allocated pages. Assumes regular arithmetic. The model counts all stores, including repeated ones.')
+    if(guards.includes('tensor')&&!guards.includes('paired'))notes.push('Reduction length 2,048. Unit scales and 16 blocks. A failed phase test runs the fallback path. Sector equivalents include bulk transfers and stack accesses.')
     $('Condition').textContent=notes.join(' ')
     for(const [n,tr]of [...$('Body').rows].entries())tr.classList.toggle('picked',n===i)
     plot(rows,i)
@@ -125,6 +127,9 @@ async function setup(){
           const fp8=await fetch('./ring-observations.json?v=59')
           if(!fp8.ok)throw Error('Tensor observations missing')
           rows.push(...await fp8.json())
+          const pairs=await fetch('./cluster-observations.json?v=61')
+          if(!pairs.ok)throw Error('Paired launch observations missing')
+          rows.push(...await pairs.json())
         }
         labels.set(name,rows)
       }

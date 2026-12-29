@@ -47,7 +47,7 @@ function write(S,w,mask,i,vs){
     for(let j=0;j<i.out.length;j++)if(i.out[j]<400)S.r[k+i.out[j]]=vs[j]??-1
   }
 }
-function scalarStep(S,w,i,x,m,g){
+function scalarStep(S,w,i,x,m,g,held=false){
   const {op,args,out}=i,k=32*w*B
   if(marks.has(op))markStep(S,w,i,x,x.pc,m,g)
   else if(comb.has(op))collect(i,S.r,k,g)
@@ -65,7 +65,7 @@ function scalarStep(S,w,i,x,m,g){
       need(pred>=0,'branch predicate')
       if(pred)to=op==='exit'?S.end:read(S.r,k+l*B,args[0])
     }
-    need(to>=0&&(to>x.pc||m===full),'partial back edge')
+    need(to>=0&&(to>x.pc||m===full||held),'partial back edge')
     x.pcs[l]=to
   }
 }
@@ -310,3 +310,4 @@ export async function getRings(){
   if(!r.ok)throw Error('Missing tensor programs')
   return r.json()
 }
+export {zeros,array,bit,word,ext,key,mask,args,uniform,write,scalarStep,service,sectors}

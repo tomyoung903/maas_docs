@@ -1,8 +1,9 @@
-import {ring,getRings} from './ring.mjs?v=59'
+import {cluster,getClusters} from './cluster.mjs?v=61'
+import {ring,getRings} from './ring.mjs?v=61'
 import {parseMachine,simulate,matrixScenarios} from './chip.mjs?v=57'
 import {normal,getRadix} from './radix.mjs?v=59'
 const cache=new Map(),runs=new Map()
-let radix=null,tensors=null
+let radix=null,tensors=null,pairs=null
 async function inputs(variant){
   if(!cache.has(variant)){
     cache.set(variant,(async()=>{
@@ -30,6 +31,11 @@ self.onmessage=async({data})=>{
         if(!tensors)tensors=getRings()
         for(const p of await tensors){
           const {ticks,ns,w,grid,issues,request_bytes,conditions}=ring(p,mode==='stream')
+          results.push({ticks,ns,w,grid,issues,request_bytes,conditions})
+        }
+        if(!pairs)pairs=getClusters()
+        for(const p of await pairs){
+          const {ticks,ns,w,grid,issues,request_bytes,conditions}=cluster(p,mode)
           results.push({ticks,ns,w,grid,issues,request_bytes,conditions})
         }
       }
