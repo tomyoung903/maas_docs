@@ -15,6 +15,8 @@
   <link rel="stylesheet" href="grid.css">
   <link rel="stylesheet" href="admission.css">
   <script type="module" src="admission-ui.mjs"></script>
+  <link rel="stylesheet" href="flow.css">
+  <script type="module" src="flow-ui.mjs"></script>
   <link rel="stylesheet" href="radix.css">
   <link rel="stylesheet" href="ring.css?v=59">
   <link rel="stylesheet" href="cluster.css?v=61">
@@ -54,6 +56,7 @@
     <a href="#radix">One bit changes the work</a>
     <a href="#grid">When waves fail</a>
     <a href="#admission">Overlapping blocks</a>
+    <a href="#refill">Reusing a block slot</a>
     <a href="#history">Address history</a>
     <a href="#limits">What remains unknown</a>
     <a href="#evidence">Code and evidence</a>
@@ -620,6 +623,55 @@
           <p>The original binary was unavailable. In a rebuild of the same source, summing the proposed issue gaps gives 48 cycles plus 67 per iteration. Even if this rebuild matches the original, a single fixed offset leaves a worst error of at least <b>384 cycles</b> across these depths. That leaves a cost that changes with the work. It does not locate its cause.</p>
         </details>
         <p class="foot"><a href="admission-replay.zip" download>Download the CPU replay and Lean proofs</a> · <a href="admission-data.json">9,178 block records</a> · <a href="admission.mjs">Interval calculation</a></p>
+        <h3 id="refill">What happens if we let each SM keep going?</h3>
+        <p>Give each simulated SM its own issue queue. A block holds a slot until all its warps have exited and all its memory operations have completed. The next block can use that slot immediately. The control run has the same queues, program and memory rules, but waits for every SM to finish a wave.</p>
+        <div class="lab admission" aria-labelledby="refTitle">
+          <div class="labhead"><h3 id="refTitle">Reuse a block slot</h3><span id="refStatus" class="live" role="status">Waiting for input</span></div>
+          <div id="refReady" hidden>
+            <div class="ref-select">
+              <label>Launch<select id="refProgram"></select></label>
+              <button id="refRun">Run schedule</button>
+            </div>
+            <p id="refDesc" class="wave-note"></p>
+            <div class="wave-stats">
+              <div><span>Serial waves</span><strong id="refSerial">—</strong></div>
+              <div><span>Immediate reuse</span><strong id="refFlow">—</strong></div>
+              <div><span>B300 median</span><strong id="refActual">—</strong></div>
+            </div>
+            <p id="refCompare" class="adm-take"></p>
+            <div id="refChart" hidden>
+              <div class="ref-control">
+                <label for="refSm">Simulated SM <output id="refId" for="refSm"></output></label>
+                <input id="refSm" type="range" min="0" max="147" value="0">
+                <button id="refFirst">First replacement</button>
+              </div>
+              <figure class="ref-figure">
+                <div class="ref-key"><span>Initial block</span><span>Replacement</span><span>Last initial block leaves</span></div>
+                <svg id="refPlot" role="img" aria-labelledby="refCaption"></svg>
+                <figcaption class="wave-note" id="refCaption"></figcaption>
+              </figure>
+              <p id="refNote" class="wave-note"></p>
+            </div>
+          </div>
+          <div role="alert" id="refAlert" hidden></div>
+        </div>
+        <p>The model that admits blocks immediately predicts <b>shorter times on all seven launches</b>. That moves it farther from every one of the 217 recorded timings. Lean checks the comparison even if every observation moves independently by up to 39 ns. Allow 40 ns and a multiply trial can tie.</p>
+        <p>With all global accesses going through the streaming queue, mean absolute percentage error over these seven launches rose from <b>25.92% to 30.84%</b>. The earlier model, which also grouped SMs together, scored 25.67%. Holding every SM back can hide other missing costs. This experiment leaves open which costs the physical chip pays.</p>
+        <details><summary>What did the comparison hold fixed?</summary>
+          <p>The experiment covers the 57 inputs using the same instruction scheduler. Only seven require a second grid fill. For the other 50 the new block replacement rule makes no difference. The four launches with a separate tensor memory scheduler are outside this comparison. The overall error for these 57 inputs changed from 57.40% to 58.01%.</p>
+          <p>All blocks in each of the seven programs have the same vector of warp paths. Each simulated SM has four issue ports. A single streaming queue sees requests in grant order. We have assumed zero delay to allocate a block, zero propagation delay and an empty initial state. No time from the probe or library measurements sets a charge.</p>
+          <p>The browser runs the seven programs and checks the resulting times, work counts, admission times and block counts per SM against Lean. A separate C++ implementation steps through every clock tick for 57 launches under both local and streaming rules. The checks cover 114 schedules. The displayed times come from the saved runs. The chart appears after the browser reproduces the selected schedule.</p>
+        </details>
+        <p class="foot"><a href="flow-replay.zip" download>Download the CPU schedulers and sensitivity proof</a> · <a href="flow.mjs">Browser scheduler</a> · <a href="flow-results.json">All 57 streaming comparisons</a></p>
+        <h3 id="copywait">Whose copies does a warp wait for?</h3>
+        <p>In the comparison above, a copy wait held a warp until every earlier copy from its block had completed. NVIDIA defines ordinary <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#data-movement-and-conversion-instructions-cp-async-commit-group">asynchronous copy groups per thread</a>. Can we let a warp proceed once its own copies are ready?</p>
+        <p>We checked six FlashInfer RMSNorm launches. Between each copy and the next block barrier, we traced <b>884,736 reads of 32-bit words</b> at the copied addresses. Each came from the lane that wrote the word, after its wait. In two attention launches the corresponding reads came after a barrier. The address check says nothing about the values read.</p>
+        <p>Keeping the block barriers in place, we changed just the wait. Under the streaming rule, 624 of 1,344 waits could proceed with another warp’s copy still outstanding. The six RMSNorm forecasts dropped by 2 to 23 ns. Both attention forecasts stayed the same. Every one of these launches had a timing error greater than 1,000 ns before the change.</p>
+        <details><summary>How did we identify the waits?</summary>
+          <p>A small PTX program using a copy, a group commit and a wait for zero groups compiled for SM 10.3 to the same <code>LDGSTS</code>, <code>LDGDEPBAR</code> and <code>DEPBAR.LE SB0, 0</code> pattern. We checked the commit and wait positions on the executed paths. The simulation issues one instruction per warp and joins the active lanes. That mapping is a hypothesis.</p>
+          <p>Lean checks a conditional visibility argument. When each producer warp has waited for its earlier copies before reaching the block barrier, those copies are complete by the time any participant reads after that barrier. This does not establish the hardware cost of the wait.</p>
+        </details>
+        <p class="foot"><a href="wait-replay.zip" download>Download the copy probe, both schedulers and address checks</a></p>
       </section>
       <section id="history">
         <h2><span class="chapter">14</span> Same kernel, different history</h2>
