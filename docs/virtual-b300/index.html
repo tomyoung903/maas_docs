@@ -17,6 +17,9 @@
   <script type="module" src="tiles-ui.mjs"></script>
   <link rel="stylesheet" href="blocks.css">
   <script type="module" src="blocks-ui.mjs"></script>
+  <link rel="stylesheet" href="duels.css">
+  <script type="module" src="duels-ui.mjs"></script>
+  <script type="module" src="four-ui.mjs"></script>
   <link rel="stylesheet" href="admission.css">
   <script type="module" src="admission-ui.mjs"></script>
   <link rel="stylesheet" href="flow.css">
@@ -64,6 +67,8 @@
     <a href="#history">Address history</a>
     <a href="#tiles">Choosing an FP8 kernel</a>
     <a href="#gap">Testing a common delay</a>
+    <a href="#duels">vLLM or FlashInfer?</a>
+    <a href="#four">A four-block optimum</a>
     <a href="#limits">What remains unknown</a>
     <a href="#evidence">Code and evidence</a>
     <a class="back" href="#top">↑ &nbsp; Back to top</a>
@@ -825,14 +830,104 @@ python3 -BS blocks_replay.py --lean</code></pre>
         </details>
         <p class="foot"><a href="blocks-replay.zip" download>Blockwise replay and Lean proof</a> · <a href="blocks.mjs">Bound calculation</a> · <a href="blocks-results.json">Nine grids and 369 timings</a></p>
       </section>
+      <section id="duels">
+        <h2><span class="chapter">16</span> Right winner, wrong time</h2>
+        <p>At 736 rows, which rotary embedding kernel should we use? In serial waves, the model favors vLLM by 773 ns. Let each SM replace a finished block immediately and it favors FlashInfer by 792 ns. On one B300, FlashInfer won by <b>320 ns</b>.</p>
+        <p>We compared vLLM with FlashInfer on 95 matched inputs across rotary embedding (RoPE), RMSNorm and SwiGLU. Changing how memory requests enter the queue changed none of the predicted winners. Allowing a freed slot to take a new block changed <b>27 choices</b>, all for RoPE. Each switch corrected the prediction.</p>
+        <div class="lab" aria-labelledby="duelTitle">
+          <div class="labhead"><h3 id="duelTitle">Which library finishes first?</h3><span id="duelStatus" class="live" role="status">Reading paired runs</span></div>
+          <div id="duelReady" hidden>
+            <div class="duel-controls">
+              <label>Operation<select id="duelFamily"></select></label>
+              <label>Rows<select id="duelRows"></select></label>
+              <label>Memory service<select id="duelMemory"><option value="stream">Streaming through HBM</option><option value="local">Local only</option></select></label>
+            </div>
+            <div class="duel-options">
+              <button id="duelT736">736 · winner changes</button>
+              <button id="duelT2064">2,064 · smallest relative gap</button>
+              <button id="duelT2192">2,192 · reuse takes longer</button>
+            </div>
+            <figure>
+              <div class="duel-table">
+                <table>
+                  <thead><tr><th>Schedule</th><th>vLLM<br>ns</th><th>FlashInfer<br>ns</th><th class="duel-axis">← vLLM &nbsp; 0 &nbsp; FlashInfer →</th><th>Gap<br>ns</th><th>Faster</th></tr></thead>
+                  <tbody id="duelTimes"></tbody>
+                </table>
+              </div>
+              <figcaption>Gap equals vLLM time minus FlashInfer time. A positive bar favors FlashInfer. The shaded band spans every difference between the 41 measured times for each library.</figcaption>
+            </figure>
+            <p id="duelMove" class="duel-em"></p><p id="duelCall"></p>
+            <div class="duel-run">
+              <button class="primary" id="duelRun">Run both programs</button>
+              <span id="duelRunStatus" role="status"></span>
+            </div>
+            <p>Values above come from saved runs. Replay executes three schedules for each library in a local WebAssembly worker, then compares them with Lean. Large grids can take a minute. The worker sees the instruction paths and clock settings only.</p>
+            <details>
+              <summary>When does the first replacement issue?</summary>
+              <div class="duel-table">
+                <table><thead><tr><th>Kernel</th><th>All<br>blocks</th><th>Reused<br>slots¹</th><th>First new<br>issue</th><th>Last initial<br>exit</th><th>Warp<br>issues</th><th>Change<br>ns</th></tr></thead>
+                  <tbody id="duelCounts"></tbody>
+                </table>
+              </div>
+              <p>¹ Number of times a freed slot takes a new block. First new issue and last initial exit use core ticks. An exit here includes completion of pending work. The time change compares reuse with individual requests in serial waves.</p>
+            </details>
+            <h4>Results at every row count</h4>
+            <div class="duel-table">
+              <table><thead><tr><th>Correct choices</th><th>RoPE</th><th>RMSNorm</th><th>SwiGLU</th><th>All</th><th>Time error</th></tr></thead><tbody id="duelScores"></tbody></table>
+            </div>
+            <p>Time error averages the absolute percentage errors of all 190 kernel durations. Always choosing FlashInfer scores 95/95 on this sample and gives no estimate of time.</p>
+            <h4>How much timing error would erase the lead?</h4>
+            <div class="duel-noise">
+              <label for="duelAllowance">Error per observation <output id="duelError" for="duelAllowance"></output></label>
+              <input id="duelAllowance" type="range" min="0" max="400" value="111" step="1">
+              <button id="duelN111">111 ns</button><button id="duelN112">112 ns</button>
+            </div>
+            <p id="duelSafe" class="duel-em" aria-live="polite"></p>
+            <p id="duelWorst"></p><p id="duelNoise"></p>
+          </div>
+        </div>
+        <p><b>Ranking and timing disagree.</b> With streaming memory and individual requests, reuse increased mean timing error from 18.54% to 20.01%. It brought 72 forecasts closer to the measured median, moved 70 farther away and left 48 unchanged. The streaming model assumes all requests cross one FIFO link at peak rate. Local service removes that link. Neither rule predicts the contents of a cache.</p>
+        <p>FlashInfer won all 3,895 paired rounds. Even the slowest FlashInfer sample on each input beat the fastest vLLM sample on that input. This gives a test of the model’s timing and a precise margin for the observed ranking. To see winners actually change across shapes, try the <a href="#tiles">three-way FP8 comparison</a>.</p>
+        <details><summary>What did we vary and what did Lean check?</summary>
+          <p>Grouped waves issue a batch of requests from identical SMs at once. Individual requests keep the wave boundary but let each SM request memory separately. The third schedule keeps those individual requests and lets a freed slot take the next waiting block. All three use the same paths, initial placement and clock inputs. Each set of 190 launches represents 2,146,639,104 warp instructions.</p>
+          <p>The input width is 4,096. The study covers 32 row counts for RoPE and RMSNorm, and 31 for SwiGLU. The 224-row SwiGLU launch used an unavailable binary. Each timed value is the final GPU activity after five warm replays. Library order was randomized. Round zero was discarded. The measurements already existed when we built these clocks. We added the middle schedule after seeing the initial comparison.</p>
+          <p>Lean checks retirement conditions, event order and all 7,790 recorded durations. For each pair it checks the two relevant extrema and the ranks of the two medians. For arbitrary pairings of recorded samples, the exact threshold for independent relative errors is <b>9/1,025</b> (about 0.878%). For medians it is <b>5/217</b> (about 2.304%). Strict order holds below these thresholds. At equality a tie is possible. These results describe a perturbation of recorded values. They give no guarantee about the next run.</p>
+          <p>Python checks the Lean data against the observation file. An independent C++ clock steps through both schedules that issue individual requests. The browser replays the selected case in C compiled to WebAssembly. Agreement tests software consistency. The physical issue order, request routing, address translation and cache state are still unresolved.</p>
+        </details>
+        <p class="foot"><a href="duels-replay.zip" download>Download the three schedules, proofs and observations</a> · <a href="duels-results.json">All 95 comparisons</a></p>
+        <h3 id="four">Should the oldest ready warp always win?</h3>
+        <p>Here is a case small enough to solve exactly. Put four identical blocks on one simulated SM with two slots. Each block has a single warp. Its three shared-memory instructions occupy the common port for one, one and two ticks. The minimum gaps before the next instruction are two, three and three ticks. Exit takes one tick on the slot’s own issue port.</p>
+        <div class="lab" aria-labelledby="fourTitle">
+          <div class="labhead"><h3 id="fourTitle">One decision at tick 14</h3><span id="fourStatus" class="live" role="status"></span></div>
+          <div id="fourControls" class="duel-options" role="group" aria-label="Grant order"></div>
+          <figure>
+            <div class="duel-table"><svg id="fourDiagram" viewBox="0 0 720 198" role="img" aria-label="Memory grant schedule"></svg></div>
+            <figcaption>The three numbered rectangles use the shared port. X is the exit. A block leaves just after X. All times are simulated ticks.</figcaption>
+          </figure>
+          <p id="fourRead" aria-live="polite"></p>
+        </div>
+        <p><b>The minimum is 21 ticks.</b> Lean checks the greedy interpreter at 23 and two serial waves of 11 each. At tick 14, let D go first just once. The same grant and retirement functions reach 21. No change to the machine’s speed or to the programs is required.</p>
+        <details><summary>Why can’t any schedule finish in 20?</summary>
+          <p>Order the blocks by their first issue. The earliest a slot can open is tick 9. To open both slots we need two non-overlapping two-tick accesses, so the fourth block cannot start before 11. This puts the third and fourth blocks’ long accesses at 14 and 16 at the earliest.</p>
+          <p>To finish by 20 both long accesses must start by 16. Their only possible start ticks are 14 and 16. That forces C’s second instruction and D’s first onto the same port at 11. Only one fits.</p>
+          <p>If C’s long access goes ahead of D’s second instruction, D cannot issue that instruction before 16. Its last access then starts at 19 or later, putting completion at 23 or later. Lean proves this bound for any later choices. The example concerns the scheduling rule. It does not identify the cause of any measured timing difference.</p>
+        </details>
+        <p class="foot"><a href="Refill.lean">Read the Lean proof</a> · <a href="duels-replay.zip" download>Download the checker and independent search</a></p>
+      </section>
       <section id="limits">
-        <h2><span class="chapter">16</span> What remains unknown</h2>
+        <h2><span class="chapter">17</span> What remains unknown</h2>
         <p>The small integer example covers three implementations. The FP8 comparison uses three specific unit-scale programs. The library launches include reductions, activation functions, scaled matrix operations, and attention across two blocks. Neither experiment establishes a timing rule for Tensor Cores, persistent work queues, cross-block communication or arbitrary kernels.</p>
         <p>The typed instruction minimum and the issue inequalities are mathematical results. Interpreting the disassembly requires assumptions about the compiler, register pairs and memory layout. Connecting those transitions to a physical clock still requires scheduling, service, overlap and progress rules. The interpreter rejects instructions outside its supported fragment.</p>
         <aside class="note"><b>Correction to the earlier study.</b> The earlier 1.045% error came from a predictor that reused timings for each kernel. Its five-queue simulation alone averaged 44.85%. The <a href="timing.html#validation">earlier 30-operator study</a> remains available for comparison. The instruction interpreter above loads no historical kernel profiles.</aside>
       </section>
       <section id="evidence">
-        <h2><span class="chapter">17</span> Code and evidence</h2>
+        <h2><span class="chapter">18</span> Code and evidence</h2>
+        <div class="files"><a href="duels-replay.zip" download><span><strong>vLLM and FlashInfer</strong><small>Three schedulers · 190 launches · 7,790 observed durations</small></span><b>↓</b></a>
+          <a href="duels-results.json"><span><strong>Paired runs</strong><small>Medians, raw observations, issue counts and admission events</small></span><b>↗</b></a></div>
+        <p>Use Python to repeat the comparison. The second command checks the Lean proofs, including the four-block minimum. The third also compiles both clocks and replays the two kernels with a separate C++ cross-check for the individual-request schedules.</p>
+        <pre><code>python3 -BS duel_replay.py
+python3 -BS duel_replay.py --proofs
+python3 -BS duel_replay.py --family rope --rows 736 --run --cross</code></pre>
         <div class="files"><a href="tiles-replay.zip" download><span><strong>FP8 choice and proofs</strong><small>32 row counts · 96 launches · 3,936 observed times</small></span><b>↓</b></a>
           <a href="tiles.mjs"><span><strong>Tile scheduler</strong><small>One shared link, finite buffers and independent workers</small></span><b>↗</b></a></div>
         <p>Try a new row count with Python alone. The second command rebuilds Lean in an empty directory, checks all 288 schedules with a separate Python implementation and verifies the proof witnesses against the raw samples.</p>
