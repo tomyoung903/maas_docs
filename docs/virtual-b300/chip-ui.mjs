@@ -1,6 +1,6 @@
 const $=id=>document.getElementById('chip'+id)
 const fmt=n=>n.toLocaleString('en-US')
-const names={at_softmax:'PyTorch softmax',fi_rope:'FlashInfer RoPE',fi_rms:'FlashInfer RMSNorm',v_swiglu:'vLLM SwiGLU',at_add:'PyTorch add',at_gelu:'PyTorch GELU',v_combine:'vLLM MoE sum',at_silu:'PyTorch SiLU',fi_softmax:'FlashInfer softmax',at_mul:'PyTorch multiply',at_tanhgelu:'PyTorch GELU (tanh)',v_geglu:'vLLM GeGLU',fi_swiglu:'FlashInfer SwiGLU',v_tanhglu:'vLLM tanh GeGLU',at_logsoftmax:'PyTorch log-softmax'}
+const names={at_softmax:'PyTorch softmax',fi_rope:'FlashInfer RoPE',fi_rms:'FlashInfer RMSNorm',v_swiglu:'vLLM SwiGLU',at_add:'PyTorch add',at_gelu:'PyTorch GELU',v_combine:'vLLM MoE sum',at_silu:'PyTorch SiLU',fi_softmax:'FlashInfer softmax',at_mul:'PyTorch multiply',at_tanhgelu:'PyTorch GELU (tanh)',v_geglu:'vLLM GeGLU',fi_swiglu:'FlashInfer SwiGLU',v_tanhglu:'vLLM tanh GeGLU',at_logsoftmax:'PyTorch log-softmax',fi_merge:'FlashInfer merge states',v_rms:'vLLM RMSNorm',v_rope:'vLLM RoPE',v_cache:'vLLM cache write',v_block8:'vLLM group FP8',v_block_int8:'vLLM group INT8',v_dynamic8:'vLLM dynamic FP8',v_dynamic_int8:'vLLM dynamic INT8',v_fp8:'vLLM static FP8',v_int8:'vLLM static INT8',v_rms8:'vLLM RMSNorm + FP8',v_rmsdyn8:'vLLM RMSNorm + dynamic FP8',v_rmsblock8:'vLLM RMSNorm + group FP8',v_swiglu8:'vLLM SwiGLU + FP8',v_swiglublock8:'vLLM SwiGLU + group FP8'}
 const failure=message=>{$('Fail').hidden=false;$('Fail').textContent=String(message);$('Status').textContent='Unavailable'}
 const shape=x=>fmt(x.t)+' × '+fmt(x.d)
 const rowName=x=>names[x.op]+' · '+shape(x)
@@ -25,13 +25,15 @@ function plot(rows,index){
   $('Plot').innerHTML=s
 }
 async function setup(){
-  const worker=new Worker(new URL('./chip-worker.mjs',import.meta.url),{type:'module'})
-  let rows=[],observations
+  const worker=new Worker(new URL('./chip-worker.mjs?v=49',import.meta.url),{type:'module'})
+  let rows=[],all=[],selected=''
+  const labels=new Map()
   const buttons=[...document.querySelectorAll('[data-choice]')]
   function select(i){
     const x=rows[i]
     if(!x)return
     $('Case').value=i
+    selected=rowName(x)
     buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.choice===x.op+':'+x.t)))
     $('Label').textContent=rowName(x)
     $('Prediction').textContent=ns(x.ns)
@@ -40,15 +42,26 @@ async function setup(){
     $('EstBar').style.width=100*x.ns/span+'%'
     $('ObsBar').style.width=100*x.y/span+'%'
     $('Miss').textContent=percent(x.error)+' relative error'
-    const info=[['Blocks × warps',fmt(x.grid)+' × '+x.w],['Warp instructions',fmt(x.issues)],['Global sectors',fmt(x.request_bytes/32)],['SM clock ticks',fmt(x.ticks)],['GPU samples',x.samples.length]]
+    const info=[['Blocks × warps',fmt(x.grid)+' × '+x.w],['Warp instructions',fmt(x.issues)],['Sector requests',fmt(x.request_bytes/32)],['SM clock ticks',fmt(x.ticks)],['GPU samples',x.samples.length]]
+    if(x.footprint)info.splice(3,0,['Distinct sectors',fmt(x.footprint.union)])
     $('Facts').innerHTML=info.reduce((s,[k,v])=>summary(s,k,v),'')
-    $('Condition').textContent=(x.primary?'Primary operator. ':'Additional operator. ')+(x.regular?'Assumes no slow division path.':'No fast-division assumption.')
+    const notes=[x.primary?'Original target.':'Additional operator.']
+    if(x.regular)notes.push('Assumes regular arithmetic.')
+    if(x.synthetic)notes.push('Assumes synthetic index values.')
+    if(x.split)notes.push(fmt(x.split)+' split warps.')
+    const guards=x.conditions||[]
+    if(guards.includes('exp1..252'))notes.push('Exponent field 1–252.')
+    if(guards.includes('abs<=448'))notes.push('Magnitude ≤ 448 after clipping.')
+    if(guards.includes('half=8'))notes.push('Assumes packed half literal order.')
+    if(guards.includes('full-direct'))notes.push('Direct branch.')
+    if(guards.includes('full-collective'))notes.push('Collective branch.')
+    $('Condition').textContent=notes.join(' ')
     for(const [n,tr]of [...$('Body').rows].entries())tr.classList.toggle('picked',n===i)
     plot(rows,i)
   }
   const key=()=>$('Lanes').value+'.'+$('Mode').value
   function refresh(){
-    $('Status').textContent='Simulating 30 launches…'
+    $('Status').textContent='Running the scheduler…'
     $('Fail').hidden=true
     $('Result').hidden=true
     $('Case').disabled=true
@@ -60,33 +73,46 @@ async function setup(){
       if(data.key!==key())return
       if(data.error)throw Error(data.error)
       // Only the UI obtains validation data, after the worker has finished.
-      if(!observations){
-        const r=await fetch('./chip-activity.json')
+      const variant=data.key.split('.')[0]
+      const name=['joint','alt'].includes(variant)?variant:'activity'
+      if(!labels.has(name)){
+        const r=await fetch('./chip-'+name+'.json')
         if(!r.ok)throw Error('Could not load validation data')
-        observations=await r.json()
+        labels.set(name,await r.json())
       }
+      const observations=labels.get(name)
       if(data.key!==key())return
       if(observations.length!==data.results.length)throw Error('Incomplete comparison')
-      rows=data.results.map((result,i)=>{
+      all=data.results.map((result,i)=>{
         const x=observations[i]
         const sample=[...x.samples].sort((a,b)=>a-b)
         const y=sample[Math.floor(sample.length/2)]
         return {...x,...result,y,error:100*(result.ns/y-1)}
       })
-      if(!$('Case').options.length){
-        for(const [i,x]of rows.entries())$('Case').add(new Option(rowName(x),i))
-        $('Case').value=rows.findIndex(r=>r.op==='at_add')
-      }
+      present()
+    }catch(e){failure(e)}
+  }
+  function present(){
+      if(!all.length)return
+      rows=all.filter(x=>$('Subset').value==='all'||x.primary)
+      if(!rows.length)throw Error('Empty comparison')
+      $('Case').replaceChildren()
+      for(const [i,x]of rows.entries())$('Case').add(new Option(rowName(x),i))
+      let index=rows.findIndex(r=>rowName(r)===selected)
+      if(index<0)index=Math.max(0,rows.findIndex(r=>r.op==='at_add'))
+      $('Case').value=index
+      for(const b of buttons)b.hidden=!rows.some(r=>r.op+':'+r.t===b.dataset.choice)
+      $('List').textContent='See all '+rows.length+' launches'
       $('Body').innerHTML=rows.map((r,i)=>'<tr><td><button data-i="'+i+'">'+names[r.op]+'</button></td><td>'+shape(r)+'</td><td>'+fmt(r.ns)+'</td><td>'+fmt(r.y)+'</td><td>'+percent(r.error)+'</td></tr>').join('')
       $('Error').textContent=(rows.reduce((a,x)=>a+Math.abs(x.error),0)/rows.length).toFixed(2)+'%'
       $('Within').textContent=rows.filter(x=>Math.abs(x.error)<=10).length+' / '+rows.length
       $('Low').textContent=rows.filter(x=>x.ns<x.y).length+' / '+rows.length
-      $('Status').textContent='30 launches · 15 operators'
+      $('Status').textContent=rows.length+' launches · '+new Set(rows.map(r=>r.op)).size+' operators'
       $('Case').disabled=false
       $('Result').hidden=false
-      select(+$('Case').value)
-    }catch(e){failure(e)}
+      select(index)
   }
+  $('Subset').onchange=()=>{if(!$('Case').disabled)present()}
   $('Case').onchange=()=>select(+$('Case').value)
   for(const el of [$('Lanes'),$('Mode')])el.onchange=refresh
   for(const el of [$('Plot'),$('Body')])el.onclick=e=>{

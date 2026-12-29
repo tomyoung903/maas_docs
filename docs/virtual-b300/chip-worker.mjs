@@ -4,7 +4,7 @@ self.onmessage=async({data})=>{
   const [variant,mode]=data
   const key=variant+'.'+mode
   try{
-    if(!['sector','flat'].includes(variant)||!['stream','local'].includes(mode))throw Error('Bad scenario')
+    if(!['joint','alt','sector','flat'].includes(variant)||!['stream','local'].includes(mode))throw Error('Bad scenario')
     if(!cache.has(variant)){
       const r=await fetch('./chip-'+variant+'.txt')
       if(!r.ok)throw Error('Launch descriptions unavailable')

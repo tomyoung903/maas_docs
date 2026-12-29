@@ -65,3 +65,29 @@ git diff --exit-code -- "$pages"/*.zip
 ```
 
 The Lean checks require 4.37.1. All other checks are independent of Lean. Serve the docs directory over HTTP to try the browser UI. No remote simulation endpoint is used.
+
+## Full launches and controlled histories
+
+The default comparison has 49 launch shapes. The alternative branch applies to two of those shapes. The old 30-launch variants remain available for direct comparison on their original subset. A Web Worker runs only the anonymous machine programs. The UI joins individual durations after the scheduler returns. The history experiment uses the wave tables for prediction before loading its own observation file. Neither path fits durations.
+
+From the repository root, the public checks run without a GPU.
+
+```sh
+scratch=$(mktemp -d)
+pages=docs/virtual-b300
+unzip -q "$pages/joint-replay.zip" -d "$scratch/joint"
+unzip -q "$pages/history.zip" -d "$scratch/history"
+node tools/virtual_b300/check-joint.mjs "$scratch/joint"
+node tools/virtual_b300/check-history.mjs "$scratch/history"
+python3 -BS "$scratch/joint/joint_replay.py" --score-only
+python3 -BS "$scratch/history/history_replay.py" --score-only
+```
+
+For the complete clean rebuild use Lean 4.37.1 with leanc and run each command from its extracted directory.
+
+```sh
+(cd "$scratch/joint" && python3 -BS joint_replay.py --cross --lanes)
+(cd "$scratch/history" && python3 -BS history_replay.py --cross --all)
+```
+
+The data export requires the original private research workspace as input. Pass its absolute path to `joint_export.py` and `history_export.py`. Public archives contain abstract programs, synthetic tensor addresses, proof sources, reference outputs and timing samples. They exclude cluster logs, raw symbols, tensor contents and machine identifiers.
