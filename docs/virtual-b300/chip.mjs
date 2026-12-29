@@ -27,12 +27,19 @@ export function parseMachine(text){
   check(sms&&clock&&rate,'chip')
   const launches=[]
   while(i<rows.length){
-    const [w,grid,k,h]=take('K'),programs=[],waves=[]
+    const [w,grid,k,h,cluster=0]=take('K'),programs=[],waves=[]
+    check(!cluster||([2,4].includes(cluster)&&h===1&&w===8),'exchange layout')
     let seen=0
     check(w>0&&w<=32&&grid&&k&&h,'shape')
     for(let j=0;j<k;j++){
       const [n]=take('P'),path=[]
-      for(let a=0;a<n;a++)path.push(unpack(row()))
+      for(let a=0;a<n;a++){
+        const fields=row()
+        check(fields.length===(cluster?6:5),'fields')
+        const instr=unpack(fields)
+        if(cluster)instr.action=fields[5]
+        path.push(instr)
+      }
       check(path.length,'empty path')
       programs.push(path)
     }
@@ -50,12 +57,13 @@ export function parseMachine(text){
       waves.push(groups)
     }
     check(grid===seen,'grid')
-    launches.push({sms,clock,bus,mem,rate,w,grid,programs,waves})
+    launches.push({sms,clock,bus,mem,rate,w,grid,programs,waves,cluster})
   }
   return launches
 }
 
-export function simulate(input,mode='stream',observe=null){
+export function simulate(input,mode='stream',observe=null,protocol=null){
+  check(!!protocol===!!input.cluster,'wrong protocol')
   check(mode==='stream'||mode==='local','mode')
   const {sms,clock,rate,programs,w,waves}=input
   let issues=0,bytes=0,barriers=0,ticks=0,events=0,tail=0
@@ -135,12 +143,19 @@ export function simulate(input,mode='stream',observe=null){
         }
       }
       last=t
-      refresh(g)
+      if(protocol){
+        const remoteEnd=protocol.step(groups,g,v,j,t)
+        drain=Math.max(drain,remoteEnd)
+        // Other SMs can become eligible as a consequence of this grant.
+        if(j.action==='enroll'||j.action.startsWith('send'))groups.forEach(refresh)
+        else refresh(g)
+      }else refresh(g)
       drain=Math.max(drain,end)
       events++
       visits+=g.copies
       traffic+=b
     }
+    if(protocol)protocol.credit=queue
     const duration=Math.max(last+1,drain)
     check(expected===visits&&visits<=4*sms*(last+1)&&groups.every(g=>g.arrivals.every(v=>v===0)),'port or barrier')
     check(mode==='local'||duration>=Math.ceil(traffic*clock/rate),'link')

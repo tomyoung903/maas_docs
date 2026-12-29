@@ -8,9 +8,11 @@ cases=json.loads(zlib.decompress(static))['cases']
 measured=[*json.loads((WEB/'chip-full.json').read_bytes()),
     json.loads((WEB/'radix-normal.json').read_bytes()),
     *json.loads((WEB/'ring-observations.json').read_bytes()),
-    *json.loads((WEB/'cluster-observations.json').read_bytes())]
+    *json.loads((WEB/'cluster-observations.json').read_bytes()),
+    *json.loads((WEB/'chip-nine.json').read_bytes()),
+    *json.loads((WEB/'chip-exchange.json').read_bytes())]
 covered={r['case']:r for r in measured}
-assert len(covered)==len(measured)==61
+assert len(covered)==len(measured)==72
 original={r['op']for r in covered.values()if r['primary']}
 from score_fabric import PRIMARY
 assert len(original)==30 and set(PRIMARY)==original
@@ -25,7 +27,7 @@ for j,case in enumerate(cases):
     record.update(primary=case['op']in original,scored=j in covered,
         launches=[{k:n[k]for k in ('block','grid','cluster')}for n in case['nodes']])
     records.append(record)
-for subset,n,ops,runs,ok in [(records,82,44,86,61),([r for r in records if r['primary']],53,30,57,41)]:
+for subset,n,ops,runs,ok in [(records,82,44,86,72),([r for r in records if r['primary']],53,30,57,43)]:
     summary=(len(subset),len({x['op'] for x in subset}),sum(len(x['launches'])for x in subset),sum(x['scored']for x in subset))
     assert summary==(n,ops,runs,ok)
     print('cases, operators, launches, scored',summary)

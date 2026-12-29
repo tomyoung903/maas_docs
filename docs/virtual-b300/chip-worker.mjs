@@ -1,6 +1,7 @@
+import {vary} from './exchange.mjs?v=72'
 import {cluster,getClusters} from './cluster.mjs?v=61'
 import {ring,getRings} from './ring.mjs?v=61'
-import {parseMachine,simulate,matrixScenarios} from './chip.mjs?v=57'
+import {parseMachine,simulate,matrixScenarios} from './chip.mjs?v=72'
 import {normal,getRadix} from './radix.mjs?v=59'
 const cache=new Map(),runs=new Map()
 let radix=null,tensors=null,pairs=null
@@ -38,6 +39,10 @@ self.onmessage=async({data})=>{
           const {ticks,ns,w,grid,issues,request_bytes,conditions}=cluster(p,mode)
           results.push({ticks,ns,w,grid,issues,request_bytes,conditions})
         }
+        const extra=await inputs('nine')
+        for(const p of extra)results.push({...simulate(p,mode),grid:p.grid,w:p.w})
+        const soft=await inputs('exchange')
+        for(const p of soft)results.push(vary(p,mode))
       }
       runs.set(key,results)
     }
