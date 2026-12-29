@@ -285,6 +285,11 @@ function correct(op,c,pr,y){
   const target=v+f*(w-v)+gain*((unit(b)-unit(a))/k-f)
   return y+.73*clip(target-y,-.15*y,.15*y)
 }
+export function simulate(model,op,t,d,trace=false){
+  const x=describe(model,op,t,d), g=shape(x,model), raw=execute(model.hw,x,g,trace)
+  return {predicted:raw.us,x,g,raw}
+}
+
 export function forecast(model,op,t,d,trace=false){
   const x=describe(model,op,t,d), g=shape(x,model), raw=execute(model.hw,x,g,trace)
   const base=baseModel(x,g,model,raw), z=model.cohort[op],pr=z?.profile?.[d]

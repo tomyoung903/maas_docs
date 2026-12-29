@@ -1,4 +1,4 @@
-import {forecast,top8,traffic,WIDTHS,resources} from './engine.mjs'
+import {simulate,top8,traffic,WIDTHS,resources} from './engine.mjs?v=2'
 
 const $=id=>document.getElementById(id)
 const put=(id,s)=>{$(id).textContent=s}
@@ -67,7 +67,7 @@ let curves=new Map()
 function curve(op,d){
   const key=op+d
   if(!curves.has(key)){
-    const points=slots(511,i=>[32+16*i,forecast(device,op,32+16*i,d).predicted])
+    const points=slots(511,i=>[32+16*i,simulate(device,op,32+16*i,d).predicted])
     const reference=observed.warm.filter(r=>r[0]===op&&r[2]===d)
     curves.set(key,{points,reference})
   }
@@ -127,10 +127,10 @@ function drawStep(){
   chart('clock',171,'Simulated service in the selected round. The right column gives each charge.',bars)
   put('detail','Slot '+(q.slot+1)+' of '+g.slots+' · selected round only')
   put('service','Issue at '+us(q.issued)+' µs. The last queue finishes at '+us(end)+' µs. The slot is free at '+us(q.done)+' µs.')
-  put('stepnote','Raw schedule for all rounds including '+us(raw.launch+raw.tail)+' µs of modeled overhead gives '+dur(raw.us)+'. The calibrated forecast is '+dur(main.predicted)+'. The map shows counts. SM positions are schematic.')
+  put('stepnote','Raw schedule for all rounds including '+us(raw.launch+raw.tail)+' µs of modeled overhead gives '+dur(raw.us)+'. The map shows counts. SM positions are schematic.')
 }
 function setCase(op,t,d){
-  const out=forecast(device,op,t,d,true)
+  const out=simulate(device,op,t,d,true)
   const r=warm.get(warmKey(op,t,d))
   main=out
   const {x,g,predicted:y}=out,s=x.s
@@ -155,7 +155,7 @@ function setCase(op,t,d){
    'No held-out test here for '+size(t,d)+'. Choose a measured point to compare with hardware.')
   const query=new URLSearchParams({op,t,d})
   $('caseLink').href='?'+query+'#run'
-  put('command','python vb300.py '+op+' --rows '+t+' --width '+d)
+  put('command','python vb300.py '+op+' --rows '+t+' --width '+d+' --detail')
   put('shapeTitle',label(op)+' · '+size(t,d)+' · '+x.nodes.length+(x.nodes.length===1?' launch':' launches, showing the main one'))
   html('geometry',[stat('Blocks',fmt(g.grid)),stat('Jobs',fmt(g.jobs)),stat('Threads / block',fmt(g.threads)),
     stat('Slots / SM',g.slots),stat('Round width',g.width),stat('Waves',fmt(g.waves))].join(''))

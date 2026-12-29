@@ -10,7 +10,7 @@
   <link rel="modulepreload" href="engine.mjs">
   <link rel="preload" href="device.json" as="fetch" crossorigin>
   <link rel="icon" href="mark.svg" type="image/svg+xml">
-  <script type="module" src="article.mjs"></script>
+  <script type="module" src="article.mjs?v=2"></script>
 </head>
 <body id="top">
 <a class="skip" href="#run">Skip to the simulator</a>
@@ -40,7 +40,7 @@
         <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 29 December 2026</div>
         <h1>Building a <em>virtual</em> B300</h1>
         <p class="deck">Can we predict a kernel’s runtime before it reaches the GPU? Try the simulator against measurements from one NVIDIA B300.</p>
-        <p class="abstract">On <b>30 familiar operators at 36 new shapes</b>, the calibrated model averaged <b>1.045% absolute percentage error</b>. Its worst miss was <b>13.24%</b>. Try a shape below, then change what happened before the launch or which rows ran first.</p>
+        <p class="abstract">The five-queue simulator averaged <b>44.85% absolute error</b> across 1,080 tests on 30 implementations. Only <b>26</b> predictions landed within 3%. An earlier version of this page led with a much smaller error from reusing timings for each kernel. That comparison is <a href="#validation">reported separately</a>.</p>
       </div>
       <noscript><p class="warning">The article and downloads work without JavaScript. Enable JavaScript to run the models here.</p></noscript>
       <p class="warning" id="failure" role="alert" hidden></p>
@@ -55,23 +55,23 @@
           </form>
           <div id="casehelp" class="hint">Rows from 32 to 8,192 in steps of 16. All times are per operation.</div>
           <div class="metrics" aria-live="polite" aria-atomic="true">
-            <div><span>Calibrated forecast</span><strong id="guess" class="accent">—</strong></div>
+            <div><span>Simulated time</span><strong id="guess" class="accent">—</strong></div>
             <div><span>Measured median</span><strong id="actual">—</strong></div>
             <div><span>Absolute error</span><strong id="delta">—</strong></div>
           </div>
-          <div class="chart-head"><span id="trendTitle">Runtime by row count</span><span class="key"><b class="swatch forecast"></b>Model <b class="swatch dot"></b>B300</span></div>
+          <div class="chart-head"><span id="trendTitle">Runtime by row count</span><span class="key"><b class="swatch forecast"></b>Simulation <b class="swatch dot"></b>B300</span></div>
           <div class="plot" id="trend"></div>
           <input id="sweepRows" class="slider" aria-label="Simulate a different row count" type="range" min="32" max="8192" step="16" value="1344">
           <div class="hint" id="sampleNote">Drag to predict another shape. The dots come from the held-out test.</div>
           <div class="shortcut">
             <span>Try</span><button class="preset" data-op="v_cutlass" data-t="1344" data-d="4096">FP8 multiply</button>
             <button class="preset" data-op="at_sdpa" data-t="304" data-d="3072">Split attention</button>
-            <button class="preset" data-op="at_sum" data-t="5472" data-d="7168">Largest miss</button>
+            <button class="preset" data-op="at_argmax" data-t="224" data-d="7168">Largest miss</button>
             <button type="button" id="nextSample">Next measured shape →</button>
           </div>
           <div class="cmdrow"><code id="command">python vb300.py v_cutlass --rows 1344 --width 4096</code><a id="caseLink" href="?op=v_cutlass&amp;t=1344&amp;d=4096#run">Link to case</a></div>
         </div>
-        <p>For the opening example, the model predicts <strong>12.657 µs</strong> for a matrix multiply with 1,344 rows. The measured median was <strong>12.672 µs</strong>. Yet the uncalibrated schedule predicts only <strong>9.218 µs</strong>. What closes the gap?</p>
+        <p>The simulator gives <strong>9.218 µs</strong> for the opening matrix multiply. The B300 took <strong>12.672 µs</strong>. The simulator underestimates the time by 27.3%. Step through the two rounds below to see how it arrives at that estimate.</p>
         <p>We followed the approach in Theoric’s <a href="https://theoric.com/blog/building_virtual_hardware_for_real_performance/#y1-simt-an-extremely-simple-virtual-gpu">Building Virtual Hardware for Real Performance</a>. Start with rules small enough to reason about, then look for experiments that could break them. Here the observation we want to predict is the span from the first GPU activity to the last completion in a warm, isolated CUDA Graph replay.</p>
       </section>
 
@@ -120,19 +120,19 @@
           </table></div>
           <p>The model reuses packing limits from probes on production kernels and treats queue rates as estimates of throughput. Clock variation, register allocation granularity and a different access pattern can break that approximation. The copy rate includes cache effects. The L2 capacity alone does not give the transition between reuse and streaming.</p>
         </details>
-        <h3>From a schedule to a forecast</h3>
-        <p>A simple model can count the work and still charge the wrong price for it. We fit rates to prior measurements, combine estimates from nearby sizes and similar launches, and account for changes in active blocks and memory footprint. Matrix operations also use previous timings for the same tile geometry when available.</p>
-        <p>The line in the simulator includes these corrections. The five clocks above show the earlier calculation. They help explain how the estimate is built, but their end time can differ substantially from the forecast.</p>
+        <h3>What the earlier result measured</h3>
+        <p>We previously displayed <b>12.657 µs</b> for this example. A run with 1,536 rows took 12.673 µs and used the same 192 blocks. The earlier predictor gave that measurement <b>92% weight</b> and a fitted estimate of 12.471 µs the remaining 8%. The five queues alone do not explain that agreement.</p>
+        <p>That predictor had separate fits for <b>31 implementations</b>, with <b>186 width profiles</b> and <b>3,411 reference timings</b>. Its 1.045% mean error measures how well it predicts new shapes of familiar kernels. The simulator above uses only the schedule. The row-order, memory and implementation-choice experiments below have separate fitted models.</p>
       </section>
 
       <section id="validation">
         <h2><span class="chapter">02</span> How close is it?</h2>
-        <p>We froze the code, forecasts and launch descriptions before running the test on a single B300 SXM6 AC. The forecast received only a name and two dimensions. All 1,116 launch descriptions matched the captured graphs, including 36 cases for an extra softmax implementation. We kept that extra operator out of the primary score.</p>
+        <p>We fixed the launch descriptions and the historical predictor before running the shape test on a single B300 SXM6 AC. All 1,116 launch descriptions matched the captured graphs, including 36 cases for an extra softmax implementation. We kept that extra operator out of the primary score. The test held out shapes. The same kernels had already been measured.</p>
         <figure class="lab">
           <div class="labhead"><h3>Every held-out prediction</h3><span class="tag">Measured sample</span></div>
           <div class="pair">
             <label>Operator<select id="filter"><option value="all">All 30 primary operators</option></select></label>
-            <label>Estimator<select id="estimator"><option value="4">Calibrated model</option><option value="7">Earlier model</option><option value="6">Linear interpolation</option><option value="5">Raw schedule</option></select></label>
+            <label>Estimator<select id="estimator"><option value="5">Five-queue simulator</option><option value="4">Per-kernel fit + timings</option><option value="7">Earlier per-kernel fit</option><option value="6">Linear interpolation</option></select></label>
           </div>
           <div id="scatter" class="plot"></div>
           <div class="hint" id="scatterHint">Select a dot to inspect its shape. The diagonal marks exact agreement.</div>
@@ -145,19 +145,19 @@
             <caption>Same 1,080 cases, different estimates</caption>
             <thead><tr><th>Estimator</th><th>Mean error</th><th>Median</th><th>Within 3%</th><th>Worst</th></tr></thead>
             <tbody>
-              <tr><td>Raw schedule</td><td>44.85%</td><td>45.49%</td><td>26</td><td>92.59%</td></tr>
+              <tr class="emph"><td>Five-queue simulator</td><td>44.85%</td><td>45.49%</td><td>26</td><td>92.59%</td></tr>
               <tr><td>Linear interpolation</td><td>1.77%</td><td>0.76%</td><td>898</td><td>27.44%</td></tr>
-              <tr><td>Earlier model</td><td>1.579%</td><td>1.03%</td><td>916</td><td>11.62%</td></tr>
-              <tr class="emph"><td>Calibrated model</td><td>1.045%</td><td>0.609%</td><td>1,013</td><td>13.24%</td></tr>
+              <tr><td>Earlier per-kernel fit</td><td>1.579%</td><td>1.03%</td><td>916</td><td>11.62%</td></tr>
+              <tr><td>Per-kernel fit + timings</td><td>1.045%</td><td>0.609%</td><td>1,013</td><td>13.24%</td></tr>
             </tbody>
           </table>
         </div>
-        <p>The revised model reduced mean error while making the largest miss worse. At 5,472 × 7,168 it expected a PyTorch sum to take 9.713 µs. The GPU took 8.577 µs. At 2,704 × 8,192 it underestimated layer normalization by 4.62 µs.</p>
+        <p>The simulator missed most on PyTorch argmax at 224 × 7,168. It predicted 1.703 µs for a measured 22.976 µs. The per-kernel predictor missed most on PyTorch sum at 5,472 × 7,168. It predicted 9.713 µs for a measured 8.577 µs.</p>
         <aside class="note"><b>What changes for a new kernel?</b> On a separate test of 13 unfamiliar implementations, a transfer model using launch metadata averaged <strong>14.19%</strong> error over 208 cases. On the 104-case calibration subset, adding five reference timings per implementation cut the mean from 15.28% to 2.99%. The worst miss there was still 26.95%.</aside>
         <details><summary>How we timed and scored each replay</summary>
           <p>We captured one operation per graph, checked the output, replayed it on the same buffers and synchronized the stream between replays. We discarded three preliminary traces and used the median of 31 GPU activity spans. Capture, compilation, host waiting and the cost of forecasting are excluded.</p>
-          <p>The main test spans six widths and six row-count bands. Two attention cases launched a second kernel. Replacing attention with the extra FlashInfer softmax produces a set of 1,080 single-launch cases with 1.03% mean error.</p>
-          <p>For each case we divide the absolute difference between prediction and median by that median. We average those percentages with equal weight. An operator that takes 2 µs counts as much as one that takes 200 µs. The average absolute difference in time was 0.430 µs.</p>
+          <p>The main test spans six widths and six row-count bands. Two attention cases launched a second kernel. Replacing attention with the extra FlashInfer softmax produces a set of 1,080 single-launch cases with 1.03% mean error for the per-kernel predictor.</p>
+          <p>For each case we divide the absolute difference between prediction and median by that median. We average those percentages with equal weight. An operator that takes 2 µs counts as much as one that takes 200 µs. The average absolute difference was 23.566 µs for the simulator and 0.430 µs for the per-kernel predictor.</p>
         </details>
       </section>
       <section id="wall">
@@ -259,11 +259,11 @@
       </section>
       <section id="evidence">
         <h2><span class="chapter">08</span> Reproduce the results</h2>
-        <p>All three interactive estimates run in this tab. The browser and Python implementations agree on the warm forecasts for all 95,046 supported inputs. The measurements are loaded separately. No request is sent to a GPU when you change a control.</p>
-        <div class="files"><a href="virtual-b300.zip" download><span><strong>Offline simulator</strong><small>Python 3.12 · standard library · ZIP</small></span><b>↓</b></a>
+        <p>All three interactive estimates run in this tab. The browser and Python implementations agree on the warm forecasts for all 95,046 supported inputs. The test measurements are separate. The historical predictor includes earlier training measurements. In the Python package, use the <code>engine.us</code> field of <code>--detail</code> for the simulator. The top-level <code>predicted_us</code> value uses the per-kernel fit. No request is sent to a GPU when you change a control.</p>
+        <div class="files"><a href="virtual-b300.zip" download><span><strong>Simulator and historical fits</strong><small>Python 3.12 · standard library · ZIP</small></span><b>↓</b></a>
           <a href="evidence.zip" download><span><strong>Evidence and proofs</strong><small>CSV tables · Lean 4.37.1 · ZIP</small></span><b>↓</b></a></div>
         <p>Extract the simulator, open a terminal in the extracted folder and try these examples.</p>
-        <pre><code>python vb300.py v_cutlass --rows 1344 --width 4096
+        <pre><code>python vb300.py v_cutlass --rows 1344 --width 4096 --detail
 python after_traffic.py at_sum --rows 3888 --sweep 32 32 --sweep 0 32
 python rank_model.py --width 4096 --pairs examples/rank-pairs.json
 python check_kit.py</code></pre>
