@@ -15,6 +15,8 @@
   <link rel="stylesheet" href="grid.css">
   <link rel="stylesheet" href="tiles.css">
   <script type="module" src="tiles-ui.mjs"></script>
+  <link rel="stylesheet" href="blocks.css">
+  <script type="module" src="blocks-ui.mjs"></script>
   <link rel="stylesheet" href="admission.css">
   <script type="module" src="admission-ui.mjs"></script>
   <link rel="stylesheet" href="flow.css">
@@ -61,6 +63,7 @@
     <a href="#refill">Reusing a block slot</a>
     <a href="#history">Address history</a>
     <a href="#tiles">Choosing an FP8 kernel</a>
+    <a href="#gap">Testing a common delay</a>
     <a href="#limits">What remains unknown</a>
     <a href="#evidence">Code and evidence</a>
     <a class="back" href="#top">↑ &nbsp; Back to top</a>
@@ -782,6 +785,45 @@ B     2,048 × 4,096 ×  9  =   75,497,472 bytes
           <p>Tile shapes and launch choices follow <a href="https://github.com/vllm-project/vllm/blob/5443de9e975463966b139b7d0432f074b3f0cfc2/csrc/quantization/w8a8/cutlass/c3x/scaled_mm_blockwise_sm100_fp8_dispatch.cuh">vLLM blockwise dispatch</a>, <a href="https://github.com/vllm-project/vllm/blob/5443de9e975463966b139b7d0432f074b3f0cfc2/csrc/quantization/w8a8/cutlass/c3x/scaled_mm_sm100_fp8_dispatch.cuh">vLLM axis dispatch</a> and <a href="https://github.com/flashinfer-ai/flashinfer/blob/63fc08d161e2e1fc0627d95c28ddc8fcd6ff60bd/flashinfer/gemm/kernels/dense_blockscaled_gemm_sm100.py">FlashInfer’s block-scaled GEMM</a>. The simulated workers use a simplified <a href="https://docs.nvidia.com/cutlass/4.3.4/media/docs/cpp/blackwell_cluster_launch_control.html">work assignment</a>. This calculator models resource stages and packet transfers. It omits individual instructions, launch gaps and signal propagation.</p>
         </details>
         <p class="foot"><a href="tiles-replay.zip" download>Download Lean, Python and the 3,936 timings</a> · <a href="tiles.mjs">Browser simulator</a> · <a href="tiles-forecast.csv">All forecasts</a> · <a href="tiles-results.json">Measurements</a></p>
+        <h3 id="gap">Would a common delay fix the clock?</h3>
+        <p>The blockwise implementation changes its tile height from 64 to 128 between 304 and 736 rows. A more detailed replay follows each warp through signal checks, scale loads, matrix instructions and output stores. The B300 takes an extra <b>448 ns</b>. Every version of this clock adds at least <b>1,235 ns</b>.</p>
+        <div class="lab" aria-labelledby="gapTitle">
+          <div class="labhead"><h3 id="gapTitle">Compare two launches</h3><span class="live" id="gapStatus" role="status">Reading forecasts</span></div>
+          <div id="gapBodyReady" hidden>
+            <div class="fp-form">
+              <label>First row count<select id="gapFirst"></select></label>
+              <label>Second row count<select id="gapLast"></select></label>
+              <button id="gapSwap" class="primary" type="button">Swap</button>
+            </div>
+            <div class="fp-examples">
+              <button id="gapExample" type="button">304 → 736 · tile height changes</button>
+              <button id="gapOther" type="button">736 → 1,120 · same height</button>
+            </div>
+            <p id="gapLaunch"></p>
+            <div class="gap-table">
+              <table aria-label="Predicted and measured times for two row counts in nanoseconds">
+                <thead><tr><th scope="col">Time (ns)</th><th scope="col" id="gapA">First</th><th scope="col" id="gapB">Second</th><th scope="col">Change</th></tr></thead>
+                <tbody id="gapBody"></tbody>
+              </table>
+            </div>
+            <p id="gapRange"></p><p id="gapFinding" aria-live="polite"></p>
+          </div>
+        </div>
+        <p>Suppose the same rule combines the six estimates at each size. Increasing an estimate cannot reduce the result. Adding one nanosecond to all estimates must add one nanosecond to the result. These conditions cover taking a minimum, a median, a fixed weighted average or adding the same overhead to both launches.</p>
+        <p>Raise every estimate for 304 rows by 1,235 ns. Each is still at most its counterpart for 736 rows. So the combined prediction has to rise by at least that much too. A common overhead cancels when we subtract the two times.</p>
+        <pre><code>Smallest excess change       1,235 − 448   = 787 ns
+Combined measured time     10,912 + 11,360 = 22,272 ns
+Worst relative error       ≥ 787 / 22,272  ≈ 3.534%</code></pre>
+        <p>Lean proves this bound for any positive integer subdivision of a nanosecond. It also proves that moving each median independently by up to 59 ns cannot bring both predictions within 3%. The only other pair that rules out 3% by this test is 224 versus 736 rows. Its lower bound is about 3.116% and it survives a 12 ns shift on each side. These are sensitivity tests. They do not establish the hardware timestamp error.</p>
+        <details><summary>What the instruction replay covers</summary>
+          <p>Each of these nine grids fits on the chip at one block per SM. The clock assumes blocks start together and advance at the pace of a full block. Link demand counts only valid rows. In this replay cold merges simultaneous requests for the same panel. Resident omits the external link. Streaming sends all requests through it. A polling warp executes the failed check path. A parked warp waits until completion.</p>
+          <p>A separate replay checks 3,029,176 timed warp issues at the two ends of the grids under two address layouts. Another pass checks the control path and memory operands at every block position without a clock. It does not establish timed equivalence at interior positions. We reconstruct descriptors for the selected shapes and assume the dispatch matches the observed program. The model tracks tensor dependencies and resource demand without multiplying every input value.</p>
+          <p>Over these nine medians, the primary streaming mean absolute percentage error rises from 41.98% for the tile model to 45.07% for the instruction model. Cold falls from 52.35% to 45.59%. These cases were selected after seeing the coarse errors. The numbers test specific scheduling assumptions.</p>
+          <p>Run the first command to verify the saved measurements, forecasts and proof inputs in Python. The second rebuilds three grids in Lean, replays their grants in Python and checks both counterexamples.</p>
+          <pre><code>python3 -BS blocks_replay.py
+python3 -BS blocks_replay.py --lean</code></pre>
+        </details>
+        <p class="foot"><a href="blocks-replay.zip" download>Blockwise replay and Lean proof</a> · <a href="blocks.mjs">Bound calculation</a> · <a href="blocks-results.json">Nine grids and 369 timings</a></p>
       </section>
       <section id="limits">
         <h2><span class="chapter">16</span> What remains unknown</h2>
