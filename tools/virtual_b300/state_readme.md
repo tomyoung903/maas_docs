@@ -1,0 +1,17 @@
+# Memory at a launch boundary
+
+This archive contains measurements for testing assumptions. It contains no timing predictor. A is vLLM and B is FlashInfer. Each input has 41 recorded rounds. Each round runs the two graphs in the stored order and repeats each one six times. The one warm-up round is omitted. Its final graph supplies the initial identity.
+
+Run the data checks with Python 3.10 or newer on a CPU. For the second command install Lean 4.37.1. The Lean stage compiles in a clean temporary directory. No GPU or third-party Python package is needed.
+
+    python3 -BS state_replay.py --data-only
+    python3 -BS state_replay.py
+
+## What is checked
+
+1. MemoryData.lean contains all 492 recorded GPU activity durations at 3,808 rows, encoded directly from repeats.json. MemoryLimit.lean checks their order and counts. Its lower bounds allow arbitrary rational outputs, arbitrary initial state and arbitrary transitions for a given number of states. If two launches of the same graph enter with the same state, their estimates coincide. A pair of observations a ≤ b then forces relative error at least (b−a)/(b+a). The upper bounds prove that a common estimate exists for every class of an explicit state machine. They test intersections of error intervals. No estimates derived from these intervals are used for forecasting.
+2. StackLaw.lean implements least-recently-used tag updates. Repeating one fixed access trace is idempotent. The result holds for any initial list of unique tags that fits the set and every finite capacity, including zero. Warm.lean allows an arbitrary hit-dependent decision tree. When all needed tags fit in each set and have been touched, only the all-hit path is reachable. Both results require ordinary promotion and insertion on access.
+3. StackLimit.lean joins these results to the observations. A decoder that sees only a fixed-order recency state cannot beat 75/703 on the recorded launches. An alternative joint condition also fails when only hit bits affect timing, the entire footprint fits per set and every pass fills it. A dirty queue, conditional insertion, interference, clock state or another persistent input changes the hypotheses. The observations alone do not identify the cause.
+4. For every size, Python computes a lower bound by packing separated observations and a feasible bound by checking fixed partitions based on the last graph or a change in graph. The CSV uses exact fractions. The sharp flag indicates whether these two particular arguments meet. The exact column goes further. It tests every deterministic map from (state, graph) to next state. There are k^(2k) tables. The initial state can be renamed to zero without loss. The worst interval gap for each table is the least error that can work across all its classes. Taking the least such gap over tables gives the exact lower limit for the recording. No fitted estimate, transition table or correction is exported. The named simple partitions reach the exact value in 31, 29 and 26 shapes for one, two and three states. Browser code performs an independent count over every initial state. The Lean state bounds apply only to the 3,808-row case.
+
+All claims about the chip are conditional on the recorded times. They do not assert a repeatability law, performance on new inputs or a guaranteed physical cache policy. The error objective is the maximum absolute relative error over individual launches of both graphs at a fixed shape. It differs from the mean error of the full-chip benchmarks.

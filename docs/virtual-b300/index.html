@@ -21,6 +21,8 @@
   <script type="module" src="duels-ui.mjs"></script>
   <script type="module" src="four-ui.mjs"></script>
   <link rel="stylesheet" href="schedule.css">
+  <link rel="stylesheet" href="state.css">
+  <script type="module" src="state-ui.mjs"></script>
   <script type="module" src="schedule-ui.mjs"></script>
   <link rel="stylesheet" href="admission.css">
   <script type="module" src="admission-ui.mjs"></script>
@@ -73,6 +75,7 @@
     <a href="#four">A four-block optimum</a>
     <a href="#optimum">An exact schedule</a>
     <a href="#predecessor">Six launches in a row</a>
+    <a href="#memory">How much memory?</a>
     <a href="#limits">What remains unknown</a>
     <a href="#evidence">Code and evidence</a>
     <a class="back" href="#top">↑ &nbsp; Back to top</a>
@@ -998,14 +1001,73 @@ python3 -BS blocks_replay.py --lean</code></pre>
         <p>Across 31 sizes, <b>444 of 1,271</b> sixth launches beat the transfer-only floor. A different warp scheduler cannot repair that contradiction. On-chip reuse, writes completing beyond the timed activity, and other changes in device state remain possible explanations. The timing data alone cannot distinguish them.</p>
         <p class="foot"><a href="Sense.lean">Read the timing proof</a> · <a href="schedule-results.json">Open all six-launch observations</a> · <a href="schedule-replay.zip" download>Rebuild locally</a></p>
       </section>
+      <section id="memory">
+        <h2><span class="chapter">18</span> How much must the machine remember?</h2>
+        <p>Take the 3,808-row SwiGLU run. In round 37, FlashInfer launched six times in a row with the same buffers. The second launch took <b>12,448 ns</b>. The fifth took <b>10,048 ns</b>. Both followed FlashInfer. Remembering just the previous graph loses something important.</p>
+        <figure class="state-burst">
+          <div aria-label="Round 37. Six successive FlashInfer durations in nanoseconds.">
+            <span style="--height:100%">14,784</span><span class="chosen" style="--height:84.2%">12,448</span>
+            <span style="--height:70.8%">10,464</span><span style="--height:69.9%">10,336</span>
+            <span class="chosen" style="--height:68%">10,048</span><span style="--height:69%">10,208</span>
+          </div>
+          <figcaption>One bar per launch, in order. Any common estimate for the two highlighted launches has a worst error of at least 75/703, about 10.67%.</figcaption>
+        </figure>
+        <p>Give a predictor the current graph and a small amount of memory. It may assign any time to each combination. How close could it possibly come to <em>every</em> observation? With three states the exact answer here is <b>25/653, about 3.83%</b>. That number describes the information needed to explain this recording. It says nothing about how to predict a new launch.</p>
+        <div class="lab state-lab" aria-labelledby="stateTitle">
+          <div class="labhead"><h3 id="stateTitle">Separate the observations</h3><span id="stateBadge" class="live" role="status">Loading</span></div>
+          <div id="stateReady" hidden>
+            <div class="state-controls">
+              <label>Rows <select id="stateRows"></select></label>
+              <div><span>Number of states</span><div id="stateCount" role="group" aria-label="Number of states">
+                <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+              </div></div>
+              <button id="stateReset">Return to 3,808</button>
+            </div>
+            <div id="stateBounds" aria-live="polite"></div>
+            <h4>What forces an error?</h4>
+            <div id="stateWitness"></div>
+            <p id="stateReason"></p>
+            <h4>What can this memory rule explain?</h4>
+            <p id="stateRule"></p>
+            <div id="stateGrid"></div>
+            <p>Each dot represents an observed duration. Within each graph, all rows share the same horizontal scale. Each row needs one common estimate. The percentage at right gives the smallest possible worst error for that row.</p>
+            <p id="stateTight" class="state-result"></p>
+          </div>
+        </div>
+        <details>
+          <summary>Why the upper and lower bounds prove a minimum</summary>
+          <p>Two durations <em>a ≤ b</em> have overlapping acceptable estimates at relative tolerance <em>e</em> exactly when <em>(1 + e)a ≥ (1 − e)b</em>. If the tolerance is below <em>(b − a)/(b + a)</em>, they need different states. Four sufficiently separated FlashInfer observations therefore force a collision in any three-state machine.</p>
+          <p>For the other direction we use a fixed rule for updating the state. At 3,808 rows, the acceptable intervals within each group intersect at the claimed tolerance. That gives a feasibility proof across all 492 launches. The general lower bound makes no assumption about which state transitions the machine chooses. Lean checks both directions on this input.</p>
+          <p>At the other sizes the separated observations alone can give a loose bound. So the browser checks <b>every deterministic transition table</b> and starting state. With three states and two graph identities there are six entries, each with three choices. That makes 729 tables and 2,187 combinations when we include the starting state. Each combination partitions the observations by graph and state. We compare exact fractions for each group, then take the smallest worst error across all combinations.</p>
+          <p>Python independently repeats the check with the starting state renamed to zero. The simple rule shown above reaches the minimum for 31, 29 and 26 of the 31 sizes with one, two and three states respectively. Try 480 rows with three states to see where it falls short. These checks produce no kernel timing estimates.</p>
+        </details>
+        <h3>Can more cache capacity solve it?</h3>
+        <p>Try a cache that always moves the last accessed address to the front. A new address evicts the least recently used one if the set is full. Repeat the same sequence. Once every requested address has had its turn, another pass leaves the tags in exactly the same order.</p>
+        <div class="lab state-lab" aria-labelledby="stackTitle">
+          <div class="labhead"><h3 id="stackTitle">One cache set, three passes</h3></div>
+          <div class="state-controls">
+            <label>Capacity in tags<select id="stackCap"><option>0</option><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+            <label>Access order<select id="stackWord"><option value="123142">1 2 3 1 4 2</option><option value="123412">1 2 3 4 1 2</option><option value="122313">1 2 2 3 1 3</option></select></label>
+          </div>
+          <div id="stackPasses" aria-live="polite"></div>
+          <p>Read the requests from left to right. A filled circle is a hit. An open circle is a miss. The list at right starts with the most recently used tag.</p>
+        </div>
+        <p>Lean proves this for <b>every capacity</b>, initial recency order and fixed per-set trace, even with repeated addresses. If these ranks are all the machine remembers, launches two and five must receive the same estimate. Even an unlimited number of such sets still faces the same 75/703 floor.</p>
+        <p>The result extends to a scheduler that changes its request order in response to hit bits if each pass fills the whole footprint and it fits in every set. The 89.25 MiB footprint fits within the reported total L2 capacity. We do not know whether it fits in each physical set.</p>
+        <p>All 32 FlashInfer bursts immediately after vLLM show a gap between launches two and six. A common estimate misses one of them by at least 5.58% in every burst. Allowing 111 ns of independent movement on each reading still forces about 4.04%. Possible explanations include insertion policy, outstanding stores, interference, and changing clocks.</p>
+        <p class="foot"><a href="state-replay.zip" download>Run the proof on a CPU</a> · <a href="MemoryLimit.lean">State limits</a> · <a href="StackLaw.lean">Cache update</a> · <a href="Warm.lean">Adaptive order</a> · <a href="StackLimit.lean">Recorded counterexample</a> · <a href="state-limits.csv" download>All 93 comparisons</a></p>
+      </section>
       <section id="limits">
-        <h2><span class="chapter">18</span> What remains unknown</h2>
+        <h2><span class="chapter">19</span> What remains unknown</h2>
         <p>The small integer example covers three implementations. The FP8 comparison uses three specific unit-scale programs. The library launches include reductions, activation functions, scaled matrix operations, and attention across two blocks. Neither experiment establishes a timing rule for Tensor Cores, persistent work queues, cross-block communication or arbitrary kernels.</p>
         <p>The typed instruction minimum and the issue inequalities are mathematical results. Interpreting the disassembly requires assumptions about the compiler, register pairs and memory layout. Connecting those transitions to a physical clock still requires scheduling, service, overlap and progress rules. The interpreter rejects instructions outside its supported fragment.</p>
         <aside class="note"><b>Correction to the earlier study.</b> The earlier 1.045% error came from a predictor that reused timings for each kernel. Its five-queue simulation alone averaged 44.85%. The <a href="timing.html#validation">earlier 30-operator study</a> remains available for comparison. The instruction interpreter above loads no historical kernel profiles.</aside>
       </section>
       <section id="evidence">
-        <h2><span class="chapter">19</span> Code and evidence</h2>
+        <h2><span class="chapter">20</span> Code and evidence</h2>
+        <div class="files"><a href="state-replay.zip" download><span><strong>Launch history and LRU</strong><small>State requirements · 3 sharp thresholds · ordinary Lean proofs</small></span><b>↓</b></a>
+          <a href="state.mjs"><span><strong>Bounds in the browser</strong><small>Separation and interval tests for 31 input sizes</small></span><b>↗</b></a></div>
+        <pre><code>python3 -BS state_replay.py</code></pre>
         <div class="files"><a href="schedule-replay.zip" download><span><strong>Optimal SwiGLU schedules</strong><small>31 proposals · 167,455,488 grants · proofs and independent checks</small></span><b>↓</b></a>
           <a href="schedule-results.json"><span><strong>What ran before?</strong><small>15,252 activity times and the order of the two kernels</small></span><b>↗</b></a></div>
         <div class="files"><a href="duels-replay.zip" download><span><strong>vLLM and FlashInfer</strong><small>Three schedulers · 190 launches · 7,790 observed durations</small></span><b>↓</b></a>
