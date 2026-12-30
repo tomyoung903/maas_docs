@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="chip.css?v=56">
   <link rel="stylesheet" href="split.css?v=76">
   <link rel="stylesheet" href="ticket.css?v=82">
+  <link rel="stylesheet" href="writes.css">
+  <script type="module" src="writes-ui.mjs"></script>
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="grid.css">
   <link rel="stylesheet" href="tiles.css">
@@ -66,6 +68,7 @@
     <a href="#validation">60 tests on a B300</a>
     <a href="#dispatch">A real kernel branch</a>
     <a href="#chip">82 predictions</a>
+    <a href="#writes">Eight stores, one sector</a>
     <a href="#tickets">Six remaining tiles</a>
     <a href="#tensor">Waiting for FP8 tiles</a>
     <a href="#pair">Two blocks, one tile</a>
@@ -92,7 +95,7 @@
         <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 30 December 2026</div>
         <h1>Building a <em>virtual</em> B300</h1>
         <p class="deck">If two programs multiply the same matrices, can we tell which one will finish first by executing their instructions in Lean?</p>
-        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. The <a href="#chip">whole-chip test</a> is harder. Across all <a href="#chip">82 inputs</a> the mean absolute percentage error is <b>54.41%</b>. In <a href="#split">two-stage attention</a>, one kernel can run too fast while the other runs too slowly. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair. Try <a href="#tiles">choosing an FP8 kernel</a> at 32 sizes. Five of them defeat all three memory rules.</p>
+        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. Try <a href="#writes">grouping eight stores</a> and see which errors a fixed launch delay cannot explain. The <a href="#chip">whole-chip test</a> is harder. Across all <a href="#chip">82 inputs</a> the mean absolute percentage error is <b>54.41%</b>. In <a href="#split">two-stage attention</a>, one kernel can run too fast while the other runs too slowly. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair. Try <a href="#tiles">choosing an FP8 kernel</a> at 32 sizes. Five of them defeat all three memory rules.</p>
       </div>
       <p class="warning" id="failure" role="alert" hidden></p>
       <noscript><p class="warning">Enable JavaScript to step through the instructions. The proofs and measurements are available below without it.</p></noscript>
@@ -355,11 +358,48 @@
           <p>The device reported 148 SMs, a core clock of 2.032 GHz, a memory clock of 3.996 GHz and a 7,680-bit memory interface. With two transfers per memory clock, that gives a nominal 7.67232 TB/s. The model uses those reported numbers throughout. Actual clocks can change.</p>
           <p>Blocks go to SMs cyclically up to the reported residency limit. Each resident warp has a fixed issue port out of four. A grant waits for the port, its execution unit, the encoded stall count, a six-slot scoreboard, barriers and outstanding copies. The earliest grant wins. Ties favor the warp that waited longest. Identical SMs move together and send requests in batches. All SMs finish one wave before the next wave begins.</p>
           <p>The address pass executes each active lane’s address calculations. Two virtual layouts preserve the recorded tensor identities and low eight address bits. For the first 56 launches, all 38,578,656 lane accesses to global and modeled local memory stayed inside the declared object ranges on both layouts. Across 164,528 warps, the instructions requested 10,332,352 sectors of 32 bytes each. Counting each sector only once per launch gave 7,372,387. Repeated requests can hit a cache or miss again. The <a href="#radix">57th launch</a> adds 16,882 input and output sector requests and 33,280 stack sector requests. The <a href="#tensor">two FP8 programs</a> contribute 4,347,904 and 6,912,000 bytes, including bulk transfers. The <a href="#pair">two paired programs</a> add 9,964,544 and 23,753,216 requested bytes. We report these in 32-byte units.</p>
-          <p>Try vLLM RMSNorm + FP8 at 1,024 rows. Eight one-byte stores can touch the same sector in successive instructions. The model submits 1,048,576 store requests that cover 131,072 distinct sectors. The chart also counts the reads.</p>
+          <p>Try vLLM RMSNorm + FP8 at 1,024 rows. Eight one-byte stores can touch the same sector in successive instructions. The model submits 1,048,576 store requests that cover 131,072 distinct sectors. The chart also counts the reads. Try <a href="#writes">grouping the eight stores</a> below.</p>
           <p>For two group quantizers, the interpretation of a collective branch is unresolved. The default and alternative paths take 943 and 987 ns for FP8, or 334 and 376 ns for INT8. The alternative reuses the same measured launches. The address slices assume the selected routes, reconstructed argument fields and synthetic benchmark inputs. Fifteen of the first 56 launches include a split warp. Top-8 also splits warps. Their reconvergence order is a hypothesis.</p>
           <p>Streaming sends every requested global sector to one shared FIFO at the nominal transfer rate. Local service removes that queue. These are two scenarios. Neither establishes the actual cache hit rate or bounds the B300. The model omits propagation and launch delays. Its execution-unit assignments, grouping of identical SMs, barrier handling and issue policy are hypotheses.</p>
           <p>Lean proves that every finite sequence of grants in streaming mode needs enough link time to carry the bytes it submitted. It also checks clock conversion and sector boundaries. Applying those results to silicon depends on the hardware premises.</p>
           <p class="foot">Sources include NVIDIA’s <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/">SM and memory model</a>, <a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html">coalescing, shared memory and throughput tables</a> and <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html">PTX arithmetic specification</a>.</p>
+        </details>
+        <h3 class="chip-sub" id="writes">When can eight stores share one transfer?</h3>
+        <p>One warp of vLLM’s fused RMSNorm and FP8 kernel returns to the same eight sectors eight times. Each time, four lanes fill four different byte positions in each 32-byte sector. The usual streaming rule charges for the entire sector on every visit. What if the machine holds on to the bytes until more arrive?</p>
+        <div class="lab matrix-lab" aria-labelledby="writeTitle">
+          <div class="labhead"><h3 id="writeTitle">Group eight stores</h3><span class="live" role="status" id="writeStatus">Reading programs…</span></div>
+          <div class="matrix-controls" id="writePresets" role="group" aria-label="Example store groups">
+            <button disabled data-mask="0" aria-pressed="true">Send once</button><button disabled data-mask="1" aria-pressed="false">After 1 and 8</button><button disabled data-mask="64" aria-pressed="false">After 7 and 8</button><button disabled data-mask="127" aria-pressed="false">Send every time</button>
+          </div>
+          <div class="matrix-meta">Choose the stores that send a transfer. Store 8 always sends. Each choice applies to both input sizes.</div>
+          <div class="write-steps" id="writeSteps" role="group" aria-label="Send the accumulated bytes after a store"></div>
+          <div id="writeNumbers" hidden>
+            <div class="write-caption"><span>One sector in address order</span><span>Each number is a store</span></div>
+            <div id="writeBytes" aria-label="The 32 bytes in one sector" role="img"></div>
+            <div class="write-caption" id="writePartition"></div>
+            <div class="write-plot">
+              <div class="write-key"><span>Simulation</span><span>GPU median · 31 runs per size</span></div>
+              <div id="writeRows"></div>
+              <div class="write-scale"><span>0</span><span>3</span><span>6</span><span>9 µs</span></div>
+            </div>
+            <div class="write-gap" aria-live="polite">
+              <div>Time added in simulation<b id="writeGap"></b></div><div>Time added on GPU<b id="writeTarget"></b></div><div>Excess increase<b id="writeExcess"></b></div>
+            </div>
+            <div class="matrix-ref" id="writeNote"></div>
+          </div>
+          <div id="writeFail" hidden></div>
+        </div>
+        <p>For 64 rows, sending after store 1 or store 7 changes when the queue runs dry. For 1,024 rows it makes no difference. In all 128 policies the final uninterrupted stretch of transfers starts with a read at tick 3,540, before the first store at tick 3,751. Each extra send adds exactly 4 MiB of traffic to that stretch.</p>
+        <p><strong>Could a missing startup cost explain the rest?</strong> The measured time rose from 2.752 to 5.824 µs, a difference of 3.072 µs. Even the smallest simulated increase is 7,308 ticks, about 3.596 µs. Adding the same delay to both sizes leaves this gap intact. Adding more delay to the larger launch only widens it.</p>
+        <p>The panel rounds each forecast up to whole nanoseconds. At the stated clock, using the exact tick counts, <a href="FlushBound.lean">Lean proves</a> that the smallest possible worst error on the two medians rounds to <strong>6.1154%</strong>. This covers all 128 policies and any fixed delay added to both forecasts. The simulator uses zero added delay. We keep the original 82 forecasts unchanged.</p>
+        <details class="chip-method">
+          <summary>Check the bytes, the timing assumptions and the proof</summary>
+          <p>We reconstructed byte masks for 163,600 warps on each of two virtual layouts. Of 49 launches, 41 met the test. Every output sector has one writing warp, no readers in the launch, all 32 bytes written exactly once and no unfinished writes at warp exit. We assume ordinary output buffers with no other observers. Only the two launches above saved traffic. Grouping those stores changed the mean absolute percentage error across these 49 launches from 57.68% to 57.35%. Eight others shared output sectors across warps. One of those also read 4,096 sectors it wrote.</p>
+          <p>Both trace replays find the same store order for all 139,264 affected sectors. A warp needs eight tagged slots to hold the partial sectors if it sends them only when full. The <a href="WriteGroup.lean">byte proof</a> checks that buffered updates preserve the final contents after draining, and when it is safe to read directly from memory. It does not identify where, or whether, this buffering happens on a B300.</p>
+          <p>With 1,024 rows, 1,048,576 sector writes and 794,624 sector reads request 58,982,400 bytes. At the assumed 7.67232 TB/s, transferring all of them within the launch takes at least 7.688 µs, rounded. The slowest measured run took 6.049 µs. Some part of this traffic or service assumption must change. NVIDIA distinguishes requests to a cache from <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/">misses that reach device memory</a>.</p>
+          <p>The experiment runs the same seven yes-or-no decisions wherever the eight-store sequence occurs. All local work, read charges and dependency fields stay in place. The two instruction schedules assume the same 2.032 GHz clock. A different clock, input-dependent buffering, changed read traffic or a larger missing delay on the smaller grid falls outside the proof.</p>
+          <p>The <a href="FlushTrials.lean">sample check</a> covers every pair of the 31 small and 31 large runs. No common rule gets both within 3%, even if each duration can shift by up to 2 ns. At 3 ns a counterexample exists. This tests sensitivity to the recorded numbers. It gives no guarantee about the GPU timer.</p>
+          <p class="foot"><a href="writes-replay.zip" download>Download the CPU replay, both address layouts and all 256 schedules</a>.</p>
         </details>
         <h3 class="chip-sub" id="tickets">Who gets the six remaining tiles?</h3>
         <p>In a vLLM block-scaled FP8 multiplication with 2,432 rows, 80 pairs of blocks have work to do. The model starts 74 pairs, one block on each of 148 SMs. Each pair can ask for another tile. The first six requests get one. Lower cluster IDs win ties.</p>
@@ -1279,6 +1319,7 @@ python3 -BS radix_replay.py --all --cross --jobs 4</code></pre>
         <pre><code>python3 -BS operator_replay.py --score-only
 python3 -BS operator_replay.py --cross --lanes --operators</code></pre>
         <p class="foot">The first 56 use <a href="chip-full.txt">anonymous launch programs</a>. The chart loads <a href="chip-full.json">durations and footprint counts</a> separately. The <a href="joint-replay.zip" download>49-launch snapshot</a> preserves the previous score of 57.68%. The <a href="whole-chip.zip" download>original 30-launch comparison</a> reproduces the two earlier options.</p>
+        <div class="files"><a href="writes-replay.zip" download><span><strong>When can writes share a transfer?</strong><small>49 address traces · 128 policies · 256 schedules · Lean bounds</small></span><b>↓</b></a></div>
         <div class="files"><a href="admission-replay.zip" download><span><strong>Overlapping blocks</strong><small>9,178 marker records · Four exact wave thresholds · CPU replay</small></span><b>↓</b></a>
           <a href="admission-data.json"><span><strong>Interior timestamps</strong><small>Block index order · Seven launch grids</small></span><b>↗</b></a></div>
         <div class="files"><a href="history.zip" download><span><strong>Address history</strong><small>Memory rules · 256 conditions · 8,448 target activities</small></span><b>↓</b></a>
