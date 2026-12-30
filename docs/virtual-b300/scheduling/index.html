@@ -21,6 +21,7 @@
 <a href="#try">Place a grid</a>
 <a href="#recover">Why two launches?</a>
 <a href="#record">Measured assignments</a>
+<a href="#residence">Two blocks per SM</a>
 <a href="#warps">Inside an SM</a>
 <a href="#limits">Limits</a>
 <a href="#replay">Data and proofs</a>
@@ -104,13 +105,28 @@
 <p class="muted">The original plan fixed the predictions and both alternatives before the sweep. It used an earlier cluster study and a discrepancy at 74 blocks. Replaying those 250 earlier loop trials changed the first-pass count from 32,910 to 33,390 correct out of 33,390. We derived the two-launch reconstruction later. It recovers the same ordered roster. The repeats test consistency on one device.</p>
 <p id="verification" class="note" role="status">The downloaded label arrays can be checked in the browser or offline.</p>
 </section>
+<section id="residence">
+<h2>When two blocks fit on each SM</h2>
+<p>Can we tell which SM gets a second block? At one block per SM, all 16 rules below agree. At two, a single grid of <b>155 blocks</b> can distinguish them. Read the SM labels of blocks <b>14 and 119</b>, counting from zero.</p>
+<p>Each rule decides which slots to reserve, then assigns block indices to those slots. The rows give the reservation order and the columns give the assignment order. “Wave” visits all SMs before using a second slot. “Group”, “pair” and “SM” use both slots within a placement group, an adjacent pair or one SM, respectively, before moving on. Reservations still rotate through groups two slots at a time.</p>
+<div class="scroll"><table aria-label="Predicted SM labels for blocks 14 and 119 in a 155-block grid">
+<thead><tr><th scope="col">Reserve ↓ · Assign →</th><th scope="col">Wave</th><th scope="col">Group</th><th scope="col">Pair</th><th scope="col">SM</th></tr></thead>
+<tbody>
+<tr><th scope="row">Wave</th><td>64, 91</td><td>16, 44</td><td>0, 44</td><td>1, 44</td></tr>
+<tr><th scope="row">Group</th><td>64, 105</td><td>16, 131</td><td>0, 131</td><td>1, 131</td></tr>
+<tr><th scope="row">Pair</th><td>64, 38</td><td>16, 59</td><td>0, 75</td><td>1, 75</td></tr>
+<tr><th scope="row">SM</th><td>64, 70</td><td>16, 74</td><td>0, 74</td><td>1, 74</td></tr>
+</tbody></table></div>
+<p><b>Why 155?</b> Wave/group and wave/pair agree on every block of every smaller grid. Even an adaptive sequence of smaller grids cannot distinguish them. At 155, every single label still leaves at least two rules indistinguishable for some reading. The pairs above are all distinct. Lean checked these claims and all 120 comparisons between full vectors. The closest two differ at seven positions.</p>
+<p class="note"><b>Prediction awaiting a hardware test.</b> The B300 may reject all 16 rules. If the two labels identify a rule, we check the entire vector and keep that rule fixed for subsequent tests. The <a href="residence-predictions.zip" download>prediction record and Lean proofs</a> cover 1,558 planned launches, with 393,235 blocks across several occupancy limits. Only the two-slot model has the minimality proof above.</p>
+</section>
 <section id="warps">
 <h2>Inside one SM</h2>
 <p>Now select one or two active warps and time a block of packed multiplies. The first test suggested that IDs with the same remainder modulo four share a resource. A separate prediction record covers 496 pairs, 4,960 triples and larger groups. <a href="../#warp-test">Read the hypothesis</a> or <a href="warp-predictions.zip" download>download the precommitted forecasts</a>.</p>
 </section>
 <section id="limits">
 <h2>Where the rule stops</h2>
-<p>We checked initial assignments while the entire grid fits. The <a href="../#placement">earlier placement study</a> found that repeating a first pass matched just 32 of 1,868 later clusters. The model still needs a rule for releasing occupied slots. Neither proof gives kernel latency or guarantees progress under arbitrary contention.</p>
+<p>We checked initial assignments while the entire grid fits. The <a href="../#placement">earlier placement study</a> found that repeating a first pass matched just 32 of 1,868 later clusters. The model still needs a rule for releasing occupied slots. These proofs do not predict kernel latency or guarantee progress under arbitrary contention.</p>
 <p class="muted">CUDA exposes a <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#special-registers-smid">multiprocessor identifier</a>. An SM ID can change after preemption. The probe reads it twice and checks the cluster mode, rank, size and a live arithmetic result. The recorded vectors support a conditional model for this configuration.</p>
 </section>
 <section id="replay">
