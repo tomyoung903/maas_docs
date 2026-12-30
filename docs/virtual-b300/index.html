@@ -19,6 +19,8 @@
   <script type="module" src="sector-ui.mjs"></script>
   <link rel="stylesheet" href="writes.css">
   <link rel="stylesheet" href="delay.css">
+  <link rel="stylesheet" href="routing.css">
+  <script type="module" src="routing-ui.mjs"></script>
   <script type="module" src="delay-ui.mjs"></script>
   <script type="module" src="writes-ui.mjs"></script>
   <link rel="stylesheet" href="history.css">
@@ -90,6 +92,7 @@
     <a href="#response">One delay, two sizes</a>
     <a href="#writes">Eight stores, one sector</a>
     <a href="#together">One clock, four launches</a>
+    <a href="#routing">An exact optimum</a>
     <a href="#tickets">Six remaining tiles</a>
     <a href="#progress">Who is still waiting?</a>
     <a href="#phases">Transfer completion</a>
@@ -122,7 +125,7 @@
         <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 30 December 2026</div>
         <h1>Building a <em>virtual</em> B300</h1>
         <p class="deck">If two programs multiply the same matrices, can we tell which one will finish first by executing their instructions in Lean?</p>
-        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. Try <a href="#placement">packing four-block clusters</a>. The occupancy API reports 33 clusters where simple division predicts 37. The <a href="#chip">whole-chip test</a> is harder. Across all <a href="#chip">82 inputs</a> the mean absolute percentage error is <b>54.41%</b>. In a <a href="#together">four-launch test</a>, no single read delay can get all four within 10%, even with a common startup cost. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair. Try <a href="#packing">running the FP8 instructions</a> at any of 508 sizes. At 2,064 rows the cluster limit changes which kernel the model chooses.</p>
+        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. On a PyTorch multiply, <a href="#routing">Lean proves the fastest issue order</a> cuts 415 ticks. It also moves the prediction farther from the B300. The <a href="#chip">whole-chip test</a> is harder. Across all <a href="#chip">82 inputs</a> the mean absolute percentage error is <b>54.41%</b>. In a <a href="#together">four-launch test</a>, no single read delay can get all four within 10%, even with a common startup cost. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair. Try <a href="#packing">running the FP8 instructions</a> at any of 508 sizes. At 2,064 rows the cluster limit changes which kernel the model chooses.</p>
       </div>
       <p class="warning" id="failure" role="alert" hidden></p>
       <noscript><p class="warning">Enable JavaScript to step through the instructions. The proofs and measurements are available below without it.</p></noscript>
@@ -559,6 +562,61 @@
           <p>Lean checks the exported tables and the inequalities. Replaying the programs tests the connection to those tables. Neither step establishes the chip’s real arbitration rule, cache traffic or sustained clock. The assumed link is 7.67232 TB/s and one tick is 125/254 ns. The comparison uses the exact fractions before rounding.</p>
         </details>
         <p class="foot"><a href="delay-replay.zip" download>Offline replay and 27 Lean modules</a> · <a href="AcrossIndividual.lean">Four-input proof</a> · <a href="Radius.lean">Timing sensitivity</a> · <a href="delay-observations.json">124 GPU readings</a></p>
+        <h3 class="chip-sub" id="routing">Can an optimal schedule make a worse prediction?</h3>
+        <p>PyTorch multiplies two 1,024 × 4,096 arrays on the B300 in <strong>3,552 ns</strong>. Our original scheduler predicts 3,559 ns. That looks like a good match. Give the same instructions to a scheduler that reaches the fastest possible finish in our machine, and the prediction moves to <strong>3,355 ns</strong>.</p>
+        <p>The difference comes from the first load. In the first wave, the original scheduler gives each ready warp a turn. It takes 243 ticks for any warp to reach memory. A different order gets one there in 50. After that, both keep the link busy. The other two waves have the same pattern.</p>
+        <div class="lab rt-lab" aria-labelledby="rtTitle">
+          <div class="labhead"><h3 id="rtTitle">Change the issue order</h3><span class="live" id="rtInfo" role="status">Reading the instructions…</span></div>
+          <div id="rtBody" hidden>
+            <div class="rt-controls">
+              <label>Input<select id="rtCase"></select></label>
+              <label>Which warp goes next?<select id="rtRule">
+                <option value="oldest">Longest waiting</option>
+                <option value="prefer">Prefer a free unit</option>
+                <option value="advance">Furthest through the program</option>
+                <option value="both">Free unit, then furthest</option>
+                <option value="lead">Reserve one port until the first request</option>
+              </select></label>
+            </div>
+            <p class="rt-help" id="rtGuide"></p>
+            <div class="rt-summary" aria-live="polite">
+              <div>Selected order<strong id="rtTime"></strong><span id="rtCost"></span></div>
+              <div>Proved minimum<strong id="rtMin"></strong><span id="rtFloor"></span></div>
+              <div>B300 median<strong id="rtGpu"></strong><span id="rtCount"></span></div>
+            </div>
+            <div class="rt-plot">
+              <div class="rt-plottitle"><h4>First memory request</h4><span>SM ticks from the start of each wave</span></div>
+              <div id="rtStarts"></div>
+              <div class="rt-legend"><span>Earliest possible</span><span>Extra time before the request</span></div>
+              <p id="rtSum"></p>
+            </div>
+            <div class="rt-buttons">
+              <button type="button" id="rtFast">Run a proved optimum</button>
+              <button type="button" id="rtReset">Run the original order</button>
+            </div>
+            <p id="rtNote"></p>
+            <details class="rt-details"><summary>Check the arithmetic</summary>
+              <div id="rtTrace"></div>
+              <p id="rtTests"></p>
+            </details>
+          </div>
+        </div>
+        <p><b>How do we know 6,816 ticks is optimal?</b> Each warp has to reach its first load before it can use the memory link. The control fields of the first 14 instructions force 50 ticks of separation. Each warp then needs two 512-byte loads and a 512-byte store. Changing the order cannot remove those bytes.</p>
+        <p>The first wave moves 10,911,744 bytes. At the declared rate, even an uninterrupted transfer needs 2,890 ticks. Add 50 to get 2,940. The second wave is identical. The last moves 3,342,336 bytes and needs at least 936 ticks including its start. The three waves run in series, so the total is at least <strong>2,940 + 2,940 + 936 = 6,816</strong>.</p>
+        <p>A lower bound is only half the proof. Lean also checked all 7,192 grouped issue decisions of an order that finishes in exactly 6,816 ticks. The decisions represent 950,272 warp instructions. A second order gets there too. One only changes how ties are resolved. The other can leave an issue port unused.</p>
+        <p>One simple policy reaches the minimum for all five inputs. In the largest group of SMs, reserve the first issue port for warp zero through the tick of the first memory request. Elsewhere, favor the eligible warp furthest along in its program. This leaves add and the small multiply unchanged. It makes the large multiply, concatenate and SwiGLU faster in the simulator. <b>All three predictions move farther from the chip.</b></p>
+        <h4 class="rt-sub">Can a different order explain the small inputs?</h4>
+        <p>Try the 64-row multiply. It has a B300 median of 1,312 ns. Could the hardware simply be choosing a much slower warp order? To rule that out we need an <em>upper</em> bound. Assume the machine issues work whenever any warp is eligible. Charge each instruction its entire gap, local service or rounded link service, whichever takes longest. Add those charges as though no two steps ever overlapped.</p>
+        <p>Lean proves that every such schedule finishes the small multiply in <b>at most 1,052 ns</b>. For the 32-row add the ceiling is <b>386 ns</b>, against a 1,248 ns median. Changing priorities alone cannot get either result within 10%. These bounds still leave open how much time the chip spends launching blocks, waiting for data or doing work missing from the model.</p>
+        <p><b>What if we add one startup cost?</b> Even the slowest allowed estimate for add needs at least 862 ns more to reach its median. Even the fastest large multiply can take just 197 ns more before it overshoots. The difference is 665 ns. Give every input its own order and add the same delay to both. At least one must miss by <strong>13.85% or more</strong> using the rounded predictions, or at least 13.84% using the exact clock. This conclusion covers any non-idling order for add and any legal order for multiply.</p>
+        <details class="rt-more">
+          <summary>What Lean checks and what we assumed</summary>
+          <p>We selected five inputs from four operators after inspecting the virtual schedules. Each has a lower bound and a checked schedule attaining it. The two small inputs also have the conservative upper bounds above. These examples establish results inside one machine. They are not a random sample or a new score for the 82 inputs.</p>
+          <p>We fix compiled instruction paths, warp assignment, identical SMs that advance together, 37 resource clocks per group and a serial boundary between waves. Every requested byte uses a single 7.67232 TB/s link. The clock is 2.032 GHz. Compute a wave’s link time with fractional service credit, then round up to a tick. Add all waves before rounding up to nanoseconds. The model has no fitted startup delay or kernel multiplier.</p>
+          <p>Each step checks the instruction, issue port, resource, scoreboard and link state. The proof for the first request also accounts for consecutive uses of the same unit and an immediate wait on a register dependency. The upper bound applies to any finite sequence of grants issued at the earliest eligible tick, including a complete sequence. The existence of a fast order does not imply that a GPU must pick it.</p>
+          <p>The browser recomputes every decision from <a href="five-code.json">the instruction streams</a>. A separate file contains <a href="five-gpu.json">the measured medians</a>. The Lean kernel checks the proofs and explicit witnesses without trusting a compiled simulation. It does not establish that the instruction extraction, launch grouping or transition rules describe silicon exactly.</p>
+        </details>
+        <p class="foot"><a href="routing-replay.zip" download>CPU replay with Lean proofs</a> · <a href="Supply.lean">Required bytes</a> · <a href="Chain.lean">Release times</a> · <a href="Mul.lean">Multiply lower bound</a> · <a href="LeadOpt.lean">Attaining schedule</a> · <a href="Ceilings.lean">Two upper bounds</a> · <a href="Exclusion.lean">Common delay proof</a></p>
         <h3 class="chip-sub" id="tickets">Who gets the six remaining tiles?</h3>
         <p>In a vLLM block-scaled FP8 multiplication with 2,432 rows, 80 pairs of blocks have work to do. The model starts 74 pairs, one block on each of 148 SMs. Each pair can ask for another tile. The first six requests get one. Lower cluster IDs win ties.</p>
         <div class="lab matrix-lab" aria-labelledby="ticketTitle">
