@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Which warps share a multiply unit?</title>
+<meta name="description" content="Explore 496 warp pairs on a B300. Vary the clock error, inspect individual measurements and see how 90 comparisons can force a four-way partition.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="matrix.css">
+<script type="module" src="pairs.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to results</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">At a glance</a>
+<a href="#explore">Pair measurements</a>
+<a href="#deduce">How the proof works</a>
+<a href="#score">Timing errors</a>
+<a href="#scope">Individual SMs</a>
+<a href="#code">Reproduce</a>
+<div class="aside"><a href="../scheduling/">Block placement ↗</a><a href="../benchmarks/">Kernel timings ↗</a><a href="../decode/">Attention replay ↗</a><a href="../#rules">The step rule ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Warp scheduling</div>
+<h1>Which warps share a multiply unit?</h1>
+<p>On board A, warps 0 and 1 each executed 320 packed multiplies in a combined span of 649 ticks. A shared unit serving one operation every two ticks would need at least 1,280. Now repeat the comparison for all 496 pairs in a block.</p>
+<div class="badges"><span class="badge green">B300 measurements</span><span class="badge blue">Predictions locked before testing</span><span class="badge purple">Conditional proof in Lean</span></div>
+</header>
+<div class="kpis">
+<a href="#deduce"><span>Minimum exclusions</span><b class="teal">90</b><small>Four units with unrestricted group sizes</small></a>
+<a href="#explore"><span>Board A · exact error limit</span><b class="blue">303 <i>ticks per endpoint</i></b><small>At 304 ticks a second grouping fits</small></a>
+<a href="#score"><span>Board A · unseen pair timings</span><b class="orange">27.04% <i>mean error</i></b><small>All 205,128 spans took longer than predicted</small></a>
+</div>
+<section id="explore">
+<h2>Read the evidence for each pair</h2>
+<p>Assume each warp ID uses one of four fixed resources. With that assumption, the short spans force four groups by ID modulo four. Increase the allowed clock error to see when another arrangement becomes possible.</p>
+<div class="card" id="pairLab">
+<div id="waiting" role="status">Checking the recorded spans and the proof steps…</div>
+<div id="loaded" hidden>
+<div class="controls">
+<label>Board<select id="board"></select></label>
+<label>Warps per unit<select id="sizes"><option value="0">Any number</option><option value="1">Exactly eight</option></select></label>
+<label>Matrix order<select id="ordering"><option value="groups">By group</option><option value="numeric">By ID</option></select></label>
+<label>Lower triangle<select id="basis"><option value="sharp">Proof at limit</option><option value="prior">Original 90 tests</option><option value="all">All comparisons</option></select></label>
+</div>
+<div class="knob">
+<label for="budget">Endpoint error</label>
+<input id="budget" type="range" min="0" max="325" step="1" value="0">
+<output id="ticks" for="budget">0 ticks</output>
+</div>
+<div id="levels"></div>
+<p id="verdict" role="status"></p>
+<div class="viewports">
+<div>
+<div class="pairmap" id="chart" aria-label="Warp IDs for the row and column. Select a cell to inspect its measurements."></div>
+<div class="marks"><span><i class="deny"></i>Cannot share</span><span><i class="use"></i>Proof</span><span><i class="fade"></i>Lost to uncertainty</span><span><i class="quiet"></i>Inconclusive at zero</span></div>
+<p class="muted" id="matrixNote"></p>
+</div>
+<div class="inspector">
+<div class="controls">
+<label>First ID<select id="first"></select></label>
+<label>Second ID<select id="second"></select></label>
+<button id="nextPair">Critical pair</button>
+</div>
+<h3 id="headline"></h3>
+<div id="result" aria-live="polite"></div>
+<div id="hist"></div>
+<p class="muted">Each strip counts 148 blocks in equal-width bins. Teal bars rule out sharing. The vertical line marks the cutoff. The bin heights use a square-root scale.</p>
+<details><summary>All outer spans and frequencies</summary><div id="rawTable" class="scroll"></div></details>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section id="deduce">
+<h2>How 90 comparisons can settle 496 pairs</h2>
+<div class="steps">
+<div><b>1 · Count slots</b><p>If the warps share a resource, it has to fit 2<i>n</i> operations between their opening and closing clocks. With a minimum spacing of two ticks, the outer span must be at least 4<i>n</i>.</p></div>
+<div><b>2 · Rule out sharing</b><p>Allow each clock endpoint an error of up to <i>e</i> ticks. A span shorter than 4<i>n</i> − 2<i>e</i> still excludes sharing. A longer span might reflect a late start, even for independent units.</p></div>
+<div><b>3 · Place each ID</b><p>Six comparisons put four IDs on different units. Excluding three known units for each of the remaining 28 IDs forces the fourth. That takes 6 + 28 × 3 = 90 comparisons.</p></div>
+</div>
+<p>The count is minimal for this partition if group sizes are unrestricted and the only evidence allowed is that two IDs cannot share. Each pair of groups must be connected by exclusions. Otherwise swapping a disconnected component would preserve every constraint. Connecting 16 IDs needs at least 15 edges. There are six group pairs, so the lower bound is also 90.</p>
+<div class="card">
+<h3>What changes at the boundary?</h3>
+<div id="limitsTable" class="scroll"></div>
+<p id="logic"></p>
+<details><summary>Show the forcing sequence for the selected board and group size</summary><div id="tree"></div></details>
+</div>
+<p class="muted">The 90 comparisons against IDs 0–3 and the timing forecasts were specified before testing. We searched for the most robust proof afterward. Its threshold is a sensitivity result for this one-sided test. It does not measure clock error on the GPU. A second grouping can pass the test without explaining every clock reading.</p>
+</section>
+<section id="score">
+<h2>Correct grouping still leaves a timing problem</h2>
+<p>The separate vote predicts a conflict if at least one warp takes more than 2<i>n</i> ticks between its own clock reads. For each pair we take the majority over 444 blocks. We also tested a point prediction for the whole block. With <i>m</i> warps on the busiest unit, immediate service in the assumed order predicts 2<i>nm</i> + <i>m</i> − 1 ticks.</p>
+<div class="scroll" id="scoreboard"></div>
+<p id="voteDetail"></p>
+<p class="muted">A vote error is one wrong block classification. Mean error is the mean absolute percentage error of the point prediction against the measured outer span. The 34 earlier pairs informed the hypothesis. The other 462 pairs were new. Each triple ran at 192 multiplies per warp. Other masks used 64, 192 and 320.</p>
+</section>
+<section id="scope">
+<h2>Does every SM give the same evidence?</h2>
+<div id="labelReport"></div>
+<p>This inference pools observations across SMs. It assumes the same assignment by warp ID for these blocks. The test covers 32-warp blocks of packed multiplies with all lanes active in each selected warp. Unknown start delays, issue spacing, warp assignment, preemption and clock semantics limit what transfers to other instructions. A fixed physical wiring diagram and a universal progress guarantee remain open.</p>
+</section>
+<section id="code">
+<h2>Reproduce the experiment</h2>
+<div class="downloads">
+<div><a href="../scheduling/warp-replay.zip" download>Clock data, replay and proofs ↓</a><p>Run the full CPU check from the extracted folder with Python 3.10+ and Lean 4.37.1. Omit <code>--lean</code> to check the data alone.</p><code>python3 -BS warp_study.py --lean</code></div>
+<div><a href="../scheduling/warp-predictions.zip" download>Original predictions ↓</a><p>The <a href="https://github.com/tomyoung903/maas_docs/commit/f3b8410bac0ac6aca5d6adb2a940560a70a3fc36">recorded test plan</a> defines the shuffled grids and scoring rules. The browser reads <a href="../scheduling/warps.json" download>all pair histograms and proof steps</a>.</p></div>
+</div>
+<p class="muted">Lean checks the implications, the minimum comparison count, the assignment and explicit alternatives. Python reconstructs the numerical input from per-block records. Arithmetic checks and lane agreement were enforced at collection time. The archive omits duplicate lanes and device identifiers.</p>
+</section>
+</main>
+</div>
+<script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/warps/"></script>
+</body>
+</html>
