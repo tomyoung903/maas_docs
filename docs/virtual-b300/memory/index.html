@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 memory · When does a matrix tile fetch twice?</title>
+<meta name="description" content="Simulate 735 FP8 launches, change cache space one byte at a time and inspect the traffic required by 13,326 measured B300 trials. Reproduce the calculations in Lean, Python and JavaScript.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="memory.css">
+<script type="module" src="memory.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to results</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">At a glance</a>
+<a href="#simulate">Run a matrix kernel</a>
+<a href="#threshold">The last useful byte</a>
+<a href="#times">Stable timing range</a>
+<a href="#archive">Placement and timing</a>
+<a href="#traffic">Required traffic</a>
+<a href="#wide">Wider inputs</a>
+<a href="#order">When more reads win</a>
+<a href="#replay">Code and proofs</a>
+<div class="aside"><a href="../benchmarks/">Kernel timings ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../#rules">The step rule ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Memory</div>
+<h1>Virtual B300 <span>·</span> When does a matrix tile fetch twice?</h1>
+<p>Eight FP8 programs can fetch an extra 47,308,800 bytes between them without changing a single finish time. Cut the model’s capacity by one more byte and seven clocks change. The difference lets us separate the space needed to preserve every hit from the space needed to preserve every time.</p>
+<div class="badges"><span class="badge teal">No timing fit</span><span class="badge blue">735 programs</span><span class="badge purple">Lean 4.37.1</span></div>
+</header>
+<div class="kpis">
+<a href="#threshold"><span>Exact hit threshold</span><b class="blue">57,143,296 B</b><small>Preserves all archived hit decisions</small></a>
+<a href="#times"><span>Stable timing threshold</span><b class="teal">56,636,416 B</b><small>Every larger budget also works</small></a>
+<a href="#traffic"><span>Input traffic exceeds the grant</span><b class="orange">301 / 546</b><small>At 8,192 bytes/ns, with free outputs</small></a>
+</div>
+<section id="simulate">
+<h2>Run a matrix kernel</h2>
+<p>Set the cache size, then compare the simulated transfers and completion times. Each worker is one cluster. The selected launch runs in your browser from its tile sizes, instruction shape, pipeline depth and placement rule. Recorded durations enter only after the simulation.</p>
+<div class="card lab">
+<div id="loading" role="status">Loading tile programs…</div>
+<div id="live" hidden>
+<div class="controls choose">
+<label>Input set<select id="set"><option value="0">Archive · 546 inputs</option><option value="1">Wider · 189 inputs</option></select></label>
+<label>Implementation<select id="op"><option value="fi_mxmm">FlashInfer · MXFP8</option><option value="v_cutlass">vLLM · axis scale</option><option value="v_blockmm">vLLM · block scale</option></select></label>
+<label>Shape · M × N × K<select id="shape"></select></label>
+</div>
+<div class="exampleRow" aria-label="Example programs">
+<button data-row="39">Largest reuse distance</button><button data-row="289">Four fewer workers</button><button data-row="83">Most input traffic</button><button data-row="709">More reads, earlier finish</button>
+</div>
+<div id="geometry" class="muted"></div>
+<div class="controls edit">
+<label>Worker placement<select id="groups"><option value="1">Recovered groups</option><option value="0">All SMs together</option></select></label>
+<label>Capacity in bytes<input id="budget" type="number" min="0" max="8589934592" step="1" required></label>
+<button id="run">Run simulation</button><span id="status" role="status" aria-live="polite"></span>
+</div>
+<div class="exampleRow">
+<button id="full">126.5 MiB</button><button id="needed">Exact threshold</button><button id="less">One byte below</button><button id="none">Zero capacity</button>
+</div>
+<div id="result" hidden>
+<div class="stats" id="runStats"></div>
+<div id="bars" aria-label="Timing comparison in microseconds"></div>
+<div class="scroll">
+<table><thead><tr><th>Model</th><th>Workers</th><th>External MiB</th><th>Refetched MiB</th><th>Hits</th><th>Evictions</th><th>Ticks</th></tr></thead>
+<tbody id="metric"></tbody></table>
+</div>
+<p id="insight" aria-live="polite"></p>
+<div class="controls"><label>Worker<select id="focus"></select></label><span id="workerStatus" class="muted"></span></div>
+<div id="timeline" role="img" aria-label="Output tile intervals for the selected worker"></div>
+<p class="muted" id="tileStatus"></p>
+<details><summary>Inspect simulated times and reference trials</summary><p id="details"></p><p id="raw"></p></details>
+</div>
+</div>
+</div>
+<p class="muted">External bytes include scale packets and all outputs. Each tile reserves its whole packet on request. A hit can still wait for a transfer. The model assumes one fully associative least-recently-used cache, no compression, an initially empty chip and no prefetch. Actual cache topology and initial contents are unknown.</p>
+</section>
+
+<section id="threshold">
+<h2>The last useful byte</h2>
+<p>In an unlimited cache, find the previous request for a packet. Add the packet’s own size to the sizes of the distinct packets touched since that request. The largest such sum is exactly the capacity needed to preserve the whole hit sequence.</p>
+<div class="card">
+<h3>What changes as the cache shrinks?</h3>
+<div class="controls"><label class="grow">Common capacity · <output id="countBytes" for="countCap"></output><input id="countCap" type="range" min="0" max="132644864" value="57143296" step="1"></label></div>
+<div class="exampleRow"><button id="cliff">Hit threshold</button><button id="below">Hit threshold − 1 B</button><button id="clockCap">Timing threshold</button><button id="earlyCap">Timing threshold − 1 B</button></div>
+<div class="distribution"><div id="kept"></div></div>
+<div class="stats" id="coverage" aria-live="polite"></div>
+<p id="distance"></p>
+<div class="controls"><button id="allClocks">Check all 546 times</button><span class="muted" role="status" id="checking"></span></div>
+<p id="sameTime" aria-live="polite"></p>
+</div>
+<p>Eight programs tie for the largest sum. For example, take FlashInfer at 4,480 × 4,096 × 8,192. The same B packet appears at requests 9,454 and 18,884. Including that 33,792-byte packet gives <strong>57,143,296 bytes</strong>. Testing each program one byte below its own threshold forced all 546 to refetch. Only 222 finished later. All 324 others hid the extra traffic.</p>
+<p>Lean proves the threshold rule for any fixed byte cost per key and any deterministic program that can adapt to earlier hits. The executable check compares a prefix-sum tree with an actual eviction queue at both sides of all 546 boundaries. The theorem concerns these packet rules. Hardware can place and evict smaller sectors.</p>
+</section>
+
+<section id="times">
+<h2>When the hit pattern changes but the clock stays still</h2>
+<p>The smallest capacity that preserves all 546 completion times <strong>at every larger capacity too</strong> is 56,636,416 bytes. That is 506,880 bytes below the hit threshold. The table follows the FlashInfer example. Each row runs the same program and placement.</p>
+<div class="scroll"><table><thead><tr><th>Capacity · bytes</th><th>Refetched · bytes</th><th>Finish · ticks</th><th>Run</th></tr></thead><tbody>
+<tr><th>57,143,296</th><td>0</td><td>158,280</td><td><button data-probe="57143296">Keep every hit</button></td></tr>
+<tr><th>57,143,295</th><td>337,920</td><td>158,280</td><td><button data-probe="57143295">First refetch</button></td></tr>
+<tr><th>56,636,416</th><td>5,609,472</td><td>158,280</td><td><button data-probe="56636416">Last stable time</button></td></tr>
+<tr><th>56,636,415</th><td>7,332,864</td><td>158,419</td><td><button data-probe="56636415">139 extra ticks</button></td></tr>
+</tbody></table></div>
+<p>We cannot assume that the clock gets slower as the budget shrinks. Instead, Lean proves that if two budgets produce the same requests and hit bits, every budget between them produces that sequence too. Equal times at both ends would be insufficient.</p>
+<p>The 538 smaller working sets already preserve every hit throughout this range. For the other eight, we checked 128 pairs of endpoints, comparing all 5,151,744 request keys and hit bits in the two runs. The certificate covers every intervening byte and includes the first failing budget.</p>
+<p class="muted">The sharp bound assumes that the listed runs match the deterministic packet machine. Lean checks the coverage, the seven failures and the implication from that assumption. The executable checks test the correspondence. Smaller budgets could match particular times again. <a href="stability.zip" download>Inspect the proof and both endpoint simulators ↓</a></p>
+</section>
+
+<section id="archive">
+<h2>Placement explains the change in timing</h2>
+<p>With four SMs per worker, the flat rule admits 37 workers. The <a href="../scheduling/#recover">two measured placement vectors</a> split the same 148 SMs into 11 groups. Summing whole workers inside each group gives 33. The smaller limit affects 114 of the archived launches.</p>
+<div class="scroll">
+<table><thead><tr><th>Inputs</th><th>Count</th><th>Flat error</th><th>Grouped error</th><th>Finite error</th><th>Within 10%</th></tr></thead><tbody>
+<tr><th>All FP8</th><td>546</td><td>27.31%</td><td>26.04%</td><td>26.04%</td><td>69 → 107</td></tr>
+<tr><th>Fewer workers</th><td>114</td><td>17.41%</td><td>11.29%</td><td>11.29%</td><td>26 → 64</td></tr>
+</tbody></table></div>
+<p>Seventy-seven estimates improved, 33 worsened and four held steady among the 114. The finite cache evicted packets in 12 programs. None requested an evicted packet again. The mean error improvement comes entirely from placement.</p>
+<p class="muted">This is a retrospective test on board A. Each input has 21, 31 or 41 kernel activities. The score weights the absolute percentage error against each median equally. Both flat and grouped models finish earlier than even the fastest recorded trial on all 546 inputs. The 13,326 durations do not establish either model as a physical bound.</p>
+</section>
+
+<section id="traffic">
+<h2>How many bytes must avoid the external link?</h2>
+<p>Suppose a tile cluster shares each FP8 packet perfectly inside the cluster. Charge one byte per input element per cluster. Let every scale and output move for free. Even under those allowances, many predicted reads do not fit inside the slowest measured trial at the assumed rate.</p>
+<div class="card">
+<div class="controls">
+<label>Assumed ceiling · B/ns<select id="rate"><option value="8192">8,192 · generous</option><option value="7672.32">7,672.32 · nominal</option><option value="10000">10,000</option><option value="16384">16,384</option></select></label>
+<label>Extra time<select id="extra"><option value="0">0 µs</option><option value="1000">1 µs</option><option value="10000">10 µs</option><option value="20000">20 µs</option></select></label>
+<label>Inspect archive input<select id="trafficPick"></select></label>
+</div>
+<div class="steps" id="totals"></div>
+<div id="volume"></div>
+<p id="trafficNote" aria-live="polite"></p>
+<details><summary>Equation and assumptions</summary>
+<p>For M × N × K, let H and W be the output tile’s row and column spans after sharing across the cluster. All listed widths are divisible by W. A requires M × K × (N / W) bytes and B requires N × K × ceil(M / H) bytes. The maximum charge is the assumed rate multiplied by the sum of the slowest duration and the allowance, rounded down to whole bytes. The positive part of demand minus charge is the required reduction.</p>
+</details>
+</div>
+<p>The arithmetic cannot reveal why a byte avoided this interval. A previous transfer, cache reuse, compression, another data path or an incorrect traffic assumption could all explain a deficit. The 8,192 B/ns ceiling is an explicit premise. Neither the ceiling nor the packet model is a hardware theorem.</p>
+</section>
+
+<section id="wide">
+<h2>What happens at larger widths?</h2>
+<p>The archive stops at K = 8,192. We extended the same implementations to nine larger widths, from 9,216 to 32,768. The plan includes each of 63 shapes on FlashInfer with MXFP8 and on both vLLM scale layouts. The design checks every BF16 output against an FP32 product of small integer inputs with unit scales.</p>
+<div class="steps">
+<div><b class="blue">189</b>new predictions</div><div><b class="orange">91</b>with refetches</div><div><b class="teal">88</b>longer times</div><div><b class="purple">3</b>shorter times</div>
+</div>
+<p>The comparison holds worker placement fixed and changes only capacity. The fastest predicted implementation changes for two of the 63 shapes. This tests extrapolation to new widths on known kernels. The <a href="https://github.com/tomyoung903/maas_docs/tree/4d9c5fab4bf2281210ea8c688a5298a5c21b36e0/docs/virtual-b300/benchmarks">public prediction record</a> fixes the primary model, controls, inputs, dispatch checks, scoring and exclusions before measurement.</p>
+<p id="widthState" class="muted">The larger-width results here are predictions. No larger-width device timings are included yet.</p>
+</section>
+
+<section id="order">
+<h2>How can more reads finish earlier?</h2>
+<p>The worker that finishes first may get the next tile or the next turn on the link. A refetch can change that order. To isolate the effect, record every assignment and the order of the transfers in the finite run. Replay this order while removing repeat transfers. All three counterexamples occur at N = 10,240 and K = 20,480.</p>
+<div class="scroll"><table><thead><tr><th>Program</th><th>M</th><th>Unlimited</th><th>Finite</th><th>Finite order, free repeats</th></tr></thead>
+<tbody>
+<tr><th><button data-row="636">vLLM block</button></th><td>1,024</td><td>315,115</td><td>314,014</td><td>313,840</td></tr>
+<tr><th><button data-row="709">FlashInfer</button></th><td>2,048</td><td>466,270</td><td>465,462</td><td>464,020</td></tr>
+<tr><th><button data-row="716">vLLM block</button></th><td>4,096</td><td>1,128,408</td><td>1,127,444</td><td>1,127,133</td></tr>
+</tbody></table></div>
+<p>Each column is measured in simulated core ticks. Lean proves that removing repeated transfers from a fixed sequence of local steps and link requests can never delay any completion. The last column relaxes earliest-ready arbitration. It can serve a later request first. The effect is a change in schedule in the model, with no claim that reducing physical cache makes a B300 faster.</p>
+</section>
+
+<section id="replay">
+<h2>Code and proofs</h2>
+<div class="downloads">
+<div><a href="../benchmarks/capacity.zip" download>Archive and proofs ↓</a><p>546 inputs, 13,326 timings, finite and unlimited interpreters, sharp thresholds and traffic statements.</p><code>python3 -BS verify.py --lean --cross</code></div>
+<div><a href="../benchmarks/width-predictions.zip" download>Frozen width test ↓</a><p>The prospective inputs, checks, all clock variants and the complete scoring rule.</p><code>python3 -BS verify.py --lean --cross</code></div>
+<div><a href="memory-replay.zip" download>Browser engine and ordering proof ↓</a><p>All 735 programs, output fields and threshold checks. Use Node.js 22 and Lean 4.37.1.</p><code>node memory_check.mjs</code><code>python3 -BS retime.py</code></div>
+</div>
+<p><a href="stability.zip" download>Timing range and certificate ↓</a> Run <code>python3 -BS verify.py --full</code> to check all 128 pairs and the sharp upper interval.</p>
+<p class="muted">Extract each ZIP separately. The JavaScript machine reads <a href="programs.json" download>geometry and placement</a>. Its results are checked against 2,205 Lean projections. The <a href="../benchmarks/capacity.json" download>archive observations</a> are used to score the clocks. The independent implementations agree for these inputs. Universal equivalence and real-chip timing remain open.</p>
+</section>
+</main>
+</div>
+<script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/memory/"></script>
+</body>
+</html>
