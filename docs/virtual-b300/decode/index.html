@@ -21,6 +21,7 @@
 <a href="#overview">At a glance</a>
 <a href="#replay">Change the cache</a>
 <a href="#paired">One more token</a>
+<a href="#reuse">Reuse the same inputs</a>
 <a href="#trace">Inspect a memory grant</a>
 <a href="#answers">Three different questions</a>
 <a href="#full">Rerun the kernel</a>
@@ -118,6 +119,17 @@
 <div><a href="decode-predictions.zip" download>Original prediction archive ↓</a><p>Check the sealed predictions with Python. Add <code>--lean</code> for a sample replay or <code>--all</code> to rebuild both reference clusters for all 90 shapes.</p><code>python3 -BS verify.py</code></div></div>
 <p class="muted"><a href="paired.json" download>Predictions in JSON ↓</a> &nbsp; <a href="results.json" download>Samples and scores in JSON ↓</a></p>
 <p class="muted" id="sealName"></p>
+</section>
+<section id="reuse">
+<h2>Which inputs are worth reusing?</h2>
+<p>Keep the target MLA launch identical. Before it runs, launch the same computation with one of eight patterns of shared addresses. The data in each pair of buffers agree bit for bit. This separates reuse of the query from reuse of the much larger key and value cache.</p>
+<p>We fixed two predictions on 20 new shapes. Both simulate the same external byte counts. They differ on whether requests can overlap work.</p>
+<div class="scroll"><table><thead><tr><th>B = 54 · T = 1,536</th><th>Separate buffers</th><th>Share KV only</th><th>Share all</th></tr></thead><tbody>
+<tr><th scope="row">Allow overlap · primary</th><td>44.663 µs</td><td>44.663 µs</td><td>44.663 µs</td></tr>
+<tr><th scope="row">Pause the core</th><td>58.156 µs</td><td>45.702 µs</td><td>44.663 µs</td></tr>
+</tbody></table></div>
+<p>With overlap, all eight histories predict the same time on each shape. Pausing for external transfers predicts a benefit from KV reuse on 15 of the 20 shapes. Both agree that using the identical graph should cost the same as using a separate graph with identical addresses.</p>
+<p class="muted">The test balances the order of all eight conditions over 24 rounds for each shape. The main score gives all 160 target medians equal weight. <a href="swap-predictions.zip" download>Download the frozen forecasts, schedule and both simulators ↓</a></p>
 </section>
 <section id="trace">
 <h2>Inspect a memory grant</h2>
