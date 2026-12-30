@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 scheduling · Where do the blocks go?</title>
+<meta name="description" content="Recover an ordered B300 placement rule from two GPU launches. Compare all 61,612 block assignments with measurements, check the Lean proofs and try another policy.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="schedule.css">
+<script type="module" src="schedule.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to results</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">At a glance</a>
+<a href="#try">Place a grid</a>
+<a href="#recover">Why two launches?</a>
+<a href="#record">Measured assignments</a>
+<a href="#warps">Inside an SM</a>
+<a href="#limits">Limits</a>
+<a href="#replay">Data and proofs</a>
+<div class="aside"><a href="../benchmarks/">Kernel timings ↗</a><a href="../#placement">Placement study ↗</a><a href="../#rules">The step rule ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Scheduling</div>
+<h1>Virtual B300 <span>·</span> Where do the blocks go?</h1>
+<p>Launch 74 blocks on a B300 with 148 streaming multiprocessors. Block 26 went to SM 4. Taking the first 74 entries of the full launch would have put it on SM 80. Allocating in pairs before assigning block indices recovers every recorded label.</p>
+<div class="badges"><span class="badge green">No time inputs</span><span class="badge blue">One block per SM</span><span class="badge purple">Lean 4.37.1</span></div>
+</header>
+<div class="kpis">
+<a href="#recover"><span>Minimum launch vectors</span><b class="blue">2</b><small>Proved under the placement rules</small></a>
+<a href="#record"><span>First-pass grids · board A</span><b class="green">836 / 836</b><small>All 61,612 assignments match</small></a>
+<a href="#record"><span>New ordinary grid sizes</span><b class="teal">144 / 144</b><small>Each repeated twice</small></a>
+</div>
+<section id="try">
+<h2>Place a grid</h2>
+<p>Ordinary launches and explicit one-block clusters have different orders in this experiment. Choose a launch, then select an SM to see which block it received. The model uses only the two earlier label lists.</p>
+<div class="card" id="sim">
+<div id="loading" role="status">Reading the two SM lists and the separate validation records…</div>
+<div id="live" hidden>
+<div class="controls">
+<label>Launch<select id="mode"><option value="0">Ordinary</option><option value="1">Explicit · 1 block</option><option value="2">Explicit · 2 blocks</option><option value="4">Explicit · 4 blocks</option><option value="8">Explicit · 8 blocks</option></select></label>
+<label>Placement rule<select id="policy"><option value="pairs">Allocate in pairs</option><option value="ones">Allocate singly</option><option value="flat">Compact prefix</option><option value="explicit" disabled>Rotate clusters</option></select></label>
+<label>Trial<select id="rep"><option value="0">First</option><option value="1">Second</option></select></label>
+<label>Cell text<select id="values"><option value="sm">SM label</option><option value="idx">Block index</option></select></label>
+<label id="boardLabel" hidden>Board<select id="board"></select></label>
+</div>
+<div class="sizeBox">
+<label for="blocks">Grid size <output id="gridSize" for="blocks">74 blocks</output></label>
+<button type="button" id="prev" aria-label="One fewer allocation">−</button><input type="range" min="1" max="148" value="74" step="1" id="blocks" aria-label="Grid size in blocks"><button type="button" id="next" aria-label="One more allocation">+</button>
+</div>
+<div class="presets"><button type="button" data-case="0,74,pairs">74 ordinary</button><button type="button" data-case="0,74,flat">Try compact</button><button type="button" data-case="1,74,explicit">74 explicit</button><button type="button" data-case="4,132,explicit">33 clusters of four</button><button type="button" data-case="8,120,explicit">15 clusters of eight</button></div>
+<div class="stats"><span>Match <b id="hits"></b></span><span>Unused SMs <b id="spare"></b></span><span id="cap"></span><span id="cohort"></span></div>
+<div class="legend"><span><i class="teal"></i>Correct block</span><span><i class="orange"></i>Different block or SM</span><span><i class="muted"></i>Unused</span><span>One row per inferred group</span></div>
+<div class="slot-scroll" tabindex="0" role="region" aria-label="Scrollable placement map"><div id="map" role="group" aria-label="Click an SM to inspect its assignment"></div></div>
+<div class="inspect" aria-live="polite" id="inspect"></div>
+<div id="blockPick"><label for="pick">Inspect block</label><input type="number" value="26" id="pick" min="0" max="73"><span id="picked"></span></div>
+<details><summary>All block indices and measured labels</summary>
+<div class="scroll"><table><thead><tr><th>Block</th><th>Predicted SM</th><th>Observed SM</th><th>Match</th></tr></thead><tbody id="rows"></tbody></table></div>
+</details>
+</div>
+</div>
+<p class="note">The map shows an ordered grouping of labels inferred from assignments. Physical distances and the number of hardware processing clusters remain unknown. Block indices do not tell us which block started first.</p>
+</section>
+<section id="recover">
+<h2>Why two launches suffice</h2>
+<p>Both earlier launches used the same binary, 148 blocks, 128 threads per block and 184,320 bytes of dynamic shared memory per block. Assume labels stay distinct and stable. Every group must be nonempty and the first must have at least two labels.</p>
+<div class="card">
+<h3>1 &nbsp; Read the compact order</h3>
+<p class="muted">An ordinary full grid lists all members of each group together. Remember its second label, <b class="orange">143</b>. The blue cells below mark the heads discovered in the next step.</p>
+<div class="tape" id="compact"></div>
+<h3>2 &nbsp; Find the start of the second round</h3>
+<p class="muted">An explicit width-one launch visits the first member of each group before returning to the first group. Everything before <b class="orange">143</b> is a group head. Split the compact list at these 11 heads.</p>
+<div class="tape" id="rotate"></div>
+<details><summary>Inspect both 148-label traces</summary><p class="strip" id="allOrd"></p><p class="strip" id="allExp"></p></details>
+</div>
+<p>Lean proves the inverse for arbitrary group sizes under these rules. The first 12 labels of the second trace suffice here. For <b>every single launch query</b> on this layout, a second layout produces the same answer. The alternative even preserves the group-size multiset and the predicted capacity at every cluster width. The minimum counts launches that report one initial SM vector each.</p>
+<h3>Allocate first, assign indices second</h3>
+<div class="two">
+<div class="card"><h3 class="teal">Ordinary launch</h3><p>Rotate through the groups, taking the next two slots from each. Stop at the grid size, taking one slot if needed. Keep the selected slots in compact group order and assign consecutive block indices.</p></div>
+<div class="card"><h3 class="blue">Explicit cluster</h3><p>Take the next full cluster from one group and rotate that group to the back. Skip a group if too few slots remain. Use the resulting order directly, including at width one.</p></div>
+</div>
+</section>
+<section id="record">
+<h2>What the B300 returned</h2>
+<p>The sweep covered each cluster-aligned size through the predicted first-pass capacity for each of five launch modes. Its 418 configurations ran in shuffled order. Each was measured twice in succession. Every row counts both trials on board A.</p>
+<div class="scroll"><table><thead><tr><th>Test</th><th>Grids</th><th>Blocks</th><th>Matching blocks</th><th>Exact grids</th></tr></thead>
+<tbody id="gridStats">
+<tr><td>Ordinary · 4 earlier sizes</td><td>8</td><td>462</td><td>462</td><td>8</td></tr>
+<tr><td>Ordinary · 144 new sizes</td><td>288</td><td>21,590</td><td>21,590</td><td>288</td></tr>
+<tr><td>Explicit · 1</td><td>296</td><td>22,052</td><td>22,052</td><td>296</td></tr>
+<tr><td>Explicit · 2</td><td>148</td><td>11,100</td><td>11,100</td><td>148</td></tr>
+<tr><td>Explicit · 4</td><td>66</td><td>4,488</td><td>4,488</td><td>66</td></tr>
+<tr><td>Explicit · 8</td><td>30</td><td>1,920</td><td>1,920</td><td>30</td></tr>
+</tbody></table></div>
+<h3>The choice of order matters</h3>
+<p>The earlier ordinary sizes were 1, 8, 74 and 148. On the 288 launches at the other sizes, compact order matched only <b>16</b> full grids. Taking one slot per turn and then ordering the selected labels matched <b>56</b>. Taking two matched <b class="green">all 288</b>.</p>
+<p class="muted">The original plan fixed the predictions and both alternatives before the sweep. It used an earlier cluster study and a discrepancy at 74 blocks. Replaying those 250 earlier loop trials changed the first-pass count from 32,910 to 33,390 correct out of 33,390. We derived the two-launch reconstruction later. It recovers the same ordered roster. The repeats test consistency on one device.</p>
+<p id="verification" class="note" role="status">The downloaded label arrays can be checked in the browser or offline.</p>
+</section>
+<section id="warps">
+<h2>Inside one SM</h2>
+<p>Now select one or two active warps and time a block of packed multiplies. The first test suggested that IDs with the same remainder modulo four share a resource. A separate prediction record covers 496 pairs, 4,960 triples and larger groups. <a href="../#warp-test">Read the hypothesis</a> or <a href="warp-predictions.zip" download>download the precommitted forecasts</a>.</p>
+</section>
+<section id="limits">
+<h2>Where the rule stops</h2>
+<p>We checked initial assignments while the entire grid fits. The <a href="../#placement">earlier placement study</a> found that repeating a first pass matched just 32 of 1,868 later clusters. The model still needs a rule for releasing occupied slots. Neither proof gives kernel latency or guarantees progress under arbitrary contention.</p>
+<p class="muted">CUDA exposes a <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#special-registers-smid">multiprocessor identifier</a>. An SM ID can change after preemption. The probe reads it twice and checks the cluster mode, rank, size and a live arithmetic result. The recorded vectors support a conditional model for this configuration.</p>
+</section>
+<section id="replay">
+<h2>Data and proofs</h2>
+<div class="downloads">
+<div><a href="placement.zip" download>Placement replay and proofs ↓</a><p>Input vectors, raw records, CUDA probe, Python model and Lean files</p><code>python3 -BS replay.py --lean</code></div>
+<div><a href="grids.json" download>All observed label arrays ↓</a><p>Use the first two vectors to run the model. The separate observation arrays are only used for scoring.</p><code>python3 -BS replay.py --predict 0 74</code></div>
+</div>
+<p class="muted">Run the commands in the extracted archive. Lean 4.37.1 verifies the inverse, the one-launch counterexamples and every recorded SM label on board A. The direct equality theorem for the 836 grids requires no axioms. The device and the recording code remain outside that theorem.</p>
+</section>
+</main>
+</div>
+<script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/scheduling/"></script>
+</body>
+</html>
