@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Which FP8 kernel should run?</title>
+<meta name="description" content="Explore 189 precommitted FP8 forecasts, 3,969 B300 timings and a Lean proof of why changing two shared rates cannot fix three predictions.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="widths.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to results</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">At a glance</a>
+<a href="#decisions">Choose a kernel</a>
+<a href="#variation">Decision bounds</a>
+<a href="#timing">Timing error</a>
+<a href="#ceiling">A hard time ceiling</a>
+<a href="#conflict">Three incompatible times</a>
+<a href="#protocol">Measurement method</a>
+<a href="#replay">Data and proofs</a>
+<div class="aside"><a href="../benchmarks/#rectangle">Vary N and K ↗</a><a href="../memory/">Memory simulator ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../#rules">The step rule ↗</a><a href="../benchmarks/">All benchmarks ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; FP8 matrix products</div>
+<h1>Which FP8 kernel should run?</h1>
+<p>For each matrix product, pick one of three implementations before timing it on a B300. The model selected the fastest on 51 of 63 new shapes. On board A all 189 predictions fell below the fastest trial for that input.</p>
+<div class="badges"><span class="badge green">No time calibration</span><span class="badge blue">New widths · known programs</span><span class="badge purple">Lean 4.37.1</span></div>
+</header>
+<div class="kpis">
+<a href="#decisions"><span>Fastest choice · board A</span><b class="green">51 / 63</b><small>56 within 3% of the fastest median</small></a>
+<a href="#variation"><span>Mean time lost to the choice</span><b class="teal">1.64%</b><small>Worst shape cost 20.33% extra time</small></a>
+<a href="#timing"><span>Mean absolute timing error</span><b class="orange">21.23%</b><small>Below all 3,969 individual timings</small></a>
+</div>
+<section id="decisions">
+<h2>Choose a kernel for each shape</h2>
+<p>Multiply <i>M × K</i> by <i>K × N</i>, with <i>N = K/2</i>. Each square shows the extra time paid for the selected kernel relative to the fastest of the three. Lower is better. The nine K values all exceed the previous maximum of 8,192.</p>
+<p class="note" id="loading" role="status">Checking forecasts and recomputing the results from recorded trials…</p>
+<div id="interactive" hidden>
+<div class="controls">
+<label>Device<select id="board"></select></label>
+<label>Pick using<select id="mode"></select></label>
+<label>Reported loss<select id="loss"><option value="loss">Median trials</option><option value="hi">Worst in range</option><option value="lo">Best in range</option></select></label>
+<button id="worst" type="button">Inspect largest loss</button>
+</div>
+<div id="summary" role="status"></div>
+<div class="scroll map" tabindex="0" role="region" aria-label="Choose rows and reduction width">
+<table><thead id="columns"></thead><tbody id="choices"></tbody></table>
+</div>
+<div class="legend"><span class="green">● Fastest</span><span class="teal">● Up to 3% slower</span><span class="orange">● Over 3% through 10% slower</span><span class="rose">● More than 10% slower</span></div>
+<div id="detail" class="card">
+<div class="controls"><h3 id="shape"></h3><button type="button" id="prev" aria-label="Previous shape">←</button><button type="button" id="next" aria-label="Next shape">→</button><a id="share" href="#decisions">Link to shape</a></div>
+<div id="verdict" aria-live="polite"></div>
+<div id="times"></div>
+<p class="muted"><span class="blue">■</span> Predicted time &nbsp; <span class="teal">●</span> Median &nbsp; <span>│—│</span> Observed range. The three bars use the same scale and start at zero. Fixed choices show finite-cache times for reference.</p>
+<details><summary>Show the 21 recorded durations and traffic for each call</summary><div id="samples"></div></details>
+</div>
+</div>
+</section>
+<section id="variation">
+<h2>Which decisions survive variation?</h2>
+<p>Let every duration vary independently between its lowest and highest observation. The hardest case for a choice pairs its longest time with each rival’s shortest. Reversing the endpoints gives the easiest case. Lean verifies that these tests give exact bounds within those ranges.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Selection scores">
+<table><thead><tr><th>Choice rule</th><th>Fastest</th><th>Within 3%</th><th>Mean loss</th><th>Worst loss</th></tr></thead><tbody id="compare"></tbody></table>
+</div>
+<p class="muted">Each entry gives the median result and the possible range across the observed intervals. A tie for fastest counts as a win. These are logical bounds on this sample. They provide no confidence level for a future experiment.</p>
+<p id="robustNote">On board A, the finite model stays within 3% on at least 52 shapes. On seven shapes it misses 3% even in the most favorable comparison.</p>
+</section>
+<section id="timing">
+<h2>How wrong were the individual clocks?</h2>
+<div class="controls"><label>Subset<select id="subset"><option value="all">All 189 launches</option><option value="refetch">Model refetches data</option><option value="noRefetch">No model refetch</option><option value="fi_mxmm">FlashInfer MX</option><option value="v_cutlass">vLLM axis</option><option value="v_blockmm">vLLM block</option></select></label></div>
+<div class="scroll" tabindex="0" role="region" aria-label="Timing error">
+<table><thead><tr><th>Model</th><th>MAPE</th><th>Median error</th><th>90th percentile</th><th>Within 10%</th><th>Below all trials</th></tr></thead><tbody id="clock"></tbody></table>
+</div>
+<p id="timingNote"></p>
+<p>All four models start with no inputs in cache. The primary rule reserves packets at issue time in a 126.5 MiB fully associative cache. Unlimited cache keeps the same worker limits. Flat placement also allows workers to cross placement groups. No reuse charges each request at that flat worker limit. <a href="../memory/">Inspect the packet model ↗</a></p>
+<details><summary>How can extra traffic shorten a forecast?</summary>
+<p>The finite cache adds external reads in 91 cases. In three, rescheduling makes the forecast shorter. Freeze the finite run’s worker assignments and transfer order, then remove repeated transfers. All three finish earlier still. The new order can violate first-come-first-served priority. This diagnostic isolates the effect of scheduling and gives no evidence that a real cache miss speeds up a kernel.</p>
+</details>
+</section>
+<section id="ceiling">
+<h2>Can a different cache explain the missing time?</h2>
+<p>Consider vLLM block scaling at <b>M = 128, N = 5,120, K = 10,240</b>. The model gives each of 80 tiles its own worker. Each loads 80 pairs of packets and writes one result. Let the cache miss on <em>every</em> request and allow any order of service.</p>
+<div class="card">
+<div class="controls"><label>Board A witness<select id="capcase"><option value="130">Case 130 · K = 10,240</option><option value="134">Case 134 · K = 9,216</option></select></label></div>
+<div id="capbars"></div>
+<div id="captext" class="eq"></div>
+</div>
+<p>Subtract time the shared link was busy from every local timestamp. Under the model, a pending reply then costs at most one tick of rounding. Local transfer work hides that tick. Lean checks the pipeline dependencies and bounds the remaining time by <b>195 ticks per K section plus 656 ticks</b>. Add back enough service time for the entire grid’s requested bytes once.</p>
+<p class="warning">The argument assumes a continuously busy link while a transfer is outstanding, fixed local costs and a single wave. Additional return latency, startup, contention outside the link or unmodeled traffic can break the bound. It constrains the simulated machine.</p>
+</section>
+<section id="conflict">
+<h2>Can two shared rates and a startup cost fix it?</h2>
+<p>Let one tick cost <i>x</i> ns, one external byte cost <i>y</i> ns and every launch pay <i>s</i> ns. Allow any nonnegative rational values, keeping the program’s local tick counts and dependencies fixed. Three measured cases on board A give conflicting requirements.</p>
+<div class="steps">
+<div><b class="teal">23 · FlashInfer MX</b><p>96 serial matrix steps and the input and output stages require at least <b>56,204 ticks</b>. The longest trial took 30.176 µs.</p></div>
+<div><b class="blue">47 · vLLM axis</b><p>A cold start with every output charged requires at least <b>78,668,288 bytes</b>. The longest trial took 12.096 µs.</p></div>
+<div><b class="orange">130 · vLLM block</b><p>The upper bound is <b>16,256 ticks plus 160,440,320 bytes</b>. The shortest trial took 35.809 µs.</p></div>
+</div>
+<div class="card">
+<label for="accuracy">Allowed relative error on each call &nbsp;<output id="allow" for="accuracy"></output></label>
+<div class="controls"><input id="accuracy" type="range" min="0" max="600" step="1" value="348"><button id="target" type="button">Try 3%</button><button id="proved" type="button">Lean bound</button></div>
+<div id="conflictBars"></div><p id="contradiction" class="eq" aria-live="polite"></p>
+<details><summary>Show the three inequalities</summary><div id="inequalities"></div>
+<p>The first two limits bound the time the third call can take. After substitution, the coefficient of startup is <code>1 − 16256/56204 − 160440320/78668288</code>, which is negative. Zero startup gives the most permissive upper limit. The final comparison also allows one ns of upward rounding.</p>
+</details>
+</div>
+<p>Lean rules out <b>3.48% error or less on all three</b>, even with favorable trial endpoints. These examples were selected after measurement. The result does not identify which hardware assumption failed. For example, the profiler replays can start with data already resident.</p>
+</section>
+<section id="protocol">
+<h2>What the measurements mean</h2>
+<p>Each shape uses the same synthetic FP8 integer matrices and unit scales across FlashInfer MX, vLLM axis scaling and vLLM block scaling. We verified all <b>5,272,043,520</b> BF16 values against FP32 computation rounded once to BF16 on board A. The three scale layouts can represent different functions with other inputs.</p>
+<p>Every accepted graph contained exactly one kernel matching the launch plan. We discarded three warmups and kept 21 activity durations per call. The times exclude preparation and host dispatch. We published the scores we would use and the predicted durations before testing board A. The choice comparison covers three implementations. It cannot certify global kernel optimality.</p>
+<p>In the next test we vary N and K separately and compare a first call after a 256 MiB update with an immediate repeat. <a href="../benchmarks/#rectangle">See the 126 new shapes and five controls ↗</a></p>
+</section>
+<section id="replay">
+<h2>Data and proofs</h2>
+<div class="downloads">
+<div><a href="width-results.zip" download>All observations, simulators and proofs ↓</a><p>Use Python 3.10+ and Lean 4.37.1. Omit the two flags for a quick score check. No device is needed.</p><code>python3 -BS width_checks.py --lean --retime</code></div>
+<div><a href="../benchmarks/width-predictions.zip" download>Original forecasts ↓</a><p><a href="https://github.com/tomyoung903/maas_docs/tree/4d9c5fab4bf2281210ea8c688a5298a5c21b36e0/docs/virtual-b300/benchmarks">Public record before measurement</a>. Recompile the Lean machine and compare independently regenerated schedules.</p><code>python3 -BS verify.py --lean --cross</code></div>
+</div>
+<p class="muted"><a href="trials.json" download>Interactive data ↓</a> &nbsp; <a href="../benchmarks/#archive">Earlier FP8 tests ↗</a></p>
+</section>
+</main>
+</div>
+<script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/widths/"></script>
+</body>
+</html>
