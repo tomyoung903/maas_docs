@@ -9,6 +9,8 @@
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="decode.css">
+<link rel="stylesheet" href="../history.css">
+<script type="module" src="swap.mjs"></script>
 <script type="module" src="decode.mjs"></script>
 <script type="module" src="paired.mjs"></script>
 <script type="module" src="window.mjs"></script>
@@ -182,12 +184,35 @@
 <section id="reuse">
 <h2>Which inputs are worth reusing?</h2>
 <p>Keep the target MLA launch identical. Before it runs, launch the same computation with one of eight patterns of shared addresses. The data in each pair of buffers agree bit for bit. This separates reuse of the query from reuse of the much larger key and value cache.</p>
-<p>We fixed two predictions on 20 new shapes. Both simulate the same external byte counts. They differ on whether requests can overlap work.</p>
+<p>We fixed two prediction rules on 20 new shapes. Both simulate the same external byte counts. They differ on whether requests can overlap work.</p>
 <div class="scroll"><table><thead><tr><th>B = 54 · T = 1,536</th><th>Separate buffers</th><th>Share KV only</th><th>Share all</th></tr></thead><tbody>
 <tr><th scope="row">Allow overlap · primary</th><td>44.663 µs</td><td>44.663 µs</td><td>44.663 µs</td></tr>
 <tr><th scope="row">Pause the core</th><td>58.156 µs</td><td>45.702 µs</td><td>44.663 µs</td></tr>
 </tbody></table></div>
 <p>With overlap, all eight histories predict the same time on each shape. Pausing for external transfers predicts a benefit from KV reuse on 15 of the 20 shapes. Both agree that using the identical graph should cost the same as using a separate graph with identical addresses.</p>
+<div id="su-wait" role="status">Verifying all eight histories…</div>
+<div id="su-main" class="hist-console" hidden>
+<div class="card">
+<div class="hist-compact"><h3>What did the B300 do?</h3><label>Test board<select id="su-board"></select></label></div>
+<div id="su-numbers"></div>
+<div class="controls">
+<label class="hist-control">Batch and context<select id="su-shape"></select></label>
+<label class="hist-control">Compare the two marked rows<select id="su-pair"></select></label>
+</div>
+<div id="su-plot" class="scroll"></div>
+<p id="su-effect" class="hist-witness" aria-live="polite"></p>
+<p class="muted">Each row shows the target kernel’s median and full range in microseconds. An orange marker covers the purple marker when predictions coincide. Each pair uses the same round. Positive differences favor the second condition. The clocks refer to the target, excluding the previous call and both synchronization gaps.</p>
+</div>
+<h3>Can one missing delay explain the errors?</h3>
+<p>Repeat the exact target graph at batch 30. Both inputs launch 60 blocks. The cache model charges zero external bytes in both cases. Changing the price per external byte would therefore leave both predictions unchanged. Compare the missing time below, in microseconds.</p>
+<div id="su-answer"></div>
+<details><summary>Why this is a limit on the model</summary>
+<p>This is a separate test after measurement. We let each row vary freely between perfect overlap and fully serial service, then ask whether adding one common nonnegative delay can bring every row within a target error. Lean proves a necessary and sufficient test. The replay checks all pairs and verifies the bound at equality. No delay is used in the predictions.</p>
+<p>For the two repeats above, the proposed clocks agree. Subtract the two model times from the two measured times. Divide the difference between those residuals by the sum of the measured times and take the absolute value. This bounds the smallest possible worst relative error of any shared delay.</p>
+<p>These zero byte counts are consequences of the modeled cache. They tell us nothing conclusive about the number of transfers seen by physical memory. An error in the cache or the local instruction timing could change the result.</p>
+</details>
+</div>
+<p class="note"><a href="swap-results.zip" download>Timing records, scorer and Lean proofs ↓</a> &nbsp; <a href="swap-results.json" download>Chart data ↓</a> &nbsp; Run <code>python3 -BSu results.py --lean</code> after extraction.</p>
 <p class="muted">The test balances the order of all eight conditions over 24 rounds for each shape. The main score gives all 160 target medians equal weight. <a href="swap-predictions.zip" download>Download the frozen forecasts, schedule and both simulators ↓</a></p>
 </section>
 <section id="trace">
@@ -242,7 +267,12 @@
 <p>We also compare which readers interfere. The proposed pairs are <b>0 and 4, 1 and 5, 2 and 6, 3 and 7</b>. For each instruction width, we predict that these four pair medians exceed each of the other 24. All ties count as misses. Lean proves three exact pair answers can identify this assignment among 105 pairings. Two cannot, even if we choose the second question after the first answer. Timings give indirect evidence about sharing.</p>
 <p><a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#tcgen05-instructions">NVIDIA’s PTX rules</a> specify warp access to Tensor Memory. The <a href="https://arxiv.org/pdf/2612.19167#page=4">Blackwell study</a> motivated the four-way alternative. The test uses no fitted latency or bandwidth adjustment.</p>
 <div class="actions"><a href="tmem-predictions.zip" download>Test plan, decoded loops and Lean proofs ↓</a> <code>python3 -BSu tmem_verify.py --lean</code></div>
-<p class="muted">The plan covers every nonempty warp subset at five instruction widths in seven shuffled rounds, for 8,925 trials per board. It checks the final values and records SM and warp labels before and after the timed region. These are predictions awaiting a device test.</p>
+<p>Board B completed 8,925 trials. All labels were stable between the two reads. <b>4,935 trials were too fast for 512 bytes per tick.</b> With all eight warps reading at width 32, the inclusive interval was 32,687 ticks in each of seven runs. The interior reads required an average of about 1,018.52 bytes per tick if they all completed within this window.</p>
+<p>The proposed four pairs had longer durations than every other pair, even comparing each pair’s fastest repetition with the other pair’s slowest. That held for all five instruction widths. The comparison identifies a pattern in the data. It leaves the physical explanation open. <a href="../tensor/">Try all 255 masks and see why 17 runs preserve every integer bound.</a></p>
+<h3 id="length">Can a longer run distinguish adjacent rates?</h3>
+<p>We designed a second experiment after seeing board B’s results. It keeps the same compiled loops and changes the trip count from 1 to 65,536. A rate of 1,023 bytes per tick over 32,687 ticks still permits the observed byte count. Over a longer interval, the same allowance of two unfinished rounds matters much less.</p>
+<p>For each of 15 warp subsets, each width and each adjacent pair of lengths, we compare two ideal increments. Four independent paths at 256 bytes per tick predict another 64 ticks per iteration, or 128 when two readers share. One pooled path at 1,024 predicts 16 ticks per active warp. The comparison assumes unchanged overhead and full utilization. Separately, we test necessary capacity bounds even if those timing predictions fail.</p>
+<div class="actions"><a href="stride-predictions.zip" download>6,375 runs per board, fixed predictions and Lean checks ↓</a> <code>python3 -BSu stride_verify.py --synthetic --lean</code></div>
 </section>
 <section id="model">
 <h2>Inside the model</h2>

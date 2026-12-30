@@ -1,0 +1,66 @@
+"""Build a deterministic results bundle from a published forecast and anonymized evidence."""
+import sys,os,hashlib,json,tempfile,subprocess,zipfile
+from pathlib import Path
+def sha(b):return hashlib.sha256(b).hexdigest()
+def pack(x):return (json.dumps(x,sort_keys=True,separators=(',',':'),allow_nan=False)+'\n').encode()
+def main(home,out,trial,boards):
+    assert trial in ('tile','swap')and boards in ('A','B','AB')
+    web=Path('docs/virtual-b300')/('widths'if trial=='tile'else'decode')
+    src=Path(__file__).resolve().parent
+    base=home/'frozen'/(trial+'1')
+    original=web/(trial+'-predictions.zip')
+    storage={}
+    def add(k,b):
+        assert not k.startswith('/')and '..'not in Path(k).parts
+        assert storage.setdefault(k,b)==b
+    with zipfile.ZipFile(original)as data:
+        assert data.testzip()is None
+        seal=json.loads(data.read('seal.json'))
+        assert set(data.namelist())==set(seal['content'])|{'seal.json'}
+        for k in data.namelist():
+            b=data.read(k)
+            assert b==(base/k).read_bytes()
+            if k!='seal.json':assert sha(b)==seal['content'][k]
+            add(k,b)
+    def file(k,p):add(k,p.read_bytes())
+    file('results.py',src/(trial+'_results.py'))
+    file('RESULTS.md',src/(trial+'_results.md'))
+    if trial=='tile':
+        file('TileHistory.lean',home/'step/TileHistory.lean')
+    else:
+        file('swap_review.py',home/'swap_review.py')
+        file('step/CommonDelay.lean',home/'step/CommonDelay.lean')
+    for b in boards:
+        folder=home/'validation'/(trial+('1'if b=='A'else'1b'))
+        for k in ('observed.json','scores.json'):
+            file(f'{b}/{k}',folder/k)
+        if trial=='tile':
+            k='TileCard'+b+'.lean'
+            file(k,home/'step'/k)
+        else:
+            k='DelayCard'+b+'.lean'
+            file('step/'+k,home/'step'/k)
+    with tempfile.TemporaryDirectory()as path:
+        tmp=Path(path)
+        for name,data in storage.items():
+            p=tmp/name;p.parent.mkdir(exist_ok=True,parents=True)
+            p.write_bytes(data)
+        builder="""from results import build
+import sys
+build(sys.argv[1],sys.argv[2])"""
+        subprocess.run([sys.executable,'-BSu','-c',builder,boards,sha(original.read_bytes())],cwd=tmp,check=True)
+        key=trial+'-results.json'
+        file(key,tmp/key)
+        add('CHECKSUMS.json',pack({k:sha(b)for k,b in storage.items()}))
+    out.mkdir(parents=True,exist_ok=True)
+    (out/key).write_bytes(storage[key])
+    archive=out/(trial+'-results.zip')
+    with zipfile.ZipFile(archive,'w')as z:
+        for k,b in sorted(storage.items()):z.writestr(zipfile.ZipInfo(k),b,zipfile.ZIP_DEFLATED,7)
+    with zipfile.ZipFile(archive)as z:
+        assert z.testzip()is None
+        assert all(z.read(k)==v for k,v in storage.items())
+    print(archive.name,len(storage),archive.stat().st_size,sha(archive.read_bytes()))
+if __name__=='__main__':
+    assert __debug__
+    main(Path(os.environ['VB']),Path(sys.argv[1]),*sys.argv[2:])

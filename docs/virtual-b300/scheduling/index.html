@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="order.css">
 <script type="module" src="schedule.mjs"></script>
 <script type="module" src="order-view.mjs"></script>
+<link rel="stylesheet" href="refill.css">
 <script type="module" src="release.mjs"></script>
 </head>
 <body>
@@ -233,9 +234,15 @@
 <div class="actions"><a class="primary" href="axis-results.zip" download>Both tests, recordings and Lean proofs ↓</a><a href="axis.json">Scores and control results ↗</a><code>python3 -BSu verify.py --lean</code></div>
 </section>
 <section id="release">
-<h2>Can a free SM take another block immediately?</h2>
+<h2>Must a free SM wait for its neighbors?</h2>
 <p>Give each SM one block. Some finish 64 rounds of arithmetic while others work through 1,024. Extra blocks wait in the grid. If an SM picks up another block before the first long block finishes, that SM could not have needed every long block to finish first.</p>
 <p>Our prediction is that each short job frees its own slot. The competing rules wait for a pair, a placement group or a whole wave to finish. The test compares the set of early SM labels. It leaves the ordering among them open.</p>
+<div id="rf-measured" hidden>
+<div class="controls"><label>Measurements<select id="rf-board"></select></label></div>
+<div class="kpis" id="rf-cards"></div>
+<p>Across all 2,085 launches, each short block had a successor on the same SM before the first long end marker. No other SM started a replacement that early. We checked 501,720 blocks and all 64,220,160 output words. The order of the early starts was free to vary.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Forecast performance by refill rule"><table><thead><tr><th>When can a slot take work?</th><th>Exact early sets</th><th>Missed or extra labels</th></tr></thead><tbody id="rf-outcomes"></tbody></table></div>
+</div>
 <div class="card" id="rf-panel" hidden>
 <h3>Find a test for a possible dependency</h3>
 <div class="controls"><label>SM taking work<input id="rf-i" type="number" min="0" max="147" value="128"></label>
@@ -244,8 +251,30 @@
 <label>Design<select id="rf-test"><option value="directed">10 tests · directed</option><option value="separate">8 tests · symmetric</option></select></label></div>
 <p class="muted" id="rf-labels"></p>
 <div class="scroll" tabindex="0" role="region" aria-label="Short and long programs for the selected SMs"><table id="rf-list"></table></div>
-<p id="rf-example" aria-live="polite"></p></div>
+<p id="rf-example" aria-live="polite"></p>
+<div class="controls"><label>Measured pass<select id="rf-pass"><option value="0">1 of 5</option><option value="1">2 of 5</option><option value="2">3 of 5</option><option value="3">4 of 5</option><option value="4">5 of 5</option></select></label></div>
+<div id="rf-witness">
+<p class="note" id="rf-case" aria-live="polite"></p>
+<div id="rf-timeline"></div>
+<p class="muted">Times are in microseconds from the first mark of a 222-block launch. The timeline stops at the selected long job’s end. The replacement continues beyond it.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Measured starts and ends in microseconds"><table><thead><tr><th>Test</th><th>Short end</th><th>Next start</th><th>Long end</th><th>How early?</th></tr></thead><tbody id="rf-evidence"></tbody></table></div>
+</div></div>
 <p id="rf-status" role="status"></p>
+<div id="rf-accuracy" hidden>
+<p id="rf-sensitive"></p>
+<p id="rf-latency"></p>
+<h3>Independent refill gives better timing on shorter queues</h3>
+<p>We compare the first-to-last marker interval with two predictions. Both use the instruction listing and a nominal 2,032 MHz clock. The individual rule immediately assigns work to a free SM. The wave rule waits until all 148 initial blocks finish. Both need the long blocks to finish before the last replacement starts when there are 296 blocks.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Mean absolute percentage error by queue size"><table><thead><tr><th>Launch grid</th><th>Launches</th><th>Independent error</th><th>Whole-wave error</th></tr></thead><tbody id="rf-clocks"></tbody></table></div>
+<details><summary>Why does the time prediction still miss?</summary>
+<p>The original clock adds 32 ticks to 136 per loop iteration. Compare these predictions with the observed SM cycle counts. A loop contains 32 dependent fused multiply-add instructions and loop control. The initial and replacement blocks can have different history.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Local clock counts by block length"><table><thead><tr><th>Block</th><th>Rounds</th><th>Forecast</th><th>Minimum</th><th>Median</th><th>Maximum</th></tr></thead><tbody id="rf-ticks"></tbody></table></div>
+<p>After seeing the results, we asked whether a single integer price per round plus a shared integer setup cost could land inside all three ranges. Only 140 ticks per round can reach both initial ranges, and no constant setup cost then reaches all three. Lean checks this impossibility. The simulator still uses the original forecast for this comparison.</p>
+</details>
+<details><summary>What does the proof depend on?</summary>
+<p>Lean checks the inequality for every directed dependency and for every fixed monotone gate that sees only which initial slots have returned. The replay connects the recorded labels and timer ranges to the proof. This assumes a single occupied slot per SM, no migration or preemption, and clocks that can be compared. <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/">The PTX ISA</a> describes the global timer in nanoseconds and makes its behavior target-specific. Future queueing delays remain unbounded by this test.</p></details>
+<div class="actions"><a class="primary" href="release-results.zip" download>Measurements, forecasts and Lean checks ↓</a><a href="release-results.json" download>Measured timelines and scores ↓</a><code>python3 -BSu results.py --synthetic --lean</code></div>
+</div>
 <h3>How many tests are necessary?</h3>
 <p>Assume the early set shows exactly which slots are eligible. We want to detect any exception to independent release, even if the next test can depend on all previous answers.</p>
 <div class="scroll" tabindex="0" role="region" aria-label="Minimum number of early release tests"><table>
@@ -264,7 +293,7 @@
 </section>
 <section id="limits">
 <h2>Where the rule stops</h2>
-<p>We checked initial assignments while the entire grid fits. The <a href="../#placement">earlier placement study</a> found that repeating a first pass matched just 32 of 1,868 later clusters. The model still needs a rule for releasing occupied slots. These proofs do not predict kernel latency or guarantee progress under arbitrary contention.</p>
+<p>We checked initial assignments while the entire grid fits. The <a href="../#placement">earlier placement study</a> found that repeating a first pass matched just 32 of 1,868 later clusters. Independent release predicted the early sets for one occupied block per SM. Refill order and timing at higher occupancy remain open. These proofs do not predict kernel latency or guarantee progress under arbitrary contention.</p>
 <p class="muted">CUDA exposes a <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#special-registers-smid">multiprocessor identifier</a>. An SM ID can change after preemption. The probe reads it twice and checks the cluster mode, rank, size and a live arithmetic result. The recorded vectors support a conditional model for this configuration.</p>
 </section>
 <section id="replay">

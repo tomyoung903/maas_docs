@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="widths.css">
 <link rel="stylesheet" href="rectangle.css">
+<link rel="stylesheet" href="../history.css">
+<script type="module" src="tile.mjs"></script>
 <script type="module" src="rectangle-view.mjs"></script>
 <script type="module" src="view.mjs"></script>
 </head>
@@ -238,6 +240,39 @@
 <div class="eq">s × c + f + floor((s − 1) / d) × max(0, f + c − d × c)</div>
 <p>Lean proves this bound is attainable under the stated rules. A deeper pipeline cannot raise that minimum. Extra waits can still increase observed times. The port rates and completion order remain hypotheses about hardware.</p>
 </details>
+<div class="hist-console" id="tp-panel">
+<p class="note"><b>Two observations suffice for this copy model.</b> The 353,600 retained block intervals per B300 impose exactly the same constraints as two individual intervals. No single interval in the experiment suffices. This is a minimum for two proposed timing parameters, under the ordered completion rule above.</p>
+<div id="tp-start" role="status">Checking all service and gap limits…</div>
+<div id="tp-ready" hidden>
+<div class="card">
+<div class="hist-compact"><h3>Which timings are still possible?</h3><label>Test board<select id="tp-board"></select></label></div>
+<p id="tp-observed"></p>
+<div class="hist-axes">
+<div><div id="tp-chart"></div>
+<div class="hist-rules"><span id="tp-serial" class="teal"></span><span id="tp-pipeline" class="purple"></span></div></div>
+<div class="hist-move">
+<label><span>Service <i>c</i> in ticks <b id="tp-cx"></b></span><input type="range" min="0" max="240" value="192" id="tp-cost"></label>
+<label><span>Mandatory gap <i>f</i> in ticks <b id="tp-fx"></b></span><input type="range" min="0" max="640" value="360" id="tp-gap"></label>
+<button type="button" id="tp-reset">Check the 128 B/tick limit</button>
+<div class="hist-range" id="tp-result" aria-live="polite"></div>
+</div></div>
+<p id="tp-summary"></p>
+<p class="muted">The shaded region allows extra waiting in each observation. Its boundary is linear between the corners. Only integer points represent ticks. The sliders test hypotheses and leave the simulator unchanged.</p>
+</div>
+<div class="card">
+<h3>What changes on an immediate repeat?</h3>
+<p>Each entry below takes the longest block interval in a launch and reports the median of 13 launches. The first call follows a separate 256 MiB write. Repeats reuse the same addresses. This comparison does not establish the physical cache contents.</p>
+<label class="hist-wide">Copy configuration<select id="tp-set"></select></label>
+<div class="scroll" id="tp-depth"></div>
+<p class="muted" id="tp-inc"></p>
+<div class="hist-witness"><b>Strongest example on this board.</b> <span id="tp-witness"></span></div>
+</div>
+</div>
+<details><summary>How much did the experiment check?</summary>
+<p>Each board ran 6,400 launches. The final buffered tiles passed 10,027,008,000 word checks. Intermediate values overwritten before the drain were not observed. Each block had a distinct SM in every retained launch, and its SM identifier agreed at both endpoints. Those checks cannot rule out preemption.</p>
+<p>The comparison rules and three byte limits were fixed before timing. The reduction to two observations and the bound for a model that ignores history came afterward. Python rechecks all the measured inputs to the Lean theorems. Those theorems rely on the declared clock interpretation and byte demands.</p></details>
+<p class="note"><a href="tile-results.zip" download>Block intervals, analysis and Lean proofs ↓</a> &nbsp; <a href="tile-results.json" download>Chart data ↓</a> &nbsp; Run <code>python3 -BSu results.py --lean</code> after extraction.</p>
+</div>
 <p class="muted"><a href="tile-predictions.zip" download>Probe, predictions and five Lean files ↓</a> &nbsp; Run <code>python3 -BSu tile_verify.py --lean --synthetic</code> on a CPU.</p>
 </section>
 <section id="replay">

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · How many Tensor Memory paths?</title>
+<meta name="description" content="Try all 255 active warp masks. Check which Tensor Memory bandwidth limits fail on the B300 and why 17 runs preserve all integer capacity tests.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="tensor.css">
+<script type="module" src="tensor.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to results</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">At a glance</a>
+<a href="#probe">Select the readers</a>
+<a href="#pairs">Which warps interfere?</a>
+<a href="#groups">Try a capacity limit</a>
+<a href="#minimum">The smallest evidence set</a>
+<a href="#tree">Seven questions</a>
+<a href="#limits">What this establishes</a>
+<a href="#code">Reproduce</a>
+<div class="aside"><a href="../decode/#tensor">Decode attention ↗</a><a href="../widths/#tiles">Copy engine ↗</a><a href="../benchmarks/">All benchmarks ↗</a><a href="../#rules">The step rule ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Tensor Memory to registers</div>
+<h1>Virtual B300 <span>·</span> Which readers share a path?</h1>
+<p>At width 32, each active warp reads 128 words per lane in four instructions. Turn on warps 0 and 1 together and the loop takes about 16,350 ticks. Switch warp 1 to warp 4 and it takes about 32,680 ticks. The byte count stays the same. Which warp reads matters.</p>
+<div class="badges"><span class="badge teal">No fitted timings</span><span class="badge blue">255 warp subsets</span><span class="badge purple">Lean 4.37.1</span></div>
+</header>
+<p class="note">The simulator used a single 512-byte-per-tick path in each SM. The B300 could finish too quickly for that limit. We can rule out some bandwidth models by counting work between two clock readings, even though we do not know the full schedule.</p>
+<div id="waiting" role="status">Verifying 255 masks, 4,140 possible groupings and the decision tree…</div>
+<noscript>The interactive checks require JavaScript. Download the CPU replay below to check the results independently.</noscript>
+<div id="interactive" hidden>
+<div class="board"><label>Device<select id="board"></select></label><span id="current"></span></div>
+<div class="kpis">
+<a href="#probe"><span>Too fast for a shared 512 B/tick</span><b class="orange"><span id="kbad"></span> <i>of 8,925</i></b><small>Two iterations omitted per warp</small></a>
+<a href="#pairs"><span>Gap between the two groups</span><b class="teal"><span id="kgap"></span> <i>ticks</i></b><small>Across all widths and repetitions</small></a>
+<a href="#groups"><span>Highest required average rate</span><b class="blue"><span id="kpeak"></span> <i>B/tick</i></b><small>Logical delivery across the SM</small></a>
+</div>
+<section id="probe">
+<h2>What changes when a different warp reads?</h2>
+<p>One block has eight warps. Each selected warp reads 128 words per lane in every iteration. The width controls how many of those words a single instruction reads. Pick a preset or toggle individual warps. Each column shows one proposed shared path.</p>
+<div class="card">
+<div class="controls"><label>Instruction width<select id="width"></select></label><label class="wide">Active mask and warp numbers<select id="active"></select></label></div>
+<div class="pickers"><button data-mask="1">One reader</button><button data-mask="3">Warps 0 + 1</button><button data-mask="17">Warps 0 + 4</button><button data-mask="15">One per path</button><button data-mask="255">All eight</button></div>
+<div class="lane-grid"><div class="slot" id="port0"><span>Path 1</span><button id="warp0" aria-pressed="true">Warp 0</button><button id="warp4" aria-pressed="true">Warp 4</button></div><div class="slot" id="port1"><span>Path 2</span><button id="warp1" aria-pressed="true">Warp 1</button><button id="warp5" aria-pressed="true">Warp 5</button></div><div class="slot" id="port2"><span>Path 3</span><button id="warp2" aria-pressed="true">Warp 2</button><button id="warp6" aria-pressed="true">Warp 6</button></div><div class="slot" id="port3"><span>Path 4</span><button id="warp3" aria-pressed="true">Warp 3</button><button id="warp7" aria-pressed="true">Warp 7</button></div></div>
+<b id="masklabel"></b>
+<p id="pairline"></p>
+<h3>Observed time and minimum times in SM ticks</h3>
+<div id="comparison"></div>
+<p class="under">The three model bars are lower bounds. An observation below a bar contradicts that limit under the counting assumptions. A longer time leaves the limit possible.</p>
+<div class="readings" id="seven" aria-label="Seven observed durations in order"></div>
+<p id="verdict" class="eq" aria-live="polite"></p>
+<details><summary>How the four-path bound is calculated</summary>
+<p>A warp reads 32 lanes × 128 words × 4 bytes. We count only 254 of the 256 iterations. This gives each active warp 4,161,536 bytes. The four paths can work simultaneously.</p>
+<ul class="division" id="division"></ul>
+<p id="timebound"></p>
+</details>
+</div>
+</section>
+<section id="pairs">
+<h2>Two bands with no overlap</h2>
+<p>We proposed that warps 0 and 4 share, as do 1 and 5, 2 and 6, and 3 and 7. The original test compared these four pairs with the other 24 pairs at each width. A strong win requires even the fastest run of the proposed pair to be slower than the slowest run of the other pair.</p>
+<p>The same pattern extends to all subsets. The first range covers the 80 nonempty masks with at most one reader on each path. The second covers the 175 masks containing a complete pair. Each mask contributes seven trials per width.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Observed time by instruction width"><table><thead><tr><th>Words per lane</th><th>No pair · ticks</th><th>Contains a pair · ticks</th><th>Gap · ticks</th><th>Strong pair wins</th></tr></thead><tbody id="ranges"></tbody></table></div>
+<p class="muted">The pair test and four bandwidth limits were fixed before measurement. The full separation, alternative assignments and smaller evidence sets below were examined after the first board was measured.</p>
+</section>
+<section id="groups">
+<h2>Can a different grouping also explain the readings?</h2>
+<p>Suppose each warp position always uses one resource. Any number of positions can share a resource, and every resource has the same integer capacity. There are 4,140 ways to group eight positions. For each group, add up the work of its active members. Its share must fit in the measured time.</p>
+<div class="eq">Required bytes per tick = round up (4,161,536 × active group members ÷ measured ticks).</div>
+<div class="card">
+<label class="slider">Set a common ceiling<output id="rval" for="rate"></output><input type="range" id="rate" min="120" max="1100" value="256" step="1"></label>
+<div class="pickers"><button data-rate="128">128</button><button data-rate="255">255</button><button data-rate="256">256</button><button data-rate="508">508</button><button data-rate="509">509</button><button data-rate="512">512</button><button data-rate="1018">1,018</button><button data-rate="1019">1,019</button></div>
+<p class="under">Fraction of groupings that pass every recorded inequality at this rate</p>
+<div id="groupbars"></div>
+<p id="rsummary" class="eq" aria-live="polite"></p>
+</div>
+<p>For a ceiling of <b>255 through 508 bytes per tick</b>, only one layout with at most four groups survives. It is the four pairs proposed before measurement. At <b>509</b>, all 105 pairings pass. A single pooled resource needs at least <b>1,019</b>. These are the smallest integer ceilings that pass these tests. The true limit can be higher.</p>
+</section>
+<section id="minimum">
+<h2>How few recorded runs can preserve the result?</h2>
+<p>That depends on the question. If we already accept a ceiling between 255 and 508 bytes per tick, we need only a few fast runs to rule out the wrong layouts. Slow runs can have several explanations. The argument uses only readings that exclude a layout.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Minimum records by target"><table><thead><tr><th>Question</th><th>Candidates</th><th>Runs needed</th><th>One solution</th></tr></thead><tbody>
+<tr><td>Which four pairs?</td><td>105</td><td class="teal">3</td><td>15, 60, 90</td></tr>
+<tr><td>Which layout with at most four groups?</td><td>2,795</td><td class="teal">4</td><td>15, 240, 60, 90</td></tr>
+<tr><td>All integer bounds at once</td><td>255 group masks</td><td class="teal">17</td><td>16 choices + all eight</td></tr>
+</tbody></table></div>
+<details><summary>Why can’t two or three runs do the same job?</summary>
+<p>The replay checks every recorded mask. At 255 bytes per tick, a single test leaves at least 24 pairings and any two tests leave at least four. Among all assignments with at most four groups, any three tests leave at least two choices. The listed solutions still isolate the proposed layout at 508 bytes per tick. Relaxing the ceiling can only add choices. These minimum counts come from exhaustive enumeration.</p></details>
+<h3>Preserve every possible group’s integer bound</h3>
+<p>Pick one reader from each proposed pair in all 16 ways. Add one run with all eight readers. At width 32, just these 17 observations in the first pass give the same minimum integer rate for <b>every</b> nonempty group as all 8,925 observations. All seven passes work separately.</p>
+<div class="card">
+<label class="wide">Which mask should we omit?<select id="omit"></select></label>
+<p class="eq" id="lost" aria-live="polite"></p>
+<details><summary>See all 17 witnesses</summary>
+<div class="scroll" tabindex="0" role="region" aria-label="Effect of omitting each mandatory mask"><table>
+<thead><tr><th>Mask</th><th>Active warps</th><th>Ticks</th><th>Required B/tick</th><th>After omission</th></tr></thead>
+<tbody id="records"></tbody></table></div></details>
+</div>
+<p>Lean checked that removing all observations of any one of these masks weakens at least one bound. A set with fewer than 17 observations must miss a required mask. This proves minimality for this dataset and these integer inequalities. It does not establish how many future measurements are enough for a different machine.</p>
+</section>
+<section id="tree">
+<h2>Seven questions to identify an unknown pairing</h2>
+<p>Suppose an ideal test answers yes or no to one question. Does this set of warps include a complete pair? Choose a hidden pairing below. The test chooses the next mask after seeing each reply. The table follows its decisions until only one possibility remains.</p>
+<div class="card">
+<div class="controls"><label class="wide">Hidden pairing<select id="layout"></select></label><button id="reset">Proposed pairing</button></div>
+<div class="scroll" tabindex="0" role="region" aria-label="Adaptive decision tree"><table><thead><tr><th>Step</th><th>Mask</th><th>Ask about warps</th><th>Pair present?</th><th>Left of 105</th></tr></thead><tbody id="replies"></tbody></table></div>
+<p id="pathnote" class="muted"></p>
+</div>
+<p>Six yes-or-no answers can distinguish at most 64 outcomes. A verified tree identifies 23 pairings in six questions and the remaining 82 in seven, so seven is optimal in the worst case. The earlier three-run test has a narrower goal. It checks one proposed assignment.</p>
+<details><summary>Why can’t seven questions chosen in advance do this?</summary>
+<p>Consider one mask across all 105 possible pairings. The less common answer occurs at most 45 times. Write that answer as 1. Seven fixed questions then give at most 315 ones across all rows. But even the 105 seven-bit words with the fewest ones have 324. Some pairings would have identical answers. Lean checks both counts.</p>
+</details>
+</section>
+</div>
+<section id="limits">
+<h2>What can go into the simulator?</h2>
+<p>Under these assumptions a single 512-byte-per-tick limit is too restrictive. Four 256-byte paths pass the volume tests. The test cannot establish their physical existence, an exact instruction latency, or why two warps interfere. Changing a bandwidth rule also does not guarantee lower timing error on <a href="../decode/">decode attention</a>.</p>
+<p>We count logical bytes delivered to registers. The measured interval extends from the earliest start through the latest end in one block, including both endpoint ticks. The argument assumes a common SM clock, stable mapping and delivery of every counted word inside the interval. The instructions reuse addresses. We check all final words and inactive sentinels, but cannot directly observe every intermediate register write.</p>
+<p><a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#tcgen05-instructions">NVIDIA’s PTX ISA</a> specifies warp access and completion rules for Tensor Memory. <a href="https://arxiv.org/pdf/2612.19167#page=4">Dissecting NVIDIA Blackwell</a> motivated the four-way alternative. The <a href="../decode/#length">longer-loop experiment</a> tests adjacent integer limits with the same compiled instructions.</p>
+</section>
+<section id="code">
+<h2>Reproduce the checks</h2>
+<div class="downloads">
+<div><a href="tmem-results.zip" download>Measurements, scoring code and Lean files ↓</a><p>Run on Linux with Python 3.11+ and Lean 4.37.1. Omit the flags for a quick CPU replay.</p><code>python3 -BSu results.py --synthetic --lean</code></div>
+<div><a href="../decode/tmem-predictions.zip" download>Original predictions and decoded loops ↓</a><p>Includes the pre-measurement plan and separate pair tests. The compiled executable and deployment details are excluded.</p><a href="tmem-results.json" download>All measured durations and group bounds ↓</a></div>
+</div>
+</section>
+</main>
+</div>
+<script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/tensor/"></script>
+</body>
+</html>
