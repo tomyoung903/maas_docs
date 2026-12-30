@@ -47,7 +47,7 @@ void *memcpy(void *p,const void *src,unsigned long n){
     for(U i=0;i<n;i++)a[i]=b[i];
     return p;
 }
-enum Opcode {OP_move,OP_sel,OP_oneIndex,OP_countbits,OP_trunc,OP_msb,OP_mad,OP_wide,OP_hi,OP_add,OP_lea,OP_shf,OP_prmt,OP_cmp,OP_lut,OP_plut,OP_skip,OP_kill,OP_sync,OP_jump,OP_jumpAny,OP_exit,OP_stop,OP_gather,OP_join,OP_elect,OP_ballot,OP_broadcast,OP_idx,OP_any,OP_Ccommit,OP_Cdivide,OP_Ckeep,OP_Cload,OP_Cnext,OP_Cpiece,OP_Cpost,OP_Csend,OP_Cwait,OP_Cxor,OP_Tall,OP_Talloc,OP_Tand,OP_Tarrive,OP_Tasync,OP_TasyncBar,OP_Tbar,OP_Tdep,OP_Tdrop,OP_Tflush,OP_Tfree,OP_Tget,OP_Tglobal,OP_Tinit,OP_Tlds,OP_Tmatrix,OP_Tmma,OP_Tor,OP_Tprefetch,OP_Tput,OP_Tread,OP_Treduction,OP_TregGet,OP_TregGive,OP_Tsignal,OP_Tstore,OP_Tsts,OP_Ttry,OP_Tunequal,OP_Twait,OP_LIMIT};
+enum Opcode {OP_move,OP_sel,OP_oneIndex,OP_countbits,OP_trunc,OP_msb,OP_mad,OP_wide,OP_hi,OP_add,OP_lea,OP_shf,OP_prmt,OP_cmp,OP_lut,OP_plut,OP_skip,OP_kill,OP_sync,OP_jump,OP_jumpAny,OP_exit,OP_stop,OP_gather,OP_join,OP_elect,OP_ballot,OP_broadcast,OP_idx,OP_any,OP_Ccommit,OP_Cdivide,OP_Ckeep,OP_Cload,OP_Cnext,OP_Cpiece,OP_Cpost,OP_Csend,OP_Cwait,OP_Cxor,OP_Tall,OP_Talloc,OP_Tand,OP_Tarrive,OP_Tasync,OP_TasyncBar,OP_Tbar,OP_Tdep,OP_Tdrop,OP_Tflush,OP_Tfree,OP_Tget,OP_Tglobal,OP_Tinit,OP_Tlds,OP_Tmatrix,OP_Tmma,OP_Tor,OP_Tprefetch,OP_Tput,OP_Tread,OP_Treduction,OP_TregGet,OP_TregGive,OP_Tsignal,OP_Tstore,OP_Tsts,OP_Ttry,OP_Tunequal,OP_Twait,OP_Cscale,OP_Cwrite,OP_LIMIT};
 typedef struct {
     U op,pipe,work,width,ctrl,outs,argc,out[32];
     W guard,args[10];
@@ -292,7 +292,7 @@ typedef struct {
     Warp warp[MAXT];
     Sm sm[4];
     U alloc[2],matrix[2],port[16],units[148],stamp,drain;
-    U claimed,rejected,tiles,grants,logical,external,joins,pending,misses,atoms;
+    U scales,claimed,rejected,tiles,grants,logical,external,joins,pending,misses,atoms;
     U ranks,cells;
     Gate gates[65];
     Cell mailbox[256];
@@ -302,7 +302,7 @@ typedef struct {
 typedef struct {U label,u,row,due;} Panel;
 static struct {
     U sx,sy,cx,cy,nx,ny,size,per,warps,n,rows,cols,height,width,terms,salt;
-    U panelA,panelB,sm,core,price,mode,poll,total,cursor;
+    U fixed,panelA,panelB,sm,core,price,mode,poll,total,cursor;
     U last,heap[MAXW],length,issued;
     W rate,credit;
 } G;
@@ -513,7 +513,7 @@ static void lane_service(Worker *s,Bank *b,const Inst *i,Issue *r,U w,U g){
             for(U j=0;j<i->outs;j++)b->base[i->out[j]][l]=entry(s,a+4*j)->data;
             break;
           }
-          case OP_Tmatrix:break;
+          case OP_Tmatrix:case OP_Cwrite:break;
           case OP_Tall:same&=v[0]==1;break;
           case OP_Tunequal:
             need(!have||first==v[0]);have=1;first=v[0];break;
@@ -527,10 +527,10 @@ static void lane_service(Worker *s,Bank *b,const Inst *i,Issue *r,U w,U g){
 static void service(Worker *s,Bank *b,Warp *x,const Inst *i,Issue *r,U g,U w,U force,I piece){
     U op=i->op,rank=x->rank,owner=rank>>1,peer=rank^1u,lanes=pop(g);
     Sm *sm=&s->sm[rank];
-    if(op==OP_Tlds||op==OP_Tsts||op==OP_Tmatrix||op==OP_Tread||
+    if(op==OP_Tlds||op==OP_Tsts||op==OP_Tmatrix||op==OP_Cwrite||op==OP_Tread||
        op==OP_Tand||op==OP_Tor||op==OP_Cxor||op==OP_Csend)r->local=lanes*i->width;
     if(op==OP_Tget||op==OP_Tput||op==OP_Tasync||op==OP_Tglobal||
-       op==OP_Tlds||op==OP_Tsts||op==OP_Tmatrix||op==OP_Tall||op==OP_Tunequal){
+       op==OP_Tlds||op==OP_Tsts||op==OP_Tmatrix||op==OP_Cwrite||op==OP_Tall||op==OP_Tunequal){
         lane_service(s,b,i,r,w,g);return;
     }
     if(op==OP_Tsignal){signals(s,b,i,r,g);return;}
@@ -616,6 +616,27 @@ static void service(Worker *s,Bank *b,Warp *x,const Inst *i,Issue *r,U g,U w,U f
       }
       case OP_Cload:{
         U dst=v[0],address=v[1],u=v[2],row=v[3],desc=v[5],mc=v[7];
+        if(G.fixed){
+            /* Each rank receives its own activation and weight panel.
+             * One of the scale descriptors is multicast to both ranks.
+             * The byte count charged to the link and the bytes consumed
+             * by the destination barriers are different quantities. */
+            need(dst/STRIDE==rank&&address<STRIDE&&v[6]==0xfe00);
+            need(desc==64||desc==256||desc==448||desc==640);
+            need(mc==(desc==640?3u<<16:0));
+            U volume=desc<448?16384:512;
+            r->ep=pay(s,r,address,0,0,volume*(mc?2:1),1);r->ch=address;
+            r->dest=1u<<rank;r->volume=volume*(mc?2:1);r->desc=desc;r->row=row;
+            U major=(desc==64||desc==448)?G.rows:G.cols;
+            if(desc<448){
+                need(v[4]==0);r->u=u;
+                r->bytes=span(major,row,128)*span(G.terms,u,128);
+            }else{
+                need(u==0);r->u=v[4];
+                r->bytes=row<up(major,128)&&v[4]<up(G.terms,128)?512:0;
+            }
+            break;
+        }
         need(address/STRIDE==(rank&~1u)&&dst/STRIDE==rank&&v[6]==0xfe00&&!v[4]&&(desc==128||desc==384));
         U volume=desc==128?G.panelA:G.panelB;
         U dest=mc?(mc>>16):(1u<<rank);need((dest>>rank)&1);
@@ -637,11 +658,17 @@ static void service(Worker *s,Bank *b,Warp *x,const Inst *i,Issue *r,U g,U w,U f
         Entry *e=entry(s,a);e->data=(U)e->data^v[3];break;
       }
       case OP_Tstore:{
+        if(G.fixed){
+            need(v[3]==832&&v[4]==65024);
+            r->bytes=2*span(G.rows,v[2],128)*span(G.cols,v[1],32);
+            r->volume=8192;r->dest=1u<<rank;break;
+        }
         need(!v[3]&&v[4]==1664&&v[5]==65024);
         U row=G.width==64?v[1]:v[2],col=G.width==64?v[2]:v[1];
         r->bytes=2*span(G.rows,row,G.height/2)*span(G.cols,col,G.height/8);
         r->volume=G.height*G.height/8;r->dest=1u<<rank;break;
       }
+      case OP_Cscale:need(G.fixed&&!rank);break;
       case OP_Tdrop:case OP_Tmma:case OP_Tflush:case OP_Tdep:case OP_Tprefetch:break;
       default:need(0);
     }
@@ -683,7 +710,12 @@ static U complete(Worker *s,Warp *x,Issue *r,U op,U t,U port_end){
     if(op==OP_Tasync)x->pending=max(x->pending,done);
     if(op==OP_TasyncBar)done=max(done,x->pending);
     U k=x->rank/2;
+    if(op==OP_Cscale){
+        s->scales=max(s->scales,t)+up(512,128);
+        done=max(done,s->scales);
+    }
     if(op==OP_Tmma){
+        if(G.fixed)s->matrix[k]=max(s->matrix[k],s->scales);
         need(!(x->rank&1));s->matrix[k]=max(s->matrix[k],t)+G.price;
         done=s->matrix[k];s->atoms++;
     }
@@ -763,10 +795,12 @@ static void parse_program(void){
 static U spawn(U z){
     Worker *s=pool+z;clear(s,sizeof *s,0);
     U a=G.cx*(z%G.nx),b=G.cy*(z/G.nx);
-    s->tiles=1;
+    if(G.fixed){
+        a=b=0;s->tiles=up(G.total-z,G.n);s->rejected=1;
+    }else s->tiles=1;
     for(U k=0;k<G.size;k++){
         cell(s,here(k,72),1,1-k%2);
-        entry(s,here(k,80))->data=0;entry(s,here(k,92))->data=0;
+        entry(s,here(k,80))->data=0;if(!G.fixed)entry(s,here(k,92))->data=0;
     }
     for(U w=0;w<G.warps;w++){
         Warp *x=s->warp+w;
@@ -774,15 +808,17 @@ static U spawn(U z){
         U rank=w/G.per;
         x->rank=rank;x->port=rank*4+w%G.per%4;
         for(U l=0;l<32;l++){
-            U values_[9]={w%G.per*32+l,0,0,a+rank%G.cx,b+rank/G.cx,0,l,(1u<<l)-1,rank};
-            for(U j=0;j<9;j++)r->base[lookup[400+j]][l]=values_[j];
+            U values_[9]={w%G.per*32+l,0,0,a+rank%G.cx,b+rank/G.cx,G.fixed?z:0,l,(1u<<l)-1,rank};
+            for(U j=0;j<(G.fixed?8u:9u);j++)r->base[lookup[400+j]][l]=values_[j];
         }
         inspect(s,r,w);
     }
     need(choose(s));
     return s->pick.time*G.n+z;
 }
-void start(U words){
+/* A nonzero slot ceiling restricts concurrent groups only. All
+ * operations keep the original chip-wide rate and frequency. */
+void startCapped(U words,U slots,U fixed){
     need(words<=MAXIN);pos=0;length=words;error_at=0;
     clear(&G,sizeof G,0);
     G.sm=word();G.core=word();U bus=word(),mem=word();
@@ -793,11 +829,17 @@ void start(U words){
     G.salt=word();G.mode=word();G.poll=word();
     need(G.sm>0&&G.sm<=148&&G.core>0&&G.core<=10000000&&G.rate>0&&G.rate<100000000000ULL);
     need(G.sx>0&&G.sx<=256&&G.sy>0&&G.sy<=256&&G.cx>=2&&G.cx<=4&&G.cy>=1&&G.cy<=2);
-    need(!(G.sx%G.cx)&&!(G.sy%G.cy)&&(G.per==8||G.per==12));
+    G.fixed=fixed;
+    need(!(G.sx%G.cx)&&!(G.sy%G.cy));
+    if(fixed)need(fixed==1&&G.per==6&&G.cx==2&&G.cy==1&&G.width==256&&
+        G.height==256&&G.cols==2048&&G.terms==4096&&G.rows>0&&G.rows<=8192);
+    else need(G.per==8||G.per==12);
     G.nx=G.sx/G.cx;G.ny=G.sy/G.cy;G.total=G.nx*G.ny;G.size=G.cx*G.cy;G.warps=G.per*G.size;
-    G.n=min(G.total,G.sm/G.size);G.cursor=G.n;
+    G.n=min(G.total,G.sm/G.size);
+    if(slots)G.n=min(slots,G.n);
+    G.cursor=fixed?G.total:G.n;
     need(G.n>0&&G.n<=MAXW&&G.n*G.warps<=2048&&G.warps<=MAXT&&(G.size==2||G.size==4));
-    need((G.height==128||G.height==256)&&(G.width==64||G.width==128)&&G.terms>0&&!(G.terms%32));
+    need((G.height==128||G.height==256)&&(G.width==64||G.width==128||fixed)&&G.terms>0&&!(G.terms%32));
     need(dense>0&&dense<=(1ULL<<53)&&G.mode<=2&&G.salt<=1&&G.poll<=1&&G.total<=1024);
     G.price=up((W)G.height*G.width*32*G.sm*G.core*1000,dense);
     G.panelA=G.height*128/(G.width==64?2:G.size);G.panelB=8192/(G.width==64?G.size:1);
@@ -809,6 +851,7 @@ void start(U words){
         G.heap[j]=v;
     }
 }
+void start(U words){startCapped(words,0,0);}
 static void finish(void){
     U ticks=0,events_=0,volume=0,external=0,joins=0,pending=0,atoms=0,tiles=0;
     for(U z=0;z<G.n;z++){

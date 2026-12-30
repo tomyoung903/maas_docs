@@ -33,7 +33,9 @@
   <script type="module" src="state-ui.mjs"></script>
   <script type="module" src="schedule-ui.mjs"></script>
   <link rel="stylesheet" href="placement.css">
+  <link rel="stylesheet" href="packing.css">
   <script type="module" src="placement-ui.mjs"></script>
+  <script type="module" src="packing-ui.mjs"></script>
   <link rel="stylesheet" href="admission.css">
   <script type="module" src="admission-ui.mjs"></script>
   <link rel="stylesheet" href="flow.css">
@@ -88,6 +90,7 @@
     <a href="#refill">Reusing a block slot</a>
     <a href="#history">Address history</a>
     <a href="#tiles">Choosing an FP8 kernel</a>
+    <a href="#packing">33 clusters or 37?</a>
     <a href="#gap">Testing a common delay</a>
     <a href="#duels">vLLM or FlashInfer?</a>
     <a href="#four">A four-block optimum</a>
@@ -104,7 +107,7 @@
         <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 30 December 2026</div>
         <h1>Building a <em>virtual</em> B300</h1>
         <p class="deck">If two programs multiply the same matrices, can we tell which one will finish first by executing their instructions in Lean?</p>
-        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. Try <a href="#placement">packing four-block clusters</a>. The occupancy API reports 33 clusters where simple division predicts 37. The <a href="#chip">whole-chip test</a> is harder. Across all <a href="#chip">82 inputs</a> the mean absolute percentage error is <b>54.41%</b>. In <a href="#split">two-stage attention</a>, one kernel can run too fast while the other runs too slowly. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair. Try <a href="#tiles">choosing an FP8 kernel</a> at 32 sizes. Five of them defeat all three memory rules.</p>
+        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. Try <a href="#placement">packing four-block clusters</a>. The occupancy API reports 33 clusters where simple division predicts 37. The <a href="#chip">whole-chip test</a> is harder. Across all <a href="#chip">82 inputs</a> the mean absolute percentage error is <b>54.41%</b>. In <a href="#split">two-stage attention</a>, one kernel can run too fast while the other runs too slowly. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair. Try <a href="#packing">running the FP8 instructions</a> at any of 508 sizes. At 2,064 rows the cluster limit changes which kernel the model chooses.</p>
       </div>
       <p class="warning" id="failure" role="alert" hidden></p>
       <noscript><p class="warning">Enable JavaScript to step through the instructions. The proofs and measurements are available below without it.</p></noscript>
@@ -1178,6 +1181,64 @@ Worst relative error       ≥ 787 / 22,272  ≈ 3.534%</code></pre>
 python3 -BS blocks_replay.py --lean</code></pre>
         </details>
         <p class="foot"><a href="blocks-replay.zip" download>Blockwise replay and Lean proof</a> · <a href="blocks.mjs">Bound calculation</a> · <a href="blocks-results.json">Nine grids and 369 timings</a></p>
+        <h3 class="chip-sub" id="packing">Can 16 idle SMs change the winner?</h3>
+        <p>Try two sizes on either side of 2,048 rows. At 2,032 rows the axis-scaled kernel needs 64 tasks. At <strong>2,064 rows</strong> it needs 72. If 37 clusters can run together, no cluster needs more than two tasks. Give the same work to 33 clusters and at least one must take a third. In the simulated schedule, six do.</p>
+        <p>The clock schedules individual warp instructions for the two cluster kernels. We change one input for the four-block kernel, from 37 concurrent clusters to 33. Both runs use all 148 SMs to compute the nominal rate per SM. The <a href="#placement">placement test</a> found 33 for a 4 × 1 probe. Applying it to a 2 × 2 library launch is a hypothesis.</p>
+        <div class="lab pack-lab" aria-labelledby="packName">
+          <div class="labhead"><h3 id="packName">Follow the work tickets</h3><span class="live" id="packStatus" role="status">Loading the schedules</span></div>
+          <form id="packForm">
+            <div class="pack-controls">
+              <label>Archived size<select id="packSaved" disabled><option value="">Custom</option></select></label>
+              <label>Rows M<input id="packSize" type="number" min="80" max="8192" step="16" value="2064" required></label>
+              <label>Memory rule<select id="packMode"><option value="cold">Cold with sharing</option><option value="stream">Streaming</option><option value="resident">Resident</option></select></label>
+            </div>
+            <div class="pack-examples" id="packExamples">
+              <button type="button" data-size="2032">2,032 · two tasks</button>
+              <button type="button" data-size="2064">2,064 · third task</button>
+              <button type="button" data-size="6000" data-mode="stream">6,000 · new miss</button>
+              <button type="button" data-size="8080">8,080 · still wrong</button>
+            </div>
+            <div class="pack-action"><button type="submit" id="packRun" class="primary">Simulate locally</button><button type="button" id="packStop" hidden>Cancel</button><span id="packRunInfo" role="status"></span></div>
+          </form>
+          <div id="packError" role="alert" hidden></div>
+          <div id="packBody" hidden>
+            <p id="packContext"></p>
+            <figure class="pack-grid">
+              <div id="packLeft"></div><div id="packRight"></div>
+              <figcaption>Each column is one cluster. Each square is a task. Gold marks the latest assignment. The initial tasks start at tick zero. Later claims follow the simulated instruction order.</figcaption>
+            </figure>
+            <label for="packAt" class="pack-tick" id="packAtLabel">Assigned tasks</label>
+            <div class="pack-range"><button id="packPrev" aria-label="Previous task">−</button><input type="range" id="packAt" min="1" max="72" value="72"><button id="packNext" aria-label="Next task">+</button></div>
+            <p class="pack-read" id="packRead" aria-live="polite"></p>
+            <div class="tablewrap pack-table">
+              <table aria-label="Whole-launch forecasts and B300 medians in microseconds">
+                <thead><tr><th>Kernel</th><th>37 slots</th><th>33 slots</th><th>B300</th></tr></thead>
+                <tbody id="packRows"></tbody>
+              </table>
+            </div>
+            <p class="pack-key">Full launch time in µs. Bold values mark the fastest kernel in each column. The slider changes only the task view.</p>
+            <p id="packTake" role="status"></p>
+          </div>
+          <details class="pack-note"><summary>What runs locally?</summary>
+            <p>Select a recorded size for the saved Lean schedules. To run a new size, enter any multiple of 16 from 80 through 8,192 and choose <b>Simulate locally</b>. Your CPU selects three of six compiled program templates and runs them through JavaScript and WebAssembly. A large run can take several minutes.</p>
+            <p>The worker has no timing input. It loads the programs and chip rules. The page reads the B300 results separately. The archived decoder charges <code>FMUL2</code> one issue slot. The local run applies the general two-slot rule for paired FP32 arithmetic. Both are assumptions. Any change in the finish time is shown explicitly.</p>
+            <p>With the archived decoder, the browser engine reproduces all 381 Lean trace hashes and 25,962 task assignments after startup. Each hash covers 12 fields per instruction grant. The 381 schedules contain 1,588,548,457 grants. This cross-check tests the implementation of the rules. It cannot establish that the B300 obeys them.</p>
+            <p>Changing the multiply cost changes all 96 simulated MXFP8 traces but leaves every finish tick unchanged. For these inputs, even a perfect timer could not tell which multiply rule the simulator used.</p>
+          </details>
+        </div>
+        <p>The recorded test fixes the inner dimension at 4,096 and the output width at 2,048. It uses unit scales and E4M3 inputs. The three programs are vLLM blockwise and axis-scaled CUTLASS kernels and FlashInfer MXFP8. Each size had 41 randomized rounds on one B300. All measurements predate this comparison.</p>
+        <div class="tablewrap"><table aria-label="Effect of capacity on 32 FP8 kernel choices">
+          <thead><tr><th>Read rule</th><th>Fastest</th><th>Within 3%</th><th>Total excess</th><th>Time error</th></tr></thead>
+          <tbody>
+            <tr><td>Streaming</td><td>15 → 22</td><td>19 → 26</td><td>4.12 → 1.32%</td><td>44.71 → 44.48%</td></tr>
+            <tr><td>Cold</td><td>19 → 24</td><td>23 → 28</td><td>4.32 → 1.82%</td><td>26.64 → 25.07%</td></tr>
+            <tr><td>Resident</td><td>19 → 24</td><td>23 → 28</td><td>4.32 → 1.82%</td><td>27.17 → 25.58%</td></tr>
+          </tbody>
+        </table></div>
+        <p class="foot">Each arrow goes from 37 to 33 slots using the same archived decoder. Total excess compares the sum of 32 selected medians with the fastest available median at each size. Time error is the mean absolute percentage error across all 96 medians. The 82-input whole-chip test is separate.</p>
+        <p><b>A result that survives timing variation.</b> All three rules switched from axis scaling to MXFP8 at 2,064, 2,192, 4,160, 4,400 and 6,528 rows. At each size, even the slowest recorded MXFP8 time was at least 6.29% shorter than the fastest axis time. Lean checks all possible pairings by bounding their endpoints. With one run per size and unchanged choices cancelling, the smallest total saving was 10.654 µs for cold and resident, and 9.598 µs for streaming. These are exact limits on the archived samples.</p>
+        <p><b>One failure that requires a different mechanism.</b> At 8,080 rows, each of the three clocks ranks axis ahead of MXFP8. The chip favors MXFP8 in every round, with a 43.552 µs median against 45.151 µs. Any rule preserving a strict lead on all three clocks inherits this mistake. Changing the weights of the clocks cannot fix it.</p>
+        <p class="foot"><a href="packing-replay.zip" download>Run on a CPU and check the Lean proofs</a> · <a href="FP8Shape.lean">Shape and service rules</a> · <a href="PackingLaw.lean">Third-task proof</a> · <a href="DecisionAudit.lean">Decision bounds</a> · <a href="packing-machine.mjs">Browser engine</a> · <a href="tiles-results.json">Recorded trials</a></p>
       </section>
       <section id="duels">
         <h2><span class="chapter">16</span> Right winner, wrong time</h2>
@@ -1422,6 +1483,11 @@ python3 -BS blocks_replay.py --lean</code></pre>
         <pre><code>python3 -BS duel_replay.py
 python3 -BS duel_replay.py --proofs
 python3 -BS duel_replay.py --family rope --rows 736 --run --cross</code></pre>
+        <div class="files"><a href="packing-replay.zip" download><span><strong>FP8 instruction simulator</strong><small>Six programs · 508 row counts · three memory rules · Lean proofs</small></span><b>↓</b></a>
+          <a href="packing-machine.mjs"><span><strong>Run the same step rules in a browser</strong><small>Untimed inputs · JavaScript and WebAssembly</small></span><b>↗</b></a></div>
+        <p>Run the instruction simulator locally or inspect how <a href="#packing">a smaller cluster limit</a> affects the choice.</p>
+        <pre><code>python3 -BS replay_fp8.py predict --paged --rows 224
+python3 -BS replay_fp8.py proof --paged</code></pre>
         <div class="files"><a href="tiles-replay.zip" download><span><strong>FP8 choice and proofs</strong><small>32 row counts · 96 launches · 3,936 observed times</small></span><b>↓</b></a>
           <a href="tiles.mjs"><span><strong>Tile scheduler</strong><small>One shared link, finite buffers and independent workers</small></span><b>↗</b></a></div>
         <p>Try a new row count with Python alone. The second command rebuilds Lean in an empty directory, checks all 288 schedules with a separate Python implementation and verifies the proof witnesses against the raw samples.</p>

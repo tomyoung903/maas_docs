@@ -1,5 +1,5 @@
 // Validation data are deliberately unavailable to this worker-side module.
-const names='move sel oneIndex countbits trunc msb mad wide hi add lea shf prmt cmp lut plut skip kill sync jump jumpAny exit stop gather join elect ballot broadcast idx any Ccommit Cdivide Ckeep Cload Cnext Cpiece Cpost Csend Cwait Cxor Tall Talloc Tand Tarrive Tasync TasyncBar Tbar Tdep Tdrop Tflush Tfree Tget Tglobal Tinit Tlds Tmatrix Tmma Tor Tprefetch Tput Tread Treduction TregGet TregGive Tsignal Tstore Tsts Ttry Tunequal Twait'.split(' ')
+const names='move sel oneIndex countbits trunc msb mad wide hi add lea shf prmt cmp lut plut skip kill sync jump jumpAny exit stop gather join elect ballot broadcast idx any Ccommit Cdivide Ckeep Cload Cnext Cpiece Cpost Csend Cwait Cxor Tall Talloc Tand Tarrive Tasync TasyncBar Tbar Tdep Tdrop Tflush Tfree Tget Tglobal Tinit Tlds Tmatrix Tmma Tor Tprefetch Tput Tread Treduction TregGet TregGive Tsignal Tstore Tsts Ttry Tunequal Twait Cscale Cwrite'.split(' ')
 const need=(ok,why)=>{if(!ok)throw Error(why)}
 const wide=(a,n)=>{
   need(Number.isSafeInteger(n)&&n>=0,'Operand precision')
@@ -31,7 +31,10 @@ export async function engine(binary){
   function start(p,mode='stream',poll=true){
     const words=serialize(p,mode,poll)
     view(c.input(),words.length).set(words)
-    c.start(words.length)
+    if(p.slotCap||p.fixed){
+      need(c.startCapped,'The WebAssembly engine is out of date')
+      c.startCapped(words.length,p.slotCap||0,+!!p.fixed)
+    }else c.start(words.length)
   }
   function take(n=8192){
     need(n>=1&&n<=8192,'Trace chunk size')
@@ -60,7 +63,7 @@ export async function engine(binary){
       }
       const r=result(p)
       need(r.issues===count,'Missing grants')
-      need(claims.length===r.tiles,'Work ticket count')
+      need(claims.length===(p.fixed?0:r.tiles),'Work ticket count')
       return {...r,claims}
     }catch(e){throw Error(e.message+' · worker, warp, pc, tick, grant, source line '+context())}
   }
