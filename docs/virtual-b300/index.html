@@ -40,6 +40,8 @@
   <script type="module" src="packing-ui.mjs"></script>
   <script type="module" src="issue-ui.mjs"></script>
   <script type="module" src="progress-ui.mjs"></script>
+  <link rel="stylesheet" href="phase.css">
+  <script type="module" src="phase-ui.mjs"></script>
   <link rel="stylesheet" href="admission.css">
   <script type="module" src="admission-ui.mjs"></script>
   <link rel="stylesheet" href="flow.css">
@@ -85,6 +87,7 @@
     <a href="#writes">Eight stores, one sector</a>
     <a href="#tickets">Six remaining tiles</a>
     <a href="#progress">Who is still waiting?</a>
+    <a href="#phases">Transfer completion</a>
     <a href="#tensor">Waiting for FP8 tiles</a>
     <a href="#pair">Two blocks, one tile</a>
     <a href="#multicast">When reuse costs time</a>
@@ -647,7 +650,7 @@
         <p>With <i>m</i> clusters of <i>k</i> blocks, an individual admission policy can fill <i>m</i>(<i>k</i> − 1) slots while leaving every cluster one block short. <a href="ClusterAdmission.lean">Lean proves</a> that one additional slot guarantees completion under every admission order. Whole-cluster admission needs only <i>k</i> slots in this pool.</p>
         <p><a href="https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-host-programming.html">CUDA guarantees</a> that the blocks of a cluster execute together on one GPU processing cluster (GPC). The individual admission experiment removes that guarantee. A slot here means room for one block. It has no fixed conversion to SMs.</p>
         <details>
-          <summary>Which 76 of the 86 launches have progress proofs?</summary>
+          <summary>Which 76 launches use these wait rules?</summary>
           <div class="tablewrap"><table>
             <thead><tr><th>Fixed paths</th><th>Launches</th><th>Instructions</th><th>Other events</th></tr></thead>
             <tbody>
@@ -657,10 +660,59 @@
             </tbody>
           </table></div>
           <p>The 73 launches have 37,992 blocks. Within each block, all warps owe the same number of full-block barrier rounds. That condition is necessary and sufficient when the only waits are these barriers. For top-k, one block has 19 rounds and 31 have 15 each. All 512 warps also wait on a copy published by warp 0 of their own block. In the two softmax programs we count releases, joins, packet deliveries and publications separately.</p>
-          <p>The 84,619,342 events describe untimed work. Many events can share one cycle. A finite dependency graph with conjunctive waits stalls exactly when a nonempty set of events each needs another member of that set. The proof assumes the projected paths and eventual service of ready work. It leaves ten tensor and cooperative launches outside this check. The extraction scripts are included for inspection.</p>
+          <p>The 84,619,342 events describe untimed work. Many events can share one cycle. A finite dependency graph with conjunctive waits stalls exactly when a nonempty set of events each needs another member of that set. The proof assumes the projected paths and eventual service of ready work. The <a href="#phases">other ten launches</a> use extra synchronization rules. The extraction scripts are included for inspection.</p>
           <p><a href="BarrierGrid.lean">The deadline proof</a> shows why the progress result cannot predict physical time. With no upper bound on the delay between events, any positive-length run can exceed any proposed deadline. A numerical bound on the delay gives a conditional deadline.</p>
         </details>
         <p class="foot"><a href="progress-replay.zip" download>Rebuild the certificates and replay 800 schedules</a> · <a href="WaitGraph.lean">Deadlock criterion</a> · <a href="Withheld.lean">Unfinished events</a> · <a href="PublishedClusters.lean">Softmax</a> · <a href="Publication.lean">Top-k</a> · <a href="BarrierOrder.lean">Full-block barriers</a></p>
+        <h3 class="chip-sub" id="phases">When is a transfer complete?</h3>
+        <p>At tick 1,046 the FlashInfer MXFP8 kernel has issued the last of eight loads for one tile. Warp 4 checks the tile at tick 1,529. All eight loads are still in flight. Counting bytes at issue would tell warp 4 it can read the tile.</p>
+        <div class="lab ph-lab" aria-labelledby="phTitle">
+          <div class="labhead"><h3 id="phTitle">Follow one barrier</h3><span id="phState" class="live" role="status">Reading the trace…</span></div>
+          <div class="pack-controls">
+            <label>Launch and input<select id="phLaunch">
+              <option value="24">FlashInfer MXFP8 · 32 rows</option>
+              <option value="0">vLLM MLA decode · 48 tokens</option>
+              <option value="8">vLLM FP8 · 32 × 4,096</option>
+              <option value="31">vLLM FP8 · 64 × 2,048</option>
+              <option value="37">vLLM FP8 · 128 × 2,048</option>
+              <option value="52">vLLM FP8 · 512 × 2,048</option>
+              <option value="25">vLLM block-scaled · 32 × 4,096</option>
+              <option value="39">vLLM block-scaled · 128 × 2,048</option>
+              <option value="54">vLLM block-scaled · 592 × 4,096</option>
+              <option value="55">vLLM block-scaled · 2,432 × 2,048</option>
+            </select></label>
+            <label>Simulated tick <output id="phClock" for="phTick">1,529</output><input type="range" id="phTick" min="947" max="1701" value="1529"></label>
+          </div>
+          <div class="ph-chart" id="phChart" role="img" aria-label="Operations in flight"></div>
+          <div class="ph-guide"><span>In flight</span><span>Complete</span><span>Selected tick</span></div>
+          <div class="ph-compare">
+            <div><b>Count at issue</b><output id="phEarly"></output><span id="phDebt"></span></div>
+            <div><b>Count at completion</b><output id="phReal"></output><span id="phOwed"></span></div>
+          </div>
+          <p class="ph-note" id="phNote" aria-live="polite"></p>
+          <div class="shortcut" id="phJump"></div>
+          <p class="ph-key" id="phKey"></p>
+        </div>
+        <p>Warp 4 checks again at 1,557 and 1,568. At the second of those checks, 32,768 bytes have arrived and 35,840 are still due. The final 1,024 bytes land at <b>tick 1,701</b>. That tick is the first one at which the warp can use this tile in the model.</p>
+        <p><a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#asynchronous-barrier">NVIDIA’s PTX rule</a> requires both the pending arrival count and the transaction balance to reach zero. An arrival can announce a transfer size. Each returning load reduces the balance. A signed balance lets a credit precede its announcement while the barrier waits for the arrival.</p>
+        <p>In the default run, <b>65,952 polls</b> happen after the last submission but before the last effect. A submission counter alone would give the wrong answer at those points. Keeping the latest completion tick works here. <a href="PhaseClock.lean">Lean proves why</a> when totals balance, every update does work, and each announcement has a counted arrival at the same tick or later. Without the last condition, a barrier can open before a later announcement and its matching credit.</p>
+        <details>
+          <summary>What do the proofs cover across all 86 launches?</summary>
+          <p>The <a href="#progress">first 76 launches</a> cover independent blocks, softmax and top-k. These ten add attention and matrix programs. In the default run, all 86 together represent <b>91,899,916 warp instructions</b> across 82 inputs. Every maximal sequence of ready events finishes in the extracted dependency graphs. This conclusion fixes the paths, polling results, work assignments and wait rules. It assumes that admitted, ready work eventually runs.</p>
+          <div class="tablewrap"><table>
+            <thead><tr><th>Ten launches</th><th>Instructions</th><th>Failed polls</th><th>Checks in Lean</th></tr></thead>
+            <tbody>
+              <tr><td>Stream · poll</td><td>7,324,470</td><td>110,692</td><td>195,098</td></tr>
+              <tr><td>Local · poll</td><td>7,280,716</td><td>84,022</td><td>170,940</td></tr>
+              <tr><td>Stream · block</td><td>7,050,338</td><td>0</td><td>89,590</td></tr>
+              <tr><td>Local · block</td><td>7,050,338</td><td>0</td><td>89,590</td></tr>
+            </tbody>
+          </table></div>
+          <p>Each row has 42,164 barrier generations and 223,092,264 announced bytes. Each check in the last column is a poll or wait on a generation with recorded contributions. The 545,218 answers follow from the simulated completion times. A second implementation applies updates in completion order. Its issue records match the original by SHA-256 across 13,300,690 records before counting identical copies.</p>
+          <p>Before reusing a barrier A, at least one warp must have observed its previous completion. Across 25,696 reuses in each run, all 57,336 new arrivals have the same form of evidence. One warp observes A and then contributes to B. Another observes B and then arrives on A. The <a href="ReuseChain.lean">four positions</a> force the order even when no edge assumes A’s generations run in sequence.</p>
+          <p>Lean checks 28 distinct graphs, three tables of ordering evidence and four tables of timed answers. Python extracts the graphs and matches the instructions to their barriers. That correspondence, eventual service, cache behavior, placement and the hardware time between events remain outside the proof. The count ranges assume the primary phases of PTX <code>.layout::v0</code>.</p>
+        </details>
+        <p class="foot"><a href="phase-replay.zip" download>Replay the ten launches and check 42 Lean modules</a> · <a href="PhaseBalance.lean">Balance</a> · <a href="PhaseTable.lean">Timed answers</a> · <a href="ObservationOrder.lean">Ordering</a> · <a href="SpanGraph.lean">Progress</a></p>
         <h3 class="chip-sub" id="attention">How much work does a short attention tile waste?</h3>
         <p>Two PyTorch attention launches each issue <b>32,768 matrix instructions</b>. With 32 tokens, a head fills only a 32 × 32 corner of a 128 × 64 tile. With 128 tokens, a head fills two 128 × 64 tiles. The short launch has twice as many heads. That leaves the total issued matrix work equal even though the longer problem needs eight times as much arithmetic.</p>
         <div class="lab matrix-lab" aria-labelledby="matrixTitle">
