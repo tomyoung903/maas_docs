@@ -1,3 +1,4 @@
+import {splitView} from './split-panel.mjs?v=76'
 const $=id=>document.getElementById('chip'+id)
 const fmt=n=>n.toLocaleString('en-US')
 const names={at_cat:'PyTorch concatenation',v_mla_cache:'vLLM MLA cache write',v_sigroute:'vLLM sigmoid router',fi_mxmm:'FlashInfer MXFP8 GEMM',v_mla:'vLLM MLA decode',v_cutlass:'vLLM FP8 GEMM',v_blockmm:'vLLM block-scaled GEMM',fi_topk:'FlashInfer top-8',at_embedding:'PyTorch embedding',at_sum:'PyTorch sum',at_argmax:'PyTorch argmax',at_layernorm:'PyTorch LayerNorm',at_sdpa:'PyTorch SDPA',v_route:'vLLM MoE router',at_softmax:'PyTorch softmax',fi_rope:'FlashInfer RoPE',fi_rms:'FlashInfer RMSNorm',v_swiglu:'vLLM SwiGLU',at_add:'PyTorch add',at_gelu:'PyTorch GELU',v_combine:'vLLM MoE sum',at_silu:'PyTorch SiLU',fi_softmax:'FlashInfer softmax',at_mul:'PyTorch multiply',at_tanhgelu:'PyTorch GELU (tanh)',v_geglu:'vLLM GeGLU',fi_swiglu:'FlashInfer SwiGLU',v_tanhglu:'vLLM tanh GeGLU',at_logsoftmax:'PyTorch log-softmax',fi_merge:'FlashInfer merge states',v_rms:'vLLM RMSNorm',v_rope:'vLLM RoPE',v_cache:'vLLM cache write',v_block8:'vLLM group FP8',v_block_int8:'vLLM group INT8',v_dynamic8:'vLLM dynamic FP8',v_dynamic_int8:'vLLM dynamic INT8',v_fp8:'vLLM static FP8',v_int8:'vLLM static INT8',v_rms8:'vLLM RMSNorm + FP8',v_rmsdyn8:'vLLM RMSNorm + dynamic FP8',v_rmsblock8:'vLLM RMSNorm + group FP8',v_swiglu8:'vLLM SwiGLU + FP8',v_swiglublock8:'vLLM SwiGLU + group FP8'}
@@ -12,10 +13,10 @@ const percent=n=>(n>0?'+':'')+n.toFixed(1)+'%'
 const ns=n=>fmt(n)+' ns'
 const summary=(text,label,value)=>text+'<dt>'+label+'</dt><dd>'+value+'</dd>'
 function plot(rows,index){
-  const x=t=>43+284*Math.log(t/64)/Math.log(400)
-  const y=t=>292-279*Math.log(t/64)/Math.log(400)
+  const x=t=>43+284*Math.log(t/64)/Math.log(1000)
+  const y=t=>292-279*Math.log(t/64)/Math.log(1000)
   let s='<title id="chipPlotText">Predicted time against measured time. Selected '+rowName(rows[index])+'</title>'
-  for(const t of [100,250,500,1000,2000,4000,8000,16000]){
+  for(const t of [100,250,500,1000,2000,4000,8000,16000,32000]){
     s+='<path class="chip-grid" d="M'+x(t)+' 13V292M43 '+y(t)+'H327"/>'
     s+='<text x="'+x(t)+'" y="309" text-anchor="middle">'+t/1000+'</text>'
     s+='<text x="33" y="'+(y(t)+4)+'" text-anchor="end">'+t/1000+'</text>'
@@ -90,7 +91,7 @@ function exchangeView(items){
   node('Figures').hidden=false
 }
 async function setup(){
-  const worker=new Worker(new URL('./chip-worker.mjs?v=72',import.meta.url),{type:'module'})
+  const worker=new Worker(new URL('./chip-worker.mjs?v=76',import.meta.url),{type:'module'})
   let rows=[],all=[],selected=''
   const labels=new Map()
   const buttons=[...document.querySelectorAll('[data-choice]')]
@@ -108,9 +109,11 @@ async function setup(){
     $('ObsBar').style.width=100*x.y/span+'%'
     $('Miss').textContent=percent(x.error)+' relative error'
     const info=[[x.conditions?.includes('paired')?'Pairs × warps':'Blocks × warps',fmt(x.grid)+' × '+x.w],['Warp instructions',fmt(x.issues)],['Sector requests',fmt(x.request_bytes/32)],['SM clock ticks',fmt(x.ticks)],['GPU samples',x.samples.length]]
+    if(x.stages)info.splice(0,0,['Kernels in graph',x.stages.length])
     if(x.footprint)info.splice(3,0,['Distinct sectors',fmt(x.footprint.union)])
     $('Facts').innerHTML=info.reduce((s,[k,v])=>summary(s,k,v),'')
     const notes=[x.primary?'Original target.':'Additional operator.']
+    if(x.stages)notes.push('Two kernels in sequence. First '+ns(x.stages[0].ns)+', then '+ns(x.stages[1].ns)+'. Adds no launch gap. The total rounds once. Assumes finite normalization and contiguous intermediate buffers.')
     if(x.regular)notes.push('Assumes regular arithmetic.')
     if(x.synthetic)notes.push('Uses representative indices.')
     if(x.split)notes.push(fmt(x.split)+' split warps.')
@@ -177,6 +180,9 @@ async function setup(){
           const exchange=await fetch('./chip-exchange.json')
           if(!exchange.ok)throw Error('Exchange observations missing')
           rows.push(...await exchange.json())
+          const split=await fetch('./chip-split.json')
+          if(!split.ok)throw Error('Graph observations missing')
+          rows.push(...await split.json())
         }
         labels.set(name,rows)
       }
@@ -193,6 +199,7 @@ async function setup(){
       if(variant==='full'){
         matrixView(all.filter(x=>x.mat))
         exchangeView(all.filter(x=>x.sweep))
+        splitView(all.filter(x=>x.stages))
       }
     }catch(e){failure(e)}
   }
@@ -206,12 +213,12 @@ async function setup(){
       if(index<0)index=Math.max(0,rows.findIndex(r=>r.op==='at_add'))
       $('Case').value=index
       for(const b of buttons)b.hidden=!rows.some(r=>matches(b,r))
-      $('List').textContent='See all '+rows.length+' launches'
+      $('List').textContent='See all '+rows.length+' inputs'
       $('Body').innerHTML=rows.map((r,i)=>'<tr><td><button data-i="'+i+'">'+names[r.op]+'</button></td><td>'+shape(r)+'</td><td>'+fmt(r.ns)+'</td><td>'+fmt(r.y)+'</td><td>'+percent(r.error)+'</td></tr>').join('')
       $('Error').textContent=(rows.reduce((a,x)=>a+Math.abs(x.error),0)/rows.length).toFixed(2)+'%'
       $('Within').textContent=rows.filter(x=>Math.abs(x.error)<=10).length+' / '+rows.length
       $('Low').textContent=rows.filter(x=>x.ns<x.y).length+' / '+rows.length
-      $('Status').textContent=rows.length+' launches · '+new Set(rows.map(r=>r.op)).size+' operators'
+      $('Status').textContent=rows.length+' inputs · '+rows.reduce((n,x)=>n+(x.stages?.length||1),0)+' launches · '+new Set(rows.map(r=>r.op)).size+' operators'
       $('Case').disabled=false
       $('Result').hidden=false
       select(index)
@@ -233,5 +240,6 @@ if('IntersectionObserver'in window){
   },{rootMargin:'950px'})
   observer.observe($('Title'))
   observer.observe(document.getElementById('exchange'))
+  observer.observe(document.getElementById('split'))
   observer.observe(document.getElementById('attention'))
 }else start()

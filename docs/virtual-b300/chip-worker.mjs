@@ -1,3 +1,4 @@
+import {twoStage} from './split.mjs?v=76'
 import {vary} from './exchange.mjs?v=72'
 import {cluster,getClusters} from './cluster.mjs?v=61'
 import {ring,getRings} from './ring.mjs?v=61'
@@ -43,6 +44,7 @@ self.onmessage=async({data})=>{
         for(const p of extra)results.push({...simulate(p,mode),grid:p.grid,w:p.w})
         const soft=await inputs('exchange')
         for(const p of soft)results.push(vary(p,mode))
+        results.push(...twoStage(await inputs('split'),mode))
       }
       runs.set(key,results)
     }
