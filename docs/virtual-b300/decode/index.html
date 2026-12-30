@@ -29,6 +29,7 @@
 <a href="#answers">Three different questions</a>
 <a href="#full">Rerun the kernel</a>
 <a href="#bounds">Every byte capacity</a>
+<a href="#tensor">Tensor Memory</a>
 <a href="#model">Inside the model</a>
 <a href="#proofs">Code and proofs</a>
 <div class="aside"><a href="../benchmarks/">Kernel timings ↗</a><a href="../memory/">FP8 memory ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../#rules">The step rule ↗</a></div>
@@ -232,6 +233,16 @@
 <p>Intersect these conditions over the trace to obtain the 64-byte range. To preserve only the completions we have to follow other eviction orders too. The Lean proof shows that each split covers both sides, including the upper interval with no finite bound. The executable rejects exhausted fuel, incomplete writes and invalid outcomes.</p>
 <p>A separate C++ traversal found <b>259,620 intervals</b> after 14,855,133 packet evaluations. Three adjacent intervals preserve every completion. The other 259,617 have an explicit first disagreement. The first request needs 512 bytes, so smaller budgets cannot run this packet model.</p>
 <p class="warning">The <a href="#window">full timing sweep</a> carries the analysis past the first changed completion. The times coincide for many more settings because other work can hide delayed memory operations. No test in this section proves an optimal kernel or a physical cache policy.</p>
+</section>
+<section id="tensor">
+<h2>Do Tensor Memory reads share one path?</h2>
+<p>On the data path from Tensor Memory to registers, the current simulator allows <b>512 bytes per SM per tick</b>. A read by one warp can then hold up every other reader on that SM. We can test the limit directly without guessing how long the rest of the kernel takes.</p>
+<p>One block of eight warps fills separate Tensor Memory regions. Every active warp reads 128 words per lane, 256 times. We omit the first and last iteration from the byte count while keeping the whole interval between counter reads. This makes the lower bound weaker.</p>
+<div class="eq">With all eight warps active, the interior reads deliver 33,292,288 bytes. At 512 bytes per tick, they need at least 65,024 ticks. One stable trial below that limit would contradict the channel model, assuming the counter interval contains the interior transfers.</div>
+<p>We also compare which readers interfere. The proposed pairs are <b>0 and 4, 1 and 5, 2 and 6, 3 and 7</b>. For each instruction width, we predict that these four pair medians exceed each of the other 24. All ties count as misses. Lean proves three exact pair answers can identify this assignment among 105 pairings. Two cannot, even if we choose the second question after the first answer. Timings give indirect evidence about sharing.</p>
+<p><a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#tcgen05-instructions">NVIDIA’s PTX rules</a> specify warp access to Tensor Memory. The <a href="https://arxiv.org/pdf/2612.19167#page=4">Blackwell study</a> motivated the four-way alternative. The test uses no fitted latency or bandwidth adjustment.</p>
+<div class="actions"><a href="tmem-predictions.zip" download>Test plan, decoded loops and Lean proofs ↓</a> <code>python3 -BSu tmem_verify.py --lean</code></div>
+<p class="muted">The plan covers every nonempty warp subset at five instruction widths in seven shuffled rounds, for 8,925 trials per board. It checks the final values and records SM and warp labels before and after the timed region. These are predictions awaiting a device test.</p>
 </section>
 <section id="model">
 <h2>Inside the model</h2>
