@@ -10,6 +10,10 @@ For a given depth and step count, a shorter measured interval is a stronger requ
 
 TileCardA.lean or TileCardB.lean gives a result conditional on these checks. Its Evidence structure asks for coverage and two attained observations. The theorem boundary proves that the constraints from those two suffice for the entire sample. The theorem minimal proves that no one observed interval suffices. It gives a choice of two positive counterexamples, at least one admitted by each individual interval. The independent Python check enumerates service times and applies the original step recurrence both at and just past every largest compatible gap.
 
+## One service and gap for both boards
+
+TileBoth.lean asks what follows if service and gap must be the same across both runs. The 24-step observation at depth one on board B and the 96-step observation at depth four on board B impose c + f ≤ 552 and 96c + f ≤ 20,548. They suffice for all 707,200 retained block intervals, and no single observation from either board suffices. The first inequality on A allows c + f up to 583. Its second inequality is identical. Every pair compatible with B therefore works for A. For example, c = 192 and f = 361 works only for A. Python enumerates both feasible sets independently from their twelve minima, including all nonnegative integer pairs. It finds 95,124 common pairs or 94,571 if service must be positive. This checks consistency with elapsed intervals under the extra-wait assumption. It gives no assurance that the hardware implements this recurrence.
+
 The rate calculation is separate. If a local byte limit applies over the measured interval, that limit must be at least the requested bytes divided by elapsed ticks. The rounded result constrains integer ceilings. It establishes neither the available physical bandwidth nor a cost per memory instruction.
 
 ## What a single prediction loses

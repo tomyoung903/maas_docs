@@ -37,7 +37,7 @@ for (const b of cards) {
     filled(swap.contrast(r,k))
   }
   console.log(b,total,'feasible pairs of 154481 checked, 50 groups,',v.rows.length*8,'comparisons')
-  for(const edit of [q=>q.minimum++,q=>q.proof.pipeline++,q=>q.active[1].ticks++,q=>q.rows.pop(),q=>q.stats.smChanged++]){
+  for(const edit of [q=>q.minimum++,q=>q.proof.pipeline++,q=>q.proof.serialSteps++,q=>q.proof.serial++,q=>q.active[1].ticks++,q=>q.rows.pop(),q=>q.stats.smChanged++]){
     const bad=structuredClone(t)
     edit(bad.boards[b])
     assert.throws(()=>copy.load(bad))
@@ -48,3 +48,20 @@ for (const b of cards) {
     assert.throws(()=>swap.validate(bad))
   }
 }
+const totals=new Map()
+for(let c=0;c<=240;c++)for(let f=0;f<=640;f++){
+  const msg=copy.transfer(t,c,f)
+  totals.set(msg,1+(totals.get(msg)||0))
+}
+assert.equal(totals.size,3)
+assert.equal(totals.get('Fits both boards.'),95124)
+assert.equal(totals.get('Fits A only.'),6541)
+assert.equal(totals.get('Fits neither board.'),154481-101665)
+assert.equal(copy.transfer(t,192,361),'Fits A only.')
+assert.equal(copy.transfer(t,192,360),'Fits both boards.')
+for(const k of Object.keys(t.pool)){
+    const bad=structuredClone(t)
+    bad.pool[k]++
+    assert.throws(()=>copy.load(bad))
+}
+console.log('Pooled enumeration and mutation checks passed.')

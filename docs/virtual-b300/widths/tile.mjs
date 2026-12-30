@@ -22,6 +22,9 @@ export function load(data) {
     const t=data.boards[k]
     ensure(t.board===k&&t.rows.length===200&&t.stats.blocks===353600&&!t.stats.smChanged)
     ensure(t.active.length===12&&t.active.every(x=>Number.isInteger(x.ticks)&&x.ticks>0))
+    const a=t.active.find(x=>x.slots===1&&x.steps===t.proof.serialSteps)
+    ensure(a&&a.ticks===t.proof.serial&&Math.floor(a.ticks/a.steps)===t.proof.sumBound)
+    ensure(t.active.some(x=>x.slots===4&&x.steps===96&&x.ticks===t.proof.pipeline))
     const min=t.active.map(m=>Math.min(...t.rows.filter(r=>r.params[1]===m.steps&&r.params[4]===m.slots).flatMap(q=>q.arms.map(a=>a.sample[0]))))
     ensure(t.active.every((x,i)=>x.ticks===min[i]))
     ensure(t.minimum===Math.max(...t.active.map(x=>Math.ceil(24576*x.steps/x.ticks))))
@@ -33,7 +36,18 @@ export function load(data) {
     }
     ensure(count===t.proof.choices)
   }
+  ensure(cards.length===2&&data.pool)
+  const a=data.boards.A.proof,b=data.boards.B.proof
+  ensure(a.sumBound>b.sumBound&&a.pipeline===b.pipeline&&a.limit===b.limit)
+  ensure(data.pool.observations===data.boards.A.stats.blocks+data.boards.B.stats.blocks)
+  ensure(data.pool.pairs===b.choices&&data.pool.fromA===a.choices-b.choices&&data.pool.fromB===0)
+  ensure(data.pool.positive===b.positiveService&&data.pool.at192===b.gap128)
   return cards
+}
+export function transfer(data,c,f) {
+  const a=model(data.boards.A,c,f),b=model(data.boards.B,c,f)
+  ensure(!b.ok||a.ok)
+  return b.ok?'Fits both boards.':a.ok?'Fits A only.':'Fits neither board.'
 }
 export function sets(t) {
   const groups=new Map()
@@ -92,6 +106,7 @@ function init(data) {
     get('fx').textContent=f
     get('chart').innerHTML=chart(cur.proof,c,f,model(cur,c,f).ok)
     get('result').innerHTML=explain(cur,c,f)
+    get('transfer').textContent=transfer(data,c,f)
   }
   function sample(){
     const group=groups.get(get('set').value)
@@ -104,7 +119,7 @@ function init(data) {
     get('serial').textContent='c + f ≤ '+fmt(b.sumBound)
     get('pipeline').textContent='96c + f ≤ '+fmt(b.pipeline)
     get('summary').innerHTML='<b>'+fmt(b.positiveService)+' compatible pairs</b> with positive integer service and a nonnegative gap. At 128 bytes per tick, service takes at least 192 ticks. Setting c to 192 leaves gaps from 0 to '+b.gap128+' ticks.'
-    get('observed').innerHTML='The fastest 24-step block at depth one took <b>'+fmt(b.serial)+' ticks</b>. The fastest 96-step block at depth four took <b>'+fmt(b.pipeline)+' ticks</b>. The latter requires at least <b>'+cur.minimum+' bytes per tick</b> for an integer limit. A limit of 64 fails on '+fmt(t.below64)+' intervals. A limit of 128 fails on '+t.below128+'.'
+    get('observed').innerHTML='The fastest '+b.serialSteps+'-step block at depth one took <b>'+fmt(b.serial)+' ticks</b>. The fastest 96-step block at depth four took <b>'+fmt(b.pipeline)+' ticks</b>. The latter requires at least <b>'+cur.minimum+' bytes per tick</b> for an integer limit. A limit of 64 fails on '+fmt(t.below64)+' intervals. A limit of 128 fails on '+t.below128+'.'
     const h=cur.history.ranges
     get('witness').innerHTML='At '+h.params[0]+' blocks, '+h.params[1]+' steps and depth '+h.params[4]+', one range starts at <b>'+fmt(h.high)+'</b> ticks and the other ends at <b>'+fmt(h.low)+'</b>. One prediction for both misses by at least <b>'+percent(h.error)+'</b> on one call, even choosing the closest endpoints.'
     groups=new Map(sets(cur))
@@ -120,6 +135,7 @@ function init(data) {
   get('set').onchange=sample
   get('cost').oninput=get('gap').oninput=point
   get('reset').onclick=()=>{get('cost').value=192;get('gap').value=cur.proof.gap128;point()}
+  get('try').onclick=()=>{get('cost').value=192;get('gap').value=361;point()}
   card()
   get('start').hidden=true
   get('ready').hidden=false

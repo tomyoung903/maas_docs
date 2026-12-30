@@ -37,8 +37,9 @@ def card(text,samples):
     tuples=sorted((int(j)+1,int(d),int(t))for d,j,t in re.findall(r'd = ([0-9]+) ∧ j = ([0-9]+) ∧ ([0-9]+) ≤ T',body))
     assert tuples==samples and len(tuples)==12
     v={(s,d):t for s,d,t in tuples}
-    low=v[24,1]//24;top=v[96,4]
-    assert f'serial : r 1 23 {v[24,1]}'in text and f'piped : r 4 95 {top}'in text
+    span=min((s for s,d,t in tuples if d==1),key=lambda s:Fraction(v[s,1],s))
+    low=v[span,1]//span;top=v[96,4]
+    assert f'serial : r 1 {span-1} {v[span,1]}'in text and f'piped : r 4 95 {top}'in text
     assert f'def pair (c f : Nat) := c + f ≤ {low} ∧ 96*c + f ≤ {top}'in text
     # Independent exhaustive projection, including zero service.
     limit=min(t//s for s,d,t in tuples)
@@ -55,7 +56,7 @@ def card(text,samples):
     witnesses=[[1,low],[limit,top-96*limit+1]]
     assert all(not all(recurrence(d,s,c,f)<=t for s,d,t in tuples)for c,f in witnesses)
     assert all(any(recurrence(d,s,c,f)<=t for c,f in witnesses)for s,d,t in tuples)
-    return dict(sumBound=low,serial=v[24,1],pipeline=top,limit=limit,
+    return dict(sumBound=low,serial=v[span,1],serialSteps=span,pipeline=top,limit=limit,
         choices=sum(x+1 for x in border),positiveService=sum(x+1 for x in border[1:]),
         gap128=border[192],failure=witnesses)
 def review(m,p,obs,s,b):
@@ -106,6 +107,20 @@ def review(m,p,obs,s,b):
     limits=extremes(s)
     return dict(board=b,start=obs['started'],verified=obs['verified'],stats=s['stats'],minimum=s['minimum'],
         proof=proof,active=cut,history=limits,comparisons=tests,rows=s['rows'])
+def pooled(records):
+    a,b=(records[k]for k in 'AB')
+    def allowed(t):
+        m=t['proof']['limit']
+        assert min(x['ticks']//x['steps']for x in t['active'])==m
+        return {(c,f)for c in range(m+1)for f in range(1+min(
+            budget(x['slots'],x['steps'],c,x['ticks'])for x in t['active']))}
+    left=allowed(a);right=allowed(b)
+    assert right<left and (192,361)in (left-right)
+    assert len(left)==101665 and len(right)==95124
+    assert len({p for p in right if p[0]})==94571
+    assert all(t['stats']['blocks']==353600 for t in (a,b))
+    return dict(observations=707200,pairs=len(right),positive=94571,
+       fromA=len(left-right),fromB=0,at192=max(f for c,f in right if c==192))
 def build(boards,prior):
     meta,p=verify()
     records={}
@@ -113,6 +128,7 @@ def build(boards,prior):
         obs=read(f'{b}/observed.json');s=read(f'{b}/scores.json')
         records[b]=review(meta,p,obs,s,b)
     js=dict(boards=records,seal=sha(Path('seal.json').read_bytes()),prior=prior)
+    if boards=='AB':js['pool']=pooled(records)
     Path('tile-results.json').write_bytes(pack(js))
 def run():
     if not __debug__:raise ValueError('Enable assertions')
@@ -130,6 +146,11 @@ def run():
         print('Integer constraints',v['proof'])
         print('History errors',v['history'])
         modules.append('TileCard'+b)
+    if set(result['boards'])==set('AB'):
+        together=pooled(result['boards'])
+        assert result['pool']==together
+        print('Common parameters across boards',together)
+        modules.append('TileBoth')
     if '--lean'in sys.argv:lean()
     if '--synthetic'in sys.argv:fake(p)
 if __name__=='__main__':run()

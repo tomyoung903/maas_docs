@@ -27,6 +27,7 @@ def main(home,out,trial,boards):
     file('RESULTS.md',src/(trial+'_results.md'))
     if trial=='tile':
         file('TileHistory.lean',home/'step/TileHistory.lean')
+        if boards=='AB':file('TileBoth.lean',home/'step/TileBoth.lean')
     else:
         file('swap_review.py',home/'swap_review.py')
         file('step/CommonDelay.lean',home/'step/CommonDelay.lean')
