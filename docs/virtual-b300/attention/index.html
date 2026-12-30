@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Which attention kernel finishes first?</title>
+<meta name="description" content="Compare 255 simulated PyTorch attention shapes with 5,975 B300 timings. Inspect the errors and reproduce a Lean proof of what two simulated clock totals cannot predict.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="attention.css">
+<script type="module" src="attention.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to results</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">At a glance</a>
+<a href="#charts">Timing error</a>
+<a href="#order">Reversed predictions</a>
+<a href="#limit">The proof</a>
+<a href="#combine">The second kernel</a>
+<a href="#engine">Inside the clock</a>
+<a href="#cases">Every shape</a>
+<a href="#code">Reproduce</a>
+<div class="aside"><a href="../benchmarks/">All benchmarks ↗</a><a href="../decode/">Decode attention ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../#rules">The step rule ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; PyTorch causal attention</div>
+<h1>Virtual B300 <span>·</span> Which attention kernel finishes first?</h1>
+<p>The simulator says attention over 1,024 tokens with 32 heads should finish before attention over 528 tokens with 64 heads. The B300 ran them in the opposite order in every trial. This one reversal <a href="#order">rules out a whole class of timing corrections</a>.</p>
+<div class="badges"><span class="badge teal">No timing fit</span><span class="badge blue">5,975 recorded runs</span><span class="badge purple">Lean 4.37.1</span></div>
+</header>
+<div class="kpis">
+<a href="#charts"><span>Mean absolute percentage error</span><b class="teal">23.09%</b><small>255 shapes, each weighted equally</small></a>
+<a href="#combine"><span>Combine kernel predicted too early</span><b class="blue">34 <i>of 34</i></b><small>Checked against its own median</small></a>
+<a href="#limit"><span>Minimum worst error on medians</span><b class="purple">23.91%</b><small>Any monotone use of both totals</small></a>
+</div>
+<p class="note"><b>Retrospective comparison.</b> The benchmark timings already existed when we built these clocks. The <a href="../benchmarks/#challenge">separate held-out test</a> uses different tasks. The percentages below describe this set of shapes.</p>
+<section id="charts">
+<h2>The model is early on short inputs and often late on long ones</h2>
+<p>All 37 inputs below 256 tokens finish early in the simulation. Of 42 inputs with at least 4,096 tokens, 41 finish late. Select a point to see the grid, forecast and range of measured times.</p>
+<div class="card">
+<div id="pending" role="status">Checking all 255 predictions…</div>
+<div id="ready" hidden>
+<div class="controls">
+<label>Simulated clock<select id="clock"><option value="ns">Common external link</option><option value="local">Local service only</option></select></label>
+<label>Launches<select id="kind"><option value="0">All shapes</option><option value="1">One kernel</option><option value="2">Split and combine</option></select></label>
+<label>Attention heads<select id="heads"><option value="0">All head counts</option></select></label>
+<button id="reset" type="button">Reset</button>
+</div>
+<div class="stats" id="totals" role="status"></div>
+<div class="plotarea">
+<div class="plotcell">
+<div class="legend"><span><i class="teal"></i>One kernel</span><span><i class="purple"></i>Split and combine</span><span class="muted">Above zero means late</span></div>
+<div id="plot" class="dense"></div>
+</div>
+<div class="detail">
+<label>Selected input<select id="inspect"></select></label>
+<div id="detail" aria-live="polite"></div>
+</div>
+</div>
+</div>
+</div>
+<p class="muted">Each point compares the predicted duration with the median device time for one shape. The horizontal axis doubles the token count at each step. Removing the external link makes 63 inputs slower in the model. Changing a completion time can change which warp issues next.</p>
+</section>
+<section id="order">
+<h2>What can the two totals tell us?</h2>
+<p>Suppose another program reads only the two clock totals and returns a time. It can use any nonlinear rule that never decreases when either total increases. When both clocks rank a pair backward, even this freedom has a limit.</p>
+<div class="card">
+<div class="controls">
+<label class="wide">Compare inputs<select id="pair">
+<option value="range">Recorded ranges · 128 and 86</option>
+<option value="medians">Median targets · 161 and 132</option>
+<option value="batch">Same measurement run · 121 and 86</option>
+<option value="heads">Same run and head count · 85 and 73</option>
+</select></label>
+<label class="slider">Allowed error <output id="pct" for="allowed">10%</output><input type="range" min="0" max="35" step="0.1" value="10" id="allowed"></label>
+</div>
+<div id="compare" aria-live="polite"></div>
+</div>
+<p>Of the 31,830 pairs with nonoverlapping measured ranges, <b>343</b> show this conflict in both clocks. Using the primary clock alone gives 444, including two exact ties. Different runs may have different conditions. The optional same-run examples remove that difference.</p>
+</section>
+<section id="limit">
+<h2>How the bound works</h2>
+<p>Take the most favorable endpoints for the model. The fastest time for input 128 is <b>53,793 ns</b>. The slowest time for 86 is <b>36,033 ns</b>. A monotone function has to put 128 first or declare a tie. At relative error <i>e</i>, it must satisfy</p>
+<div class="eq">53,793 × (1 − <i>e</i>) ≤ time for 128 ≤ time for 86 ≤ 36,033 × (1 + <i>e</i>).</div>
+<p>Rearranging gives <b><i>e</i> ≥ 2,960 / 14,971 ≈ 19.77%</b>. The two rows alone force this limit even if we can choose any target inside each measured range. When we use the medians as fixed targets, a different pair forces <b>11,723 / 49,035 ≈ 23.91%</b>.</p>
+<details>
+<summary>Why these bounds are tight across all 255 shapes</summary>
+<p>For each shape, allowed outputs form a band. Its lower end is (1 − <i>e</i>) times the fastest trial and its upper end is (1 + <i>e</i>) times the slowest. Replace both trial times with their median for fixed targets. A predecessor has no more ticks on either clock.</p>
+<p>Every predecessor’s lower end has to fit under the current upper end. This condition also suffices. The largest predecessor lower end, including the current input itself, always fits and cannot decrease along the order. Lean checks this argument and all 65,025 ordered pairs at both exact thresholds. The range result allows any real target between the extreme trials. Choosing among the discrete trials can only be more restrictive.</p>
+</details>
+<p class="warning">This is a bound on the worst error of a function of two totals. A simulator that tracks more information can change the ordering. None of these corrections is used in the predictions on this page.</p>
+</section>
+<section id="combine">
+<h2>Does the gap between kernels explain the miss?</h2>
+<p>For 34 shapes, PyTorch runs a split attention kernel and then combines partial results. Their median gaps range from 160 to 192 ns. Removing each measured gap before taking the median barely changes the error.</p>
+<div class="scroll">
+<table>
+<thead><tr><th>Comparison</th><th>Shapes</th><th>Mean absolute percentage error</th><th>Early</th><th>Within 10%</th></tr></thead>
+<tbody>
+<tr><td>Whole span</td><td>34</td><td>25.79%</td><td>30</td><td>7</td></tr>
+<tr><td>Sum of active times</td><td>34</td><td>25.18%</td><td>30</td><td>6</td></tr>
+<tr><td>Split alone</td><td>34</td><td>24.09%</td><td>29</td><td>7</td></tr>
+<tr><td>Combine alone</td><td>34</td><td>28.77%</td><td>34</td><td>4</td></tr>
+</tbody>
+</table>
+</div>
+<p>For <button class="word" id="open21" type="button">input 21</button>, the two simulated kernels take 3,048 and 1,867 ns after separate rounding. Their observed medians are 5,440 and 4,064 ns. The gap is 160 ns at the median. All three medians come from the same 21 device runs.</p>
+</section>
+<section id="engine">
+<h2>Inside the clock</h2>
+<div class="two">
+<div class="card"><h3>From instructions to work</h3><p>All inputs use causal scaled dot product attention with head dimension 128. A Lean interpreter follows branches for the 32 lanes of each warp. An address interpreter projects memory accesses into 32-byte sectors and shared-memory bank requests. Predication can suppress a request.</p><p>There are 289 kernel launches across the 255 shapes. The primary programs issue <b>24,922,268,496</b> warp instructions and request 7,321,477,024 sectors. A request can be served by a cache.</p></div>
+<div class="card"><h3>From work to time</h3><p>The clock puts blocks on 148 SMs round-robin, in waves limited by the recorded occupancy. It checks compiler dependency waits, four issue ports per SM, barriers and resource contention. Identical groups of SMs advance together.</p><p>The primary clock queues every global sector on one nominal 7.67232 TB/s link. The second clock removes that link. Both sum ticks at 2.032 GHz and round up once to nanoseconds. Neither adds a launch constant.</p></div>
+</div>
+<p>A priority queue and a second implementation that advances one tick at a time give identical timing tables on all 255 primary inputs. Changes to the synthetic base addresses and tested reciprocal choices leave the results unchanged across 578 variants. The clocks still share assumptions about dispatch, dependencies, bandwidth and overlap. <a href="../scheduling/">Separate placement experiments</a> test some of those assumptions.</p>
+</section>
+<section id="cases">
+<h2>Inspect every shape</h2>
+<p>Use the chart filters above to narrow the table. Select a row number to inspect that input. Times are in microseconds. Error uses the selected clock.</p>
+<div class="scroll" tabindex="0" aria-label="Attention shapes">
+<table><thead><tr><th>ID</th><th>Tokens</th><th>Heads</th><th>Launches</th><th>With link</th><th>Local</th><th>Median</th><th>Error</th><th>Trials</th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+</section>
+<section id="code">
+<h2>Reproduce the results</h2>
+<div class="downloads">
+<div><a href="attention-replay.zip" download>Programs, measurements and proofs ↓</a><p>3.45 MB. Includes all input programs, timings and both clock implementations. Run on Linux with Python 3.11+, C++20 and optionally Lean 4.37.1. No GPU needed.</p><code>python3 -BSu verify.py --scores --order</code></div>
+<div><a href="results.json" download>All 255 comparisons ↓</a><p>One row per shape, including grids, stages, occupancy, requested traffic, clock totals, trial ranges and medians. To run the small examples from the archive, use</p><code>python3 -BSu verify.py --run 0 21 --variants --lean</code></div>
+</div>
+<details><summary>What the replay verifies</summary>
+<p>Run <code>python3 -BSu verify.py</code> to check 578 stored records. Add <code>--all</code> for a full C++ replay of the primary layouts. Use <code>--lean</code> with selected IDs for the lane and scheduling interpreters. The original forecasts are stored separately from the trial data. The audit starts with extracted instruction programs and control inputs. Extraction, workload matching and the physical device remain outside the proof.</p>
+<p>Prediction SHA-256</p><code class="hash">6bff75e604e801b3e217444ddcbed2025f8da4d9adfb86b39e868a35377f3e97</code>
+<p>Archive SHA-256</p><code class="hash">28f999d53e662489d99d982a0274102b057c1a6d5e6f66dfcc507e4ae47ac5a4</code>
+</details>
+</section>
+</main>
+</div>
+<script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/attention/"></script>
+</body>
+</html>
