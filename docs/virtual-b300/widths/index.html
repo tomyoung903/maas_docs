@@ -28,6 +28,7 @@
 <a href="#protocol">Measurement method</a>
 <a href="#rectangle">Vary N and K</a>
 <a href="#total-work">Equal work</a>
+<a href="#tiles">Isolate transfers</a>
 <a href="#replay">Data and proofs</a>
 <div class="aside"><a href="../benchmarks/#rectangle">Original forecasts ↗</a><a href="../memory/">Memory simulator ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../#rules">The step rule ↗</a><a href="../benchmarks/">All benchmarks ↗</a></div>
 </nav>
@@ -180,6 +181,21 @@
 <p class="note"><a href="rectangle-results.zip" download>Download the results and Lean proofs ↓</a> &nbsp; <a href="rectangle-results.json" download>Chart data ↓</a> &nbsp; <a href="../benchmarks/#rectangle">See the original predictions ↗</a></p>
 </div>
 </div>
+</section>
+<section id="tiles">
+<h2>Can two tensor loads explain the gap?</h2>
+<p>To isolate the copy path we removed the matrix arithmetic. One lane moves an 8 KiB tile and a 16 KiB tile into shared memory at each step. With 70 blocks taking 96 steps or 96 blocks taking 70 steps, the total requested volume stays at <b>165,150,720 bytes</b>.</p>
+<div class="two">
+<div class="card"><h3>One local port per worker</h3><p>At 128 bytes per tick, one step needs at least 192 ticks. At full utilization a worker needs <b>18,432 ticks</b> or <b>13,440 ticks</b>. That predicts a ratio of 96/70 for these ideal durations.</p></div>
+<div class="card"><h3>One shared transfer budget</h3><p>If only the total request volume matters and the shared link stays saturated, the ratio is <b>1</b>. Either model can be challenged without choosing a new rate.</p></div>
+</div>
+<p>We fixed the test before measurement. The producer uses 1, 2, 4 or 8 buffers. We also vary which blocks read the same data and whether neighboring rows have padding. At each of <b>200 configurations</b> the test records both first calls and repeats.</p>
+<details><summary>How the proof treats overlap</summary>
+<p>Assume copies finish in order and each batch occupies one port for at least <i>c</i> ticks. A fresh slot requires at least <i>f</i> ticks before it can access the port. For <i>s</i> steps on <i>d</i> slots the earliest completion is</p>
+<div class="eq">s × c + f + floor((s − 1) / d) × max(0, f + c − d × c)</div>
+<p>Lean proves this bound is attainable under the stated rules. A deeper pipeline cannot raise that minimum. Extra waits can still increase observed times. The port rates and completion order remain hypotheses about hardware.</p>
+</details>
+<p class="muted"><a href="tile-predictions.zip" download>Probe, predictions and five Lean files ↓</a> &nbsp; Run <code>python3 -BSu tile_verify.py --lean --synthetic</code> on a CPU.</p>
 </section>
 <section id="replay">
 <h2>Data and proofs</h2>

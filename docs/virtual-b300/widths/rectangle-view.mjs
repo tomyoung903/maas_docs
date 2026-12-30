@@ -133,7 +133,7 @@ async function show(){
  $('loaded').hidden=false
  txt('status','Checked the scores and summary counts for 645 predictions, 1,290 block replays and both passes on '+(stats.B?'two boards.':'board A.'))
  // The anchor can precede completion of the record fetch on a direct visit.
- if(['#total-work','#replay'].includes(location.hash)){
+ if(['#total-work','#tiles','#replay'].includes(location.hash)){
    const target=document.getElementById(location.hash.slice(1))
    requestAnimationFrame(()=>{if(location.hash==='#'+target.id)target.scrollIntoView({block:'start'})})
  }
