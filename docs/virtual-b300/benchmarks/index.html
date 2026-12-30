@@ -207,9 +207,13 @@
 <div id="widths" class="card">
 <h3>A test beyond the original widths</h3>
 <p>The 546 archived FP8 inputs stop at K = 8,192. We fixed <strong>189 more predictions</strong> for K from 9,216 to 32,768. FlashInfer and both vLLM implementations run the same 63 shapes. This tests new widths on known code.</p>
-<p>The primary model assigns workers to <a href="../scheduling/">placement groups</a> and reserves a whole packet in a 126.5 MiB cache when a request is issued. Compared with unlimited capacity, it predicts extra reads on 91 inputs. It changes the fastest choice on only two shapes. These are predictions made before measurement.</p>
+<p>The primary model assigns workers to <a href="../scheduling/">placement groups</a> and reserves a whole packet in a 126.5 MiB cache when a request is issued. Compared with unlimited capacity, it predicts extra reads on 91 inputs. It changes the fastest choice on only two shapes. We published these choices before running the kernels.</p>
 <p><a href="../memory/">Run the cache simulator ↗</a> On the 546 archived inputs, placement lowers MAPE from 27.31% to 26.04%. All hit decisions fit in 57,143,296 bytes. The archive cannot distinguish that budget from the modeled 126.5 MiB using these clocks.</p>
 <p><a href="width-predictions.zip" download>Download all 189 predictions, Lean and Python simulators, and scoring rules ↓</a></p>
+<p><b>Result on board A.</b> All 189 launches matched the planned code. The model selected the fastest of three implementations on <strong>51 of 63</strong> shapes. It came within 3% on 56. Absolute times were consistently short, with 21.23% mean absolute percentage error. All 3,969 timed trials ran longer than their respective predictions.</p>
+<h3 id="rectangle">Which dimension explains the reversal?</h3>
+<p>On 128 rows the same vLLM block-scaled kernel took <b>36.416 µs</b> at K = 10,240 and <b>27.071 µs</b> at K = 12,288. Both K and N increased. For the smaller case, even allowing all 160,440,320 requested bytes to miss gives a model ceiling of 28.912 µs. The fastest trial took 35.809 µs.</p>
+<p>We have fixed a separate test that changes one dimension at a time. The model predicts a strict increase on every one of <b>112 K changes</b> and <b>100 N changes</b>, both after a separate 256 MiB update and on immediate reuse. The test has 126 new shapes and five controls in two randomized passes. <a href="width-rectangle.zip" download>Download the forecasts, CUDA protocol and Lean bound ↓</a></p>
 </div>
 <div class="downloads">
 <div><a href="sweep.zip" download>Archive sweep ↓</a><p>Python · Lean · Node.js · 3,219 inputs</p><code>python3 -BS check.py --lean --cross</code><p><a href="sweep.json" download>Interactive chart data ↓</a></p></div>
