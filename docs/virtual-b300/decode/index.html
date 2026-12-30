@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="decode.css">
 <script type="module" src="decode.mjs"></script>
 <script type="module" src="paired.mjs"></script>
+<script type="module" src="window.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#overview">Skip to results</a>
@@ -20,6 +21,8 @@
 <div class="toc">Virtual B300</div>
 <a href="#overview">At a glance</a>
 <a href="#replay">Change the cache</a>
+<a href="#window">Can size fix the error?</a>
+<a href="#inputs">202 decode inputs</a>
 <a href="#paired">One more token</a>
 <a href="#reuse">Reuse the same inputs</a>
 <a href="#trace">Inspect a memory grant</a>
@@ -34,7 +37,7 @@
 <header class="hero" id="overview">
 <div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Decode attention</div>
 <h1>Virtual B300 <span>·</span> How much can a decode time hide?</h1>
-<p>Take one byte from the virtual cache. The kernel evicts an extra packet. Later, a load finishes one tick late. The last warp still finishes at the same tick. Try the experiment on a vLLM decode with 16 sequences of 8,192 tokens each.</p>
+<p>Take one byte from the virtual cache. The kernel evicts an extra packet. Later, a load finishes one tick late. The last warp still finishes at the same tick. On this vLLM decode with 16 sequences of 8,192 tokens each, <a href="#window">no cache size closes the timing gap</a>.</p>
 <div class="badges"><span class="badge teal">No timing fit</span><span class="badge blue">600,023 packet requests</span><span class="badge purple">Lean 4.37.1</span></div>
 </header>
 <div class="kpis">
@@ -74,6 +77,61 @@
 <p class="muted" id="comment"></p>
 </div>
 </div>
+</section>
+<section id="window">
+<h2>Can a different cache size fix the forecast?</h2>
+<p><b>No, for this 16 × 8,192 decode.</b> Across all byte capacities the packet model accepts, its predictions span only <b>36 ns</b>. Even its slowest prediction is <b>64.466 µs early</b> compared with the fastest of 21 B300 trials. That is more than 22.85% of the measured time on every trial.</p>
+<div class="card" id="atlasChart">
+<h3>Every possible capacity in the virtual cache</h3>
+<p>Pick a byte count to see the final time. The chart enlarges the small changes in runtime between 323,072 and 372,224 bytes.</p>
+<form class="controls" id="atlasForm">
+<label>Capacity in bytes<input type="text" id="atlasBytes" inputmode="numeric" pattern="[0-9]+" value="350208" required></label>
+<button type="submit">Check time</button>
+<div class="exampleRow"><button type="button" data-atlas="131071">Last refusal</button><button type="button" data-atlas="131072">First success</button><button type="button" data-atlas="350208">Slowest</button><button type="button" data-atlas="132644864">Reference</button></div></form>
+<div class="atlasPlot" aria-hidden="true">
+<svg viewBox="0 0 700 146" role="img" aria-label="Simulated kernel time by capacity, zoomed in">
+<path stroke="#303944" fill="none" d="M105 18H680M86 103L105 114H680M105 126H680"/>
+<g fill="currentColor" font-size="13"><text x="0" y="22">217.615 µs</text><text x="0" y="105">217.583 µs</text><text x="0" y="130">217.579 µs</text></g>
+<path id="plateauLine" stroke="var(--teal)" stroke-width="3" fill="none"/>
+<path id="capRule" stroke="var(--blue)" stroke-dasharray="4 4"/>
+<circle id="capPoint" r="5" fill="var(--blue)" stroke="var(--fg)" stroke-width="1.5"/>
+</svg>
+<div><span>315,392 B</span><span>347,648 B</span><span>379,904 B</span></div>
+</div>
+<div class="summary" id="atlasAnswer" role="status"></div>
+</div>
+<div class="scroll"><table><thead><tr><th>Cache capacity in bytes</th><th>Ticks</th><th>Time</th></tr></thead><tbody>
+<tr><td>0–131,071</td><td>Refused</td><td>—</td></tr>
+<tr><td>131,072–323,071</td><td>442,119</td><td>217.579 µs</td></tr>
+<tr><td>323,072–350,207</td><td>442,127</td><td>217.583 µs</td></tr>
+<tr><td>350,208–354,303</td><td>442,192</td><td>217.615 µs</td></tr>
+<tr><td>354,304–360,959</td><td>442,127</td><td>217.583 µs</td></tr>
+<tr><td>360,960–365,055</td><td>442,192</td><td>217.615 µs</td></tr>
+<tr><td>365,056–372,223</td><td>442,127</td><td>217.583 µs</td></tr>
+<tr><td>372,224 and above</td><td>442,119</td><td>217.579 µs</td></tr>
+</tbody></table></div>
+<p>Below 512 bytes the first packet cannot fit. Up to 131,071 bytes the model tries to evict a partly written packet and stops. From 155,779,136 bytes onward the entire footprint fits. These cutoffs describe the software model. They impose no such limits on hardware.</p>
+<details><summary>How do we cover all byte counts?</summary>
+<p>For each reference schedule we calculate how early and how late each memory operation can finish while keeping the same issue decisions and end time. A separate checker bounds the possible completion times across each interval. If it cannot do that, it splits the interval or checks a new schedule.</p>
+<p>Fourteen complete schedules cover 556 accepted pieces. The prefix check needs eight additional schedules to cover all 2,040 small intervals up to the first illegal writeback. It checks each earlier dependency under the original budget. No time from a refused run enters the score.</p>
+<p>Lean checks the whole partition and the 21 sample values. It proves the gap given the per-piece outcomes, the first-packet refusal and the full-footprint condition. Generation of the deadlines and the numerical checks in C++ remain outside the proof.</p></details>
+<h3 id="inputs">When does a different warp issue?</h3>
+<p>On <b>202 decode inputs</b>, all <b>724,192</b> capacities from 132,401,920 through 133,126,111 bytes preserve each input’s reference issue log. The log contains the warp, instruction address and tick at every issue. Retirement times can move. Changing one byte past either edge changes the log on at least one input.</p>
+<div class="scroll"><table><thead><tr><th>Test outside the interval</th><th>Batch × length</th><th>Changed issue positions</th><th>Ticks before and after</th></tr></thead><tbody>
+<tr><td>132,401,919 B</td><td>40 × 2,928</td><td>1,538</td><td>165,080</td></tr>
+<tr><td>133,126,112 B</td><td>56 × 1,856</td><td>239</td><td>111,024</td></tr>
+</tbody></table></div>
+<p>The two counterexamples make this the largest consecutive interval containing the reference size. Both still finish at the original tick. The claim applies to the simulated first pair in each input. We checked a second pair and layout at the reference size only.</p>
+<div class="card" id="shapeCheck">
+<h3>Compare a forecast with the B300 trials</h3>
+<div class="controls"><label>Batch × tokens<select id="shapePick" aria-label="Batch and tokens"></select></label>
+<div class="exampleRow"><button data-shape="40,2928">Lower edge</button><button data-shape="56,1856">Upper edge</button><button data-shape="16,8192">Full sweep</button></div></div>
+<div id="shapeBars" role="status"></div>
+<p id="shapeInfo"></p>
+<p class="muted">Each bar uses the same scale within an input. Cache starts empty. Flush writes the remaining dirty data after completion. Stream charges every request to the link. Local omits that link.</p>
+</div>
+<p>The 4,862 recorded trials were already available. This is a retrospective test. The cache model finishes before the fastest measurement on all 202 inputs. Its mean absolute percentage error against the medians is 36.45%. Charging every request to the link gives 30.20% and is also early on every input.</p>
+<div class="downloads"><div><a href="capacity-replay.zip" download>All 202 inputs and Lean proofs ↓</a><p>Rebuild the timing intervals, regenerate the boundary logs or check the sample comparisons offline.</p><code>python3 -BS verify.py --atlas --proofs</code></div><div><a href="window.json" download>Comparison data ↓</a><p>Read the clock counts, memory traffic, prediction variants and B300 trial ranges. The replay includes individual samples.</p><code>python3 -BS verify.py --run 40 2928</code></div></div>
 </section>
 <section id="paired">
 <h2>What should one more token cost?</h2>
@@ -173,7 +231,7 @@
 <div class="eq">To keep a given number of evictions, capacity must cover the bytes left after the last eviction. If a packet had to leave, capacity must also be smaller than the bytes needed immediately before that eviction.</div>
 <p>Intersect these conditions over the trace to obtain the 64-byte range. To preserve only the completions we have to follow other eviction orders too. The Lean proof shows that each split covers both sides, including the upper interval with no finite bound. The executable rejects exhausted fuel, incomplete writes and invalid outcomes.</p>
 <p>A separate C++ traversal found <b>259,620 intervals</b> after 14,855,133 packet evaluations. Three adjacent intervals preserve every completion. The other 259,617 have an explicit first disagreement. The first request needs 512 bytes, so smaller budgets cannot run this packet model.</p>
-<p class="warning">The full set of capacities with the same kernel time is still unknown. Matching an entire memory timeline is sufficient here, but one tick of delay can be hidden by other work. No test in this section proves an optimal kernel or a physical cache policy.</p>
+<p class="warning">The <a href="#window">full timing sweep</a> carries the analysis past the first changed completion. The times coincide for many more settings because other work can hide delayed memory operations. No test in this section proves an optimal kernel or a physical cache policy.</p>
 </section>
 <section id="model">
 <h2>Inside the model</h2>
