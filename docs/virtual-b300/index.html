@@ -14,7 +14,9 @@
   <link rel="stylesheet" href="split.css?v=76">
   <link rel="stylesheet" href="ticket.css?v=82">
   <link rel="stylesheet" href="return.css">
+  <link rel="stylesheet" href="sector.css">
   <script type="module" src="return-ui.mjs"></script>
+  <script type="module" src="sector-ui.mjs"></script>
   <link rel="stylesheet" href="writes.css">
   <script type="module" src="writes-ui.mjs"></script>
   <link rel="stylesheet" href="history.css">
@@ -70,6 +72,7 @@
     <a href="#validation">60 tests on a B300</a>
     <a href="#dispatch">A real kernel branch</a>
     <a href="#chip">82 predictions</a>
+    <a href="#sectors">Free reads, later writes</a>
     <a href="#response">One delay, two sizes</a>
     <a href="#writes">Eight stores, one sector</a>
     <a href="#tickets">Six remaining tiles</a>
@@ -367,6 +370,43 @@
           <p>Lean proves that every finite sequence of grants in streaming mode needs enough link time to carry the bytes it submitted. It also checks clock conversion and sector boundaries. Applying those results to silicon depends on the hardware premises.</p>
           <p class="foot">Sources include NVIDIA’s <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/">SM and memory model</a>, <a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html">coalescing, shared memory and throughput tables</a> and <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html">PTX arithmetic specification</a>.</p>
         </details>
+        <h3 class="chip-sub" id="sectors">Can free reads slow a kernel down?</h3>
+        <p>Yes, in this simulator. Look at PyTorch’s tanh GELU on 1,024 rows. If we start with every read-only sector available locally, the kernel takes <strong>931 extra ticks</strong>. A read finishes earlier, a different warp gets the next issue slot and the writes bunch up toward the end. Try keeping the original order to isolate that effect.</p>
+        <div class="lab matrix-lab" aria-labelledby="sectorTitle">
+          <div class="labhead"><h3 id="sectorTitle">Replay the same instructions</h3><span class="live" id="sectorStatus" role="status">Loading the program…</span></div>
+          <p class="return-guide">Each line follows a different run of the virtual machine. Orange shows when writes use the link. A black mark shows the last instruction issued in each wave. Any work to its right must still finish before that wave can end.</p>
+          <div class="sector-settings" id="sectorForm">
+            <label>Library kernel and shape<select disabled id="sectorCase"></select></label>
+            <label>Memory link<select disabled id="sectorLanes"><option value="0">One shared queue</option><option value="1">30 lanes · layout A</option><option value="2">30 lanes · layout B</option></select></label>
+          </div>
+          <div class="matrix-controls" id="sectorModes" role="group" aria-label="Read policy for the second and third runs">
+            <button disabled data-read="pending" aria-pressed="false">Merge in flight</button><button disabled data-read="keep" aria-pressed="false">Keep completed reads</button><button disabled data-read="warm" aria-pressed="true">Start with free reads</button>
+          </div>
+          <p class="return-guide" id="sectorRule"></p>
+          <div hidden id="sectorBody">
+            <div class="return-legend"><span>Read</span><span>Write</span><span>Idle link</span><span>End of issue</span></div>
+            <div id="sectorBars"></div>
+            <div id="sectorExplain" class="matrix-meta"></div>
+            <div class="write-gap sector-values" aria-live="polite">
+              <div>Time change when rescheduled<b id="sectorDelta"></b></div>
+              <div>Change at fixed order<b id="sectorFixed"></b></div>
+              <div>Measured on one B300<b id="sectorActual"></b></div>
+            </div>
+            <p class="sector-narrative" id="sectorStory"></p>
+            <details class="sector-detail">
+              <summary>Trace the first different decision</summary>
+              <div id="sectorChoice"></div>
+              <div class="tablewrap"><table><thead><tr><th>Run</th><th>Sent</th><th>Merged at issue</th><th>Joined in flight</th><th>Hit</th><th>After issue</th></tr></thead><tbody id="sectorCounts"></tbody></table></div>
+              <div class="matrix-meta">Traffic counts are 32-byte sectors. The final column sums the ticks after the last issue in each wave. Warp and instruction indices start at zero. One scheduler decision can cover the same warp on many SMs.</div>
+            </details>
+          </div>
+          <p class="warning" id="sectorFail" hidden role="alert"></p>
+        </div>
+        <p>In the first GELU wave, warp 3’s load issues at tick 258. The link normally holds its result until tick 327. Freeing the read lets warp 3 win a slot at tick 308. The first write moves from tick 1,070 to 3,185. Across both waves, <strong>767 of the 931 extra ticks</strong> come after the last instruction issues in each wave.</p>
+        <p>Lean proves that reducing traffic cannot increase time for a fixed sequence of grants on one queue, provided each grant sends no more bytes and the local rules stay fixed. Following the old order may require deliberate waiting. If the scheduler chooses again, the order changes on 31 of 49 inputs. Starting with free reads makes 10 of them slower.</p>
+        <p>Do these rules improve hardware predictions? Across 49 inputs and 1,219 B300 measurements, sending every request gives 57.68% mean absolute percentage error. Merging requests in flight gives 57.33%. Keeping completed reads gives 56.99%, while starting warm gives 58.77%. The two layouts put sectors in different virtual lanes. Neither the lane mapping nor the order is established for the chip. These comparisons use the same previously measured inputs.</p>
+        <p class="foot"><a href="sectors-replay.zip" download>Download the CPU replay, measurements and proofs · 197 KB</a> · <a href="OrderedClock.lean">Fixed-order proof</a> · <a href="BurstQueue.lean">Link completion proof</a> · <a href="sector-machine.mjs">Browser interpreter</a></p>
+
         <h3 class="chip-sub" id="response">Can a slow read explain two sizes of one kernel?</h3>
         <p>PyTorch multiplies two arrays element by element. At both sizes each warp executes the same 58 instructions, including two reads and one write. The large input has 16 times as many rows. On one B300 that adds <strong>2.240 µs</strong> to the median time. How much does the virtual machine add?</p>
         <div class="lab matrix-lab" aria-labelledby="returnTitle">
