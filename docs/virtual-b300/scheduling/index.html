@@ -5,11 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d1117">
 <title>Virtual B300 scheduling · Where do the blocks go?</title>
-<meta name="description" content="Recover an ordered B300 placement rule from two GPU launches. Compare 123,224 block assignments across two chips, check the Lean proofs and try another policy.">
+<meta name="description" content="Recover an ordered B300 placement rule from two GPU launches. Test interleaving on 2,041 unseen grid sizes, inspect an exception and verify the minimum experiment in Lean.">
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="schedule.css">
+<link rel="stylesheet" href="order.css">
 <script type="module" src="schedule.mjs"></script>
+<script type="module" src="order-view.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#overview">Skip to results</a>
@@ -22,6 +24,8 @@
 <a href="#recover">Why two launches?</a>
 <a href="#record">Measured assignments</a>
 <a href="#residence">Two blocks per SM</a>
+<a href="#order">Block order</a>
+<a href="#minimum">Minimum experiment</a>
 <a href="#warps">Inside an SM</a>
 <a href="#limits">Limits</a>
 <a href="#replay">Data and proofs</a>
@@ -31,8 +35,8 @@
 <header class="hero" id="overview">
 <div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Scheduling</div>
 <h1>Virtual B300 <span>·</span> Where do the blocks go?</h1>
-<p>Launch 74 blocks on a B300 with 148 streaming multiprocessors. On two different chips, block 26 went to SM 4. Taking the first 74 entries of the full launch would have put it on SM 80. Allocating in pairs before assigning block indices recovers every recorded label.</p>
-<div class="badges"><span class="badge green">No time inputs</span><span class="badge blue">One block per SM</span><span class="badge purple">Lean 4.37.1</span></div>
+<p>Launch 74 blocks on a B300 with 148 streaming multiprocessors. On two different chips, block 26 went to SM 4. Taking the first 74 entries of the full launch would have put it on SM 80. With one block per SM, reserving slots in pairs recovers every recorded label. When several blocks fit, the order changes.</p>
+<div class="badges"><span class="badge green">No time inputs</span><span class="badge blue">1–16 blocks per SM</span><span class="badge purple">Lean 4.37.1</span></div>
 </header>
 <div class="kpis">
 <a href="#recover"><span>Minimum launch vectors</span><b class="blue">2</b><small>Proved under the placement rules</small></a>
@@ -119,10 +123,76 @@
 </tbody></table></div>
 <p><b>Why 155?</b> Wave/group and wave/pair agree on every block of every smaller grid. Even an adaptive sequence of smaller grids cannot distinguish them. At 155, every single label still leaves at least two rules indistinguishable for some reading. The pairs above are all distinct. Lean checked these claims and all 120 comparisons between full vectors. The closest two differ at seven positions.</p>
 <p class="note"><b>The first hardware test rejected all 16 rules.</b> Board A gave <b>64, 45</b> at blocks 14 and 119. The next six launches of the same configuration all differed from that first vector, with 66 of 155 positions changed. The <a href="residence-predictions.zip" download>original prediction record and Lean proofs</a> cover 1,558 launches and 393,235 blocks. Only the two-slot model has the minimality proof above.</p>
-<h3 id="order">The right counts in the wrong order</h3>
-<p>The wave rule gave every SM the right <em>number</em> of blocks on all 1,558 launches. It assigned the wrong indices on 278. Every grid had stable endpoint labels and a positive overlap across the recorded intervals. Those observations make it possible to study enumeration separately from capacity.</p>
-<p>In each wave, combine the three shortest groups into one list. Start with that list. In later waves numbered <i>j</i> from one, insert the list after <b>7j − 1</b> long groups for a full wave or <b>7j + 1</b> for a partial wave. Count long groups from the start of the grid. This rule reproduces 1,557 of the 1,558 sequences used to devise it. The first launch remains unexplained.</p>
-<p class="note"><b>Next test.</b> The <a href="order-predictions.zip" download>two fixed forecasts and scoring code</a> cover all sizes from 1 to 2,368 with 128 threads per block. Score the 2,041 sizes absent from the earlier experiment separately. One wrong SM label breaks an exact match. No timing observation enters either rule.</p>
+</section>
+<section id="order">
+<h2>Predicting the order of 2.7 million new assignments</h2>
+<p>Reserving the right SMs can still put the wrong block on each one. On board A the wave rule got every count right in the first 1,558 launches but missed the order on 278 of them. The pattern suggested a change to the order alone.</p>
+<div class="two">
+<div class="card"><h3 class="teal">1 &nbsp; Reserve slots</h3><p>Each full wave fills one slot on each of 148 SMs. For the partial wave, rotate through the 11 groups, taking two slots per turn. Take a single slot at the end if necessary.</p></div>
+<div class="card"><h3 class="blue">2 &nbsp; Interleave the short groups</h3><p>Combine each wave’s three shortest groups into a list of up to six labels. Keep all longer groups in one queue. Start with the first short list. For wave <i>j</i> ≥ 1, insert its list after <b>7j − 1</b> long groups if full or <b>7j + 1</b> if partial.</p></div>
+</div>
+<p>This change reproduced 1,557 of the 1,558 grids used to develop it. We then <a href="order-predictions.zip" download>fixed both sets of predictions</a> for the next experiment. The primary test uses 128 threads, no dynamic shared memory and only grid sizes absent from the earlier experiment at <em>any</em> configuration. One wrong SM breaks an exact match.</p>
+<div class="kpis">
+<a href="#o-model"><span>Unseen grids · board A</span><b class="green">2,041 / 2,041</b><small>2,725,510 of 2,725,510 SM labels</small></a>
+<a href="#o-model"><span>Wave order · same grids</span><b class="orange">0 / 2,041</b><small>1,903,856 wrong labels</small></a>
+<a href="#o-model"><span>All launches · board A</span><b class="teal">2,691 / 2,692</b><small>Six configurations, one exception</small></a>
+</div>
+<p class="warning"><b>The first 155-block launch failed again.</b> In both experiments on A, exactly blocks 88 through 153 disagreed with the prediction. The two first launches had identical SM lists. All eight later launches of that configuration in the new run matched the prediction. “First” means first in the recorded sequence after setup. The cause is still open.</p>
+<div class="card">
+<h3>Inspect a measured launch</h3>
+<div id="o-model" hidden>
+<div class="ord-form">
+<label>Chip<select id="o-chip"></select></label>
+<label>Blocks<input id="o-size" type="number" min="1" max="2368" value="445"></label>
+<label>Recorded configuration<select id="o-cfg"></select></label>
+<label>Launch<select id="o-pass"></select></label>
+</div>
+<div class="presets">
+<button data-sample="299" data-cfg="1" data-i="108">First unseen size</button>
+<button data-sample="445" data-cfg="1" data-i="108">445-block proof</button>
+<button data-sample="2368" data-cfg="1" data-i="108">16 full waves</button>
+<button data-sample="155" data-cfg="0" data-pass="0" data-i="88">155 · first</button>
+<button data-sample="155" data-cfg="0" data-pass="1" data-i="88">155 · repeat</button>
+</div>
+<p id="o-tag" class="muted"></p>
+<div class="ord-bars">
+<span>Wave</span><div class="ord-strip" id="o-bar-wave"></div><output id="o-err-wave"></output><button id="o-jump-wave" aria-label="Jump to the first wave error">First error</button>
+<span>Interleaved</span><div class="ord-strip" id="o-bar-order"></div><output id="o-err-order"></output><button id="o-jump-order" aria-label="Jump to the first interleaving error">First error</button>
+</div>
+<div class="ord-controls">
+<label>Block index<input id="o-idx" type="number" min="0" max="444" value="108"></label>
+<input id="o-pos" aria-label="Block index slider" type="range" min="0" max="444" value="108">
+<span class="muted"><b class="teal">Correct</b> &nbsp; <b class="orange">Wrong</b> &nbsp; White cursor</span>
+</div>
+<div class="ord-read" aria-live="polite">
+<b id="o-idx-name"></b><span>Measured <b id="o-actual"></b></span>
+<span>Wave <b id="o-wave"></b></span><span>Interleaved <b id="o-order"></b></span>
+</div>
+<p class="muted" id="o-sample"></p>
+</div>
+<p id="o-status" class="muted" role="status">Checking the recorded overlap and SM observations…</p>
+</div>
+<h3 id="minimum">How little hardware evidence would distinguish the rule?</h3>
+<p>Assume the groups and reservations are known and the same rule applies every time. A full wave inserts its short list after <i>u + (j − 1)d</i> long groups and a partial one after <i>v + (j − 1)d</i>. Allow each integer from 0 to 8 with <i>u ≤ v + d</i> so no insertion moves backward. That leaves <b>609</b> possible triples. The proposed one is <b>(6, 8, 7)</b>.</p>
+<div class="card" id="o-query" hidden>
+<h3>Toggle three readings from the 445-block control</h3>
+<p class="muted">Use zero-based block indices. Removing a reading admits every rule that agrees on the remaining ones. This example uses a previously seen grid size.</p>
+<div class="ord-choice">
+<div class="ord-picks"><button id="o-test0" aria-pressed="true">Block 108 <b id="o-answer0"></b></button>
+<button id="o-test1" aria-pressed="true">Block 236 <b id="o-answer1"></b></button>
+<button id="o-test2" aria-pressed="true">Block 404 <b id="o-answer2"></b></button></div>
+</div>
+<p aria-live="polite"><b class="teal" id="o-hits"></b> <span id="o-solution" class="muted"></span></p>
+<div class="ord-choices">
+<div id="o-alt0"><b>(5, 6, 8)</b> <span>Differs at 88–113</span> <strong id="o-survives0"></strong></div>
+<div id="o-alt1"><b>(6, 6, 8)</b> <span>Differs at 236–261</span> <strong id="o-survives1"></strong></div>
+<div id="o-alt2"><b>(6, 7, 7)</b> <span>Differs at 384–404</span> <strong id="o-survives2"></strong></div>
+</div>
+</div>
+<p><b>Three labels are necessary on this grid.</b> Each of the three competitors above differs from the proposed rule on a distinct, disjoint range of indices. Any two positions miss at least one competitor. Lean checks that the three readings of SM 142 together exclude every other triple.</p>
+<p><b>445 blocks are necessary in total.</b> Up through 296 blocks the stride is invisible. For any launch of 297–443 blocks, (6, 7, 8) agrees with the candidate. At 444, (6, 7, 7) agrees. A budget of 444 leaves at most 147 other blocks after a large test, so those launches each see only the first wave. Even choosing the next test from earlier answers cannot resolve the ambiguity.</p>
+<p class="note"><b>Scope of the proof.</b> These are minima for identifying (6, 8, 7) inside the stated family. The 155-block exception shows why a rule that only sees grid size cannot recover all launches. The measured overlap concerns the intervals between two timer reads in each block. It does not prove simultaneous instruction issue.</p>
+<div class="actions"><a class="primary" href="order-results.zip" download>Full recordings, model and Lean proofs ↓</a><a href="study.json">Score summary ↗</a><code>python3 -BSu order_check.py --lean</code></div>
 </section>
 <section id="warps">
 <h2>Inside one SM</h2>
