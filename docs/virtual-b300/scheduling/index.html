@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="order.css">
 <script type="module" src="schedule.mjs"></script>
 <script type="module" src="order-view.mjs"></script>
+<script type="module" src="release.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#overview">Skip to results</a>
@@ -27,6 +28,7 @@
 <a href="#order">Block order</a>
 <a href="#minimum">Minimum experiment</a>
 <a href="#dimensions">Three dimensions</a>
+<a href="#release">Freeing a slot</a>
 <a href="#warps">Inside an SM</a>
 <a href="#limits">Limits</a>
 <a href="#replay">Data and proofs</a>
@@ -215,6 +217,32 @@
 </tbody></table></div>
 <p><b>Why two different minima?</b> Each of 445, 446 and 447 factors into just two primes. A single grid of any of those sizes must have a unit axis, so two permutations give the same order. Spending 149 blocks on the partial wave and 297 on a true 3D grid separates the two questions. This works with 446 blocks in total. The last row gives one way to save a reading, with no claim of minimum cost for that row.</p>
 <p class="note"><b>Test fixed before measurement.</b> The earlier library sweep contained 409 distinct multi-axis grids small enough for the probe, drawn from eight operators. The <a href="axis-predictions.zip" download>prediction archive and Lean proofs</a> include them all. The primary comparison has 547,924 block assignments across two rounds. Including rotations and controls gives 2,546 launches. Only the dimensions come from the library kernels. A synthetic marker records the assignments.</p>
+</section>
+<section id="release">
+<h2>Can a free SM take another block immediately?</h2>
+<p>Give each SM one block. Some finish 64 rounds of arithmetic while others work through 1,024. Extra blocks wait in the grid. If an SM picks up another block before the first long block finishes, that SM could not have needed every long block to finish first.</p>
+<p>Our prediction is that each short job frees its own slot. The competing rules wait for a pair, a placement group or a whole wave to finish. The test compares the set of early SM labels. It leaves the ordering among them open.</p>
+<div class="card" id="rf-panel" hidden>
+<h3>Find a test for a possible dependency</h3>
+<div class="controls"><label>SM taking work<input id="rf-i" type="number" min="0" max="147" value="128"></label>
+<label>May have to wait for SM<input id="rf-j" type="number" min="0" max="147" value="129"></label>
+<button id="rf-switch" type="button">Reverse direction</button>
+<label>Design<select id="rf-test"><option value="directed">10 tests · directed</option><option value="separate">8 tests · symmetric</option></select></label></div>
+<p class="muted" id="rf-labels"></p>
+<div class="scroll" tabindex="0" role="region" aria-label="Short and long programs for the selected SMs"><table id="rf-list"></table></div>
+<p id="rf-example" aria-live="polite"></p></div>
+<p id="rf-status" role="status"></p>
+<h3>How many tests are necessary?</h3>
+<p>Assume the early set shows exactly which slots are eligible. We want to detect any exception to independent release, even if the next test can depend on all previous answers.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Minimum number of early release tests"><table>
+<thead><tr><th>Allowed dependencies</th><th>Minimum</th><th>What forces it</th></tr></thead>
+<tbody><tr><td>Two slots wait for each other</td><td class="teal">8</td><td>Seven bits can distinguish only 128 of 148 slots.</td></tr>
+<tr><td>One slot can require another</td><td class="teal">10</td><td>Each pair must separate in both directions. Nine probes can do this for at most 126 slots.</td></tr>
+<tr><td>Any monotone rule</td><td class="teal">148</td><td>Each slot must be tested alone. Otherwise a requirement for at least one other free slot goes undetected.</td></tr></tbody></table></div>
+<details><summary>How does Lean rule out nine tests?</summary>
+<p>For each SM write down the set of tests where it gets a short job. If one set is contained in another, a dependency between the two could go undetected. Lean checks a partition of all 512 possible sets into 126 chains of nested sets. At most one set per chain can be used. With ten tests, all 148 SMs can each get five short jobs, with distinct sets and 74 short jobs in every test.</p></details>
+<p class="note"><b>Predictions fixed before measurement.</b> Five passes cover 417 patterns, including shorter queues and controls for whole groups. Lean proves the test limits under the stated assumptions. On hardware, a delayed block could also mean that dispatch was slow. Interior timer readings cannot establish an upper bound on future waiting times.</p>
+<p><a href="release-predictions.zip" download>Forecasts, CUDA probe, scorer and four Lean files ↓</a> &nbsp; <code>python3 -BSu release_verify.py --lean --synthetic</code></p>
 </section>
 <section id="warps">
 <h2>Inside one SM</h2>
