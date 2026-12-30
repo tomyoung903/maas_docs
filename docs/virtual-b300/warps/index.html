@@ -22,6 +22,7 @@
 <a href="#deduce">How the proof works</a>
 <a href="#score">Timing errors</a>
 <a href="#scope">Individual SMs</a>
+<a href="#arrival">Barrier test</a>
 <a href="#code">Reproduce</a>
 <div class="aside"><a href="../scheduling/">Block placement ↗</a><a href="../benchmarks/">Kernel timings ↗</a><a href="../decode/">Attention replay ↗</a><a href="../#rules">The step rule ↗</a></div>
 </nav>
@@ -105,6 +106,20 @@
 <h2>Does every SM give the same evidence?</h2>
 <div id="labelReport"></div>
 <p>This inference pools observations across SMs. It assumes the same assignment by warp ID for these blocks. The test covers 32-warp blocks of packed multiplies with all lanes active in each selected warp. Unknown start delays, issue spacing, warp assignment, preemption and clock semantics limit what transfers to other instructions. A fixed physical wiring diagram and a universal progress guarantee remain open.</p>
+</section>
+<section id="arrival">
+<h2>Can one warp finish before the other arrives?</h2>
+<p>In 398,973 of 976,060 multi-warp blocks on board A, one closing timestamp came before another opening timestamp. Those two readings alone cannot tell us whether the second warp arrived at the barrier late or waited a long time after it.</p>
+<div class="note"><b>The new test records both sides of the barrier.</b> Delay one of two active warps by 512 packed multiplies. Read the clock just before the barrier and at both ends of a 192-multiply body. Swap the delayed warp, then remove the delay. Keep every reading across 128 pairs.</div>
+<p>One program exchanges thread IDs. In its compiled instructions the write comes before the optional delay. A second program exchanges a word derived from the arrival clock. Its shared write must come after that reading. The two programs distinguish early data availability from the timing of the last arrival.</p>
+<div class="scroll"><table><thead><tr><th>After the barrier</th><th>Always wait</th><th>Never wait</th><th>Wait on an extra instruction</th><th>Wait only for a peer read</th></tr></thead><tbody>
+<tr><td>Read the clock immediately</td><td>Wait</td><td>Proceed</td><td>Proceed</td><td>Proceed</td></tr>
+<tr><td>Another barrier</td><td>Wait</td><td>Proceed</td><td>Wait</td><td>Proceed</td></tr>
+<tr><td>CTA memory fence</td><td>Wait</td><td>Proceed</td><td>Wait</td><td>Proceed</td></tr>
+<tr><td>Load and check the peer’s word</td><td>Wait</td><td>Proceed</td><td>Wait</td><td>Wait</td></tr>
+</tbody></table></div>
+<p>Each column is a competing model of when the opening clock can be read. The models predict three timestamps for 3,072 grids. Lean checks the issue bounds and the minimum clock uncertainty that would permit a strict wait. An early timestamp alone would not establish a failure of shared-memory synchronization.</p>
+<p><a href="gate-predictions.zip" download>Download the four predictions, compiled programs and Lean proofs ↓</a> &nbsp; <code>python3 -BS verify.py --lean</code></p>
 </section>
 <section id="code">
 <h2>Reproduce the experiment</h2>
