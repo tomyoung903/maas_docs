@@ -10,7 +10,7 @@ const error=(x,mode='stream')=>(x[mode]/x.measured-1)*100
 const abs=(x,mode='stream')=>Math.abs(error(x,mode))
 const by=(xs,k)=>{const a=new Map();for(const v of xs){const z=v[k];if(!a.has(z))a.set(z,[]);a.get(z).push(v)}return [...a.values()]}
 const hue={PyTorch:'#58a6ff',FlashInfer:'#39c5cf',vLLM:'#bc8cff',Unseen:'#bc8cff',Reused:'#39c5cf'}
-const shape=x=>x.op==='v_mla'?'16 sequences · 48 tokens':x.op==='fi_mxmm'?'32 × 2,048 × 4,096':count(x.t)+' × '+count(x.d)
+const shape=x=>x.op==='v_mla'?'16 sequences · 48 tokens':x.kind==='tile'||['fi_mxmm','v_cutlass','v_blockmm'].includes(x.op)?[x.t,x.d/2,x.d].map(count).join(' × '):count(x.t)+' × '+count(x.d)
 const label=x=>x.lib+' '+x.name+' · '+shape(x)
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const td=values=>values.map(x=>'<td>'+x+'</td>').join('')
@@ -39,9 +39,10 @@ function choose(id,focus=false) {
   if(!point){$('inspection').textContent='No matching inputs.';return}
   const x=point, p=x[mode], e=error(x,mode)
   $('choice').value=x.id
-  for(const circle of $('plot').querySelectorAll('circle[tabindex]')){
+  for(const circle of $('plot').querySelectorAll('circle[aria-pressed=true],circle[data-id="'+x.id+'"]')){
+    circle.setAttribute('tabindex',circle.dataset.id===x.id?'0':'-1')
     circle.setAttribute('aria-pressed',circle.dataset.id===x.id?'true':'false')
-    circle.setAttribute('r',circle.dataset.id===x.id?6:4.4)
+    circle.setAttribute('r',circle.dataset.id===x.id?6:active.length>400?2.65:4.4)
   }
   const el=$('plot').querySelector('[data-id="'+x.id+'"]')
   if(el){
@@ -50,15 +51,16 @@ function choose(id,focus=false) {
     if(focus)el.focus({preventScroll:true})
   }
   const mx=Math.max(...x.samples),mn=Math.min(...x.samples)
-  const text=x.prior?({new:'Unseen grid',grid:'Grid in the earlier study',cache:'Grid in the earlier cache study'})[x.prior]:
+  const text=x.kind==='operator'?'Unseen operator · board '+x.board:x.kind?((x.kind==='tile'?'FP8 tile replay':'Repeated instruction path')+(x.published?' · In earlier panels':' · Archive only')):x.prior?({new:'Unseen grid',grid:'Grid in the earlier study',cache:'Grid in the earlier cache study'})[x.prior]:
       x.repeat?'Also in the expanded suite':x.id.startsWith('g')?'Earlier grid study':x.primary?'Primary suite':'Additional operator'
-  const modeName=mode==='stream'?'Stream':'Local'
+  const modeName=mode==='stream'?'Stream':mode==='cold'?'Panel-sharing':x.kind==='tile'?'Resident':'Local'
   $('inspection').innerHTML='<h3>'+esc(x.name)+'</h3><div class="muted">'+esc(x.lib)+' · '+esc(shape(x))+'<br>'+text+'</div>'+
     list([['Measured median',us(x.measured)+' µs'],[modeName+' prediction',us(p)+' µs'],['Signed error','<b class="'+(Math.abs(e)<=10.00000001?'green':'orange')+'">'+delta(e)+'</b>'],
-     ['GPU range',count(mn)+'–'+count(mx)+' ns'],['Model ticks',count(mode==='stream'?x.ticks:x.localTicks)],['Warp instructions',count(x.issues)],
-     ['Request bytes',count(x.requests)],...(x.tiles?[['Blocks / waves',count(x.tiles)+' / '+x.waves]]:[['Kernel launches',x.launches.length]])])+
+     ['GPU range',count(mn)+'–'+count(mx)+' ns'],['Model ticks',count(mode==='stream'?x.ticks:mode==='cold'?x.coldTicks:x.localTicks)],
+     ...(x.kind==='tile'?[['Tile M × N × K',x.tile.join(' × ')],['Active clusters',count(x.workers)],['Tasks',count(x.taskCount)],['Buffer stages',x.stages]]:[['Warp instructions',count(x.issues)]]),
+     ['Request bytes',count(x.requests)],...(x.kind==='tile'?[['Launch blocks',count(x.tiles)]]:x.tiles?[['Blocks / waves',count(x.tiles)+' / '+x.waves]]:[['Kernel launches',x.launches.length]])])+
     '<details><summary>'+x.samples.length+' recorded trials in ns</summary><div class="trials">'+x.samples.join(', ')+'</div></details>'+
-    (x.launches?'<details><summary>Grid and block dimensions</summary>'+x.launches.map(z=>'<p>'+z.grid.join(' × ')+' blocks<br>'+z.block.join(' × ')+' threads</p>').join('')+'</details>':'')+
+    (x.launches?'<details><summary>Grid and block dimensions</summary>'+x.launches.map(z=>'<p>'+z.grid.join(' × ')+' blocks<br>'+z.block.join(' × ')+' threads'+(z.cluster?.some(n=>n>1)?'<br>'+z.cluster.join(' × ')+' blocks per cluster':'')+'</p>').join('')+'</details>':'')+
     (intervals.some(v=>v.id===x.id)?'<p><a href="#lean" data-window="'+x.id+'">Check issue-order limits ↓</a></p>':'')
 }
 function renderPlot() {
@@ -89,8 +91,9 @@ function renderPlot() {
     '<text transform="translate(14 194) rotate(-90)" text-anchor="middle">Simulated time (µs)</text>'
   for(const x of active){
     const tip=esc(label(x)+' · measured '+us(x.measured)+' µs · predicted '+us(x[mode])+' µs · '+delta(error(x,mode)))
-    chart+='<circle cx="'+px(x.measured)+'" cy="'+py(x[mode])+'" r="4.4" data-id="'+x.id+'" tabindex="0" role="button" aria-label="'+tip+'" fill="'+hue[colorGroup(x)]+'"><title>'+tip+'</title></circle>'
+    chart+='<circle cx="'+px(x.measured)+'" cy="'+py(x[mode])+'" r="'+(active.length>400?2.65:4.4)+'" data-id="'+x.id+'" tabindex="-1" role="button" aria-label="'+tip+'" fill="'+hue[colorGroup(x)]+'"><title>'+tip+'</title></circle>'
   }
+  $('plot').classList.toggle('dense',active.length>400)
   $('plot').innerHTML=chart+'<circle id="pointRing" r="8" fill="none" stroke="white" stroke-opacity=".9" pointer-events="none"/></svg>'
 }
 function rank() {
@@ -107,36 +110,107 @@ function rank() {
   }
   $('rankingRows').innerHTML=grouped.map(x=>'<tr><th><button type="button" data-op="'+esc(x.op)+'">'+esc(x.name)+'</button></th>'+
    td([x.lib,x.n,us(x.med),us(x.pred),'<span class="'+(x.mape<=10?'green':'orange')+'">'+pct(x.mape)+'</span>',pct(x.worst)])+'</tr>').join('')||'<tr><td colspan="7">No matching inputs</td></tr>'
+  detailTable()
+}
+function archives(data){
+  const earlier=Object.fromEntries([...D.main,...D.history,...D.fresh].map(q=>[q.id,q]))
+  const labels=Object.fromEntries(D.main.map(x=>[x.op,x]))
+  const sweep=data.rows
+  const spec=Object.entries(data.coverage)
+  check(sweep.length===3219&&spec.length===44&&spec.reduce((n,[,v])=>n+v[1],0)===6052,'Incomplete archive')
+  check(sweep.every(x=>median(x.samples)===x.measured&&(!x.published||earlier[x.published]?.measured===x.measured)),'Archive trial mismatch')
+  for(const key of ['union','tile','warp','unionExtra','tileExtra','warpExtra']){
+    const rows=sweep.filter(x=>(key.startsWith('union')||key.startsWith(x.kind))&&(!key.endsWith('Extra')||!x.published))
+    const q=data.metrics[key]
+    check(q.n===rows.length&&Math.abs(mean(rows.map(x=>abs(x)))-q.mape)<1e-7&&q.within10===rows.filter(x=>abs(x)<=10.0000001).length,'Score mismatch in '+key)
+    sets[key]=rows
+  }
+  check(sets.unionExtra.length+D.distinct===3229,'Archive overlap')
+  check(['local','cold'].every(m=>Math.abs(mean(sets.tile.map(x=>abs(x,m)))-data.metrics[m==='cold'?'tile_cold':'tile_resident'].mape)<1e-7),'Matrix controls')
+  const sorted=spec.toSorted((a,b)=>a[1][0]/a[1][1]-b[1][0]/b[1][1]||a[0].localeCompare(b[0]))
+  $('archiveRows').innerHTML=sorted.map(([op,[n,total]])=>{
+    const v=labels[op],tag=esc(v.name),action=n?'<a href="#scatter" data-archive="'+op+'">'+tag+'</a>':tag
+    return '<tr><th>'+action+'</th>'+td([v.lib,count(n),count(total),pct(100*n/total)])+'</tr>'
+  }).join('')
+}
+function ruleNote(){
+  const opTest=scope().startsWith('operators'),tile=scope().startsWith('tile'),both=scope().startsWith('union'),warp=scope().startsWith('warp')
+  $('mode').querySelector('[value=cold]').disabled=!tile
+  $('mode').querySelector('[value=local]').textContent=tile?'Resident':both?'Local / resident':'Local'
+  if(!tile&&$('mode').value==='cold')$('mode').value='stream'
+  $('ruleNote').hidden=!(tile||both||warp||opTest)
+  $('ruleNote').textContent=opTest?'Each dot is a single input from the precommitted new-operator test on board '+scope().slice(-1)+'. Predictions are identical on both boards.':tile?'Matrix dimensions are M × N × K. Stream charges every request. Resident removes the external charge. Share panels charges each input panel once, with no eviction.':both?'Instruction and matrix replays use different levels of detail. Filter to FP8 tiles for the panel-sharing rule.':'A matched block repeats across the grid. Its actual instruction path can vary. The timing data predates this replay.'
+}
+function detailTable(){
+  if(!$('each').open){$('caseRows').replaceChildren();return}
   $('caseRows').innerHTML=active.map(x=>'<tr><th><button type="button" data-pick="'+x.id+'">'+esc(label(x))+'</button></th>'+
     td([x.samples.length,us(x.measured),us(x[mode]),delta(error(x,mode))])+'</tr>').join('')
 }
 function render(id) {
+  ruleNote()
   active=filterInputs();mode=$('mode').value
   const n=active.length, es=active.map(x=>abs(x,mode))
   $('summaryBar').innerHTML=n?stats([[count(n),'inputs'],[count(active.reduce((a,x)=>a+x.samples.length,0)),'trials'],[pct(mean(es)),'MAPE'],[pct(median(es)),'median error'],
-    [es.filter(e=>e<=10.00000001).length,'within 10%'],[active.filter(x=>x[mode]<x.measured).length,'early']]):'0 inputs'
+    [count(es.filter(e=>e<=10.00000001).length),'within 10%'],[count(active.filter(x=>x[mode]<x.measured).length),'early']]):'0 inputs'
   $('choice').innerHTML=active.map(x=>option(x.id,label(x))).join('')
   $('choice').disabled=$('save').disabled=!n
   renderPlot();rank();choose(id||point?.id)
 }
-function show(set='all',id='',query=''){
-  $('cohort').value=set;$('search').value=query;$('library').value='All';$('mode').value='stream'
+function show(set='all',id='',query='',rule='stream'){
+  $('cohort').value=set;$('search').value=query;$('library').value='All';$('mode').value=rule
   render(id)
 }
 function download(){
   const quote=z=>'"'+String(z).replaceAll('"','""')+'"'
-  const rows=[['set','id','operator','library','t','d','stream_ns','local_ns','measured_median_ns','mode','signed_pct','history','samples_ns']]
-  for(const r of active)rows.push([scope(),r.id,r.op,r.lib,r.t,r.d,r.stream,r.local,r.measured,mode,error(r,mode).toFixed(6),r.prior||'',r.samples.join(' ')])
+  const rows=[['set','id','operator','library','t','d','stream_ns','local_ns','measured_median_ns','mode','signed_pct','history','samples_ns','method','program_id','panel_sharing_ns','earlier_id']]
+  for(const r of active)rows.push([scope(),r.id,r.op,r.lib,r.t,r.d,r.stream,r.local,r.measured,mode,error(r,mode).toFixed(6),r.prior||'',r.samples.join(' '),r.kind||'',r.path??'',r.cold??'',r.published||''])
   const url=URL.createObjectURL(new Blob([rows.map(row=>row.map(quote).join(',')).join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}))
   const a=document.createElement('a');a.href=url;a.download='b300-'+scope()+'-'+mode+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)
 }
-function challenge(rows,screen){
+function registerOperators(frozen,o){
+  const ids=Object.keys(o.boards).sort()
+  for(const key of ids){
+    const a=o.boards[key],metric=o.scores[key],lookup=new Map(a.rows.map(x=>[x.key,x]))
+    check(a.board===key&&lookup.size===560&&metric.tasks+metric.omitted.length===560,'Incomplete operator measurements')
+    const group=[]
+    frozen.forEach((v,i)=>{
+      const s=lookup.get(v.key)
+      if(s.status==='excluded')return
+      check(s.status==='matched'&&s.samples.length===21&&s.samples.every(t=>Number.isInteger(t)&&t>0),'Invalid trials')
+      group.push({id:'new'+key+i,key:v.key,kind:'operator',board:key,op:v.op,lib:'PyTorch',name:v.op,t:v.t,d:v.d,
+        samples:s.samples,measured:median(s.samples),stream:v.stream.ns,local:v.local.ns,ticks:v.stream.ticks,localTicks:v.local.ticks,
+        requests:v.request_bytes,issues:v.issues,tiles:v.tiles,waves:v.waves,path:v.path,regs:v.regs,cap:v.cap,maxAbs:s.max_abs,
+        launches:[{grid:[v.tiles,1,1],block:[128,1,1]}]})
+    })
+    for(const m of ['stream','local']){
+      const q=metric[m],ae=group.map(x=>abs(x,m)),per=by(group,'path').map(grp=>mean(grp.map(x=>abs(x,m))))
+      check(q.n===group.length&&Math.abs(mean(ae)-q.mape)<1e-7&&Math.abs(mean(per)-q.byPath)<1e-7&&
+        ae.filter(x=>x<=10.00000001).length===q.within10&&group.filter(x=>x[m]<x.measured).length===q.short,'Operator score mismatch')
+    }
+    sets['operators'+key]=group
+  }
+  const bar=v=>'<div class="bar"><span><i style="width:'+v.toFixed(4)+'%"></i></span><b>'+pct(v)+'</b></div>'
+  $('operatorSizes').innerHTML=o.scores.B.sizes.map(v=>{
+    const q=sets.operatorsB.filter(x=>x.t===v.t&&x.d===v.d)
+    check(q.length===v.n&&Math.abs(mean(q.map(x=>abs(x)))-v.mape)<1e-7,'Operator size accounting')
+    return '<tr><th><a href="#scatter" data-operatorgrid="'+esc(shape(v))+'">'+count(v.t*v.d/1024)+'</a></th>'+td([bar(v.mape),v.within10+' / '+v.n,v.short+' / '+v.n])+'</tr>'
+  }).join('')
+  return ids
+}
+function challenge(rows,screen,opData){
+  const boards=registerOperators(rows,opData)
   check(rows.length===560&&by(rows,'path').length===30&&by(rows,'op').length===35,'Incomplete forecast file')
   $('newOp').innerHTML=by(rows,'op').map(a=>option(a[0].op,a[0].op)).join('')
   function update(){
     const r=rows.find(x=>x.op===$('newOp').value&&x.t+'x'+x.d===$('newShape').value)
     const linked=[...new Set(rows.filter(x=>x.path===r.path&&x.op!==r.op).map(x=>x.op))]
     $('newPrediction').innerHTML=stats([[us(r.stream.ns)+' µs','stream'],[us(r.local.ns)+' µs','local'],[count(r.tiles),'blocks'],[r.waves,'waves'],[count(r.issues),'warp instructions']])
+    $('newObserved').innerHTML=boards.map(b=>{
+      const g=sets['operators'+b],x=g.find(y=>y.key===r.key)
+      if(!x)return '<p>Board '+b+' · excluded by the test protocol</p>'
+      return '<p>Board '+b+' · <b>'+us(x.measured)+' µs</b> median · '+delta(error(x))+' stream error · <a href="#scatter" data-operatorpoint="'+x.id+'">View on chart ↑</a></p>'+
+        '<details><summary>21 trials on board '+b+' in ns</summary><div class="trials">'+x.samples.join(', ')+'</div></details>'
+    }).join('')
     $('newPath').textContent=r.regs+' registers per thread · '+r.cap+' blocks per SM · '+count(r.request_bytes)+' bytes requested. '+
       (linked.length?'Same modeled program as '+linked.join(', ')+'. ':'Distinct among the 35 modeled programs. ')+(screen.rounding.includes(r.op)?'Uses the rounding rule.':'')
   }
@@ -166,7 +240,7 @@ function bounds(info) {
   $('boundCase').value='m73';$('boundCase').onchange=draw;draw()
 }
 async function init(){
-  const [data,forecasts,screen,limits]=await Promise.all(['measurements','forecasts','screen','intervals'].map(getJSON))
+  const [data,forecasts,screen,limits,archive,opData]=await Promise.all(['measurements','forecasts','screen','intervals','sweep','operators'].map(getJSON))
   D=data;sets={primary:D.main.filter(r=>r.primary),all:D.main,grid:D.history,fresh:D.fresh,strict:D.fresh.filter(x=>x.prior==='new'),repeat:D.fresh.filter(x=>x.prior!=='new')}
   for(const [k,rows]of Object.entries(sets)){
     const m=D.metrics[k]
@@ -175,7 +249,8 @@ async function init(){
   }
   $('strictOps').innerHTML=by(sets.strict,'op').map(a=>'<tr><th><a href="#scatter" data-strict="'+esc(a[0].op)+'">'+esc(a[0].name)+'</a></th>'+
     td([a.length,count(a.reduce((n,r)=>n+r.samples.length,0)),pct(mean(a.map(r=>abs(r)))),pct(mean(a.map(r=>abs(r,'local')))),a.filter(x=>abs(x)<=10.00000001).length])+'</tr>').join('')
-  challenge(forecasts,screen);bounds(limits)
+  challenge(forecasts,screen,opData);bounds(limits);archives(archive)
+  $('each').ontoggle=detailTable
   $('reset').onclick=()=>show('all','m15')
   $('search').oninput=()=>render()
   $('mode').onchange=$('library').onchange=()=>render()
@@ -192,10 +267,13 @@ async function init(){
     }
   })
   document.addEventListener('click',e=>{
-    const u=e.target.closest('[data-set],[data-case],[data-id],[data-sort],[data-pick],[data-op],[data-strict],[data-window]')
+    const u=e.target.closest('[data-set],[data-case],[data-id],[data-sort],[data-pick],[data-op],[data-strict],[data-window],[data-archive],[data-operatorgrid],[data-operatorpoint]')
     if(!u)return
     const a=u.dataset
-    if(a.set)show(a.set)
+    if(a.set)show(a.set,'','',a.mode||'stream')
+    if(a.operatorgrid)show('operatorsB','',a.operatorgrid)
+    if(a.operatorpoint)show('operators'+a.operatorpoint[3],a.operatorpoint)
+    if(a.archive)show(sets.tile.some(x=>x.op===a.archive)?'tile':'warp','',a.archive)
     if(a.case)show('all',a.case)
     if(a.id)choose(a.id)
     if(a.strict)show('strict','',a.strict)
@@ -210,7 +288,7 @@ async function init(){
     }
   })
   const query=new URLSearchParams(location.search)
-  show(Object.hasOwn(sets,query.get('set'))?query.get('set'):'all',query.get('case')||'m15')
+  show(Object.hasOwn(sets,query.get('set'))?query.get('set'):'all',query.get('case')||'m15',query.get('op')||'', ['stream','local','cold'].includes(query.get('mode'))?query.get('mode'):'stream')
   document.body.dataset.ready='yes'
 }
 init().catch(e=>{$('error').hidden=false;$('error').textContent='Could not load the interactive report. '+e.message;console.error(e)})
