@@ -1,3 +1,4 @@
+import {ticketView} from './ticket-view.mjs?v=82'
 import {splitView} from './split-panel.mjs?v=76'
 const $=id=>document.getElementById('chip'+id)
 const fmt=n=>n.toLocaleString('en-US')
@@ -91,7 +92,8 @@ function exchangeView(items){
   node('Figures').hidden=false
 }
 async function setup(){
-  const worker=new Worker(new URL('./chip-worker.mjs?v=76',import.meta.url),{type:'module'})
+  const worker=new Worker(new URL('./chip-worker.mjs?v=82',import.meta.url),{type:'module'})
+  const tickets=ticketView(mode=>worker.postMessage(['tickets',mode]))
   let rows=[],all=[],selected=''
   const labels=new Map()
   const buttons=[...document.querySelectorAll('[data-choice]')]
@@ -108,11 +110,15 @@ async function setup(){
     $('EstBar').style.width=100*x.ns/span+'%'
     $('ObsBar').style.width=100*x.y/span+'%'
     $('Miss').textContent=percent(x.error)+' relative error'
-    const info=[[x.conditions?.includes('paired')?'Pairs × warps':'Blocks × warps',fmt(x.grid)+' × '+x.w],['Warp instructions',fmt(x.issues)],['Sector requests',fmt(x.request_bytes/32)],['SM clock ticks',fmt(x.ticks)],['GPU samples',x.samples.length]]
+    const info=[[x.claims?'Clusters × warps':x.conditions?.includes('paired')?'Pairs × warps':'Blocks × warps',fmt(x.grid)+' × '+x.w],['Warp instructions',fmt(x.issues)],['Sector requests',fmt(x.request_bytes/32)],['SM clock ticks',fmt(x.ticks)],['GPU samples',x.samples.length]]
+    if(x.claims)info.splice(1,0,['Tiles assigned',fmt(x.tiles)],['Matrix operations',fmt(x.summary[9])])
     if(x.stages)info.splice(0,0,['Kernels in graph',x.stages.length])
     if(x.footprint)info.splice(3,0,['Distinct sectors',fmt(x.footprint.union)])
     $('Facts').innerHTML=info.reduce((s,[k,v])=>summary(s,k,v),'')
     const notes=[x.primary?'Original target.':'Additional operator.']
+    if(x.claims)notes.push(x.ranks+' blocks per cluster. '+fmt(x.tiles)+' tiles, '+fmt(x.tiles-x.grid)+' assigned after the initial dispatch. Assumes unit scales and the first eligible cluster in tick and ID order.')
+    if(x.conditions?.includes('direct-output'))notes.push('32 blocks. Each block writes 2,048 BF16 results through per-lane stores. Each cell belongs to one lane.')
+    if(x.conditions?.includes('grid-edge'))notes.push('80 blocks. The final row tile uses 80 of its 128 rows. The link counts valid elements. Local delivery still occupies a full tile.')
     if(x.stages)notes.push('Two kernels in sequence. First '+ns(x.stages[0].ns)+', then '+ns(x.stages[1].ns)+'. Adds no launch gap. The total rounds once. Assumes finite normalization and contiguous intermediate buffers.')
     if(x.regular)notes.push('Assumes regular arithmetic.')
     if(x.synthetic)notes.push('Uses representative indices.')
@@ -155,7 +161,13 @@ async function setup(){
   worker.onerror=()=>failure('The simulation worker could not start. The CPU replay is available below.')
   worker.onmessage=async({data})=>{
     try{
+      if(data.key.startsWith('tickets.')){
+        if(data.error)tickets.failed(data.error)
+        else tickets.receive(data.results)
+        return
+      }
       if(data.key!==key())return
+      if(data.progress){$('Status').textContent=data.progress;return}
       if(data.error)throw Error(data.error)
       // Only the UI obtains validation data, after the worker has finished.
       const variant=data.key.split('.')[0]
@@ -183,6 +195,9 @@ async function setup(){
           const split=await fetch('./chip-split.json')
           if(!split.ok)throw Error('Graph observations missing')
           rows.push(...await split.json())
+          const matrices=await fetch('./matrix-observations.json')
+          if(!matrices.ok)throw Error('Matrix observations missing')
+          rows.push(...await matrices.json())
         }
         labels.set(name,rows)
       }
@@ -200,6 +215,7 @@ async function setup(){
         matrixView(all.filter(x=>x.mat))
         exchangeView(all.filter(x=>x.sweep))
         splitView(all.filter(x=>x.stages))
+        tickets.receive(data.results,true)
       }
     }catch(e){failure(e)}
   }
@@ -241,5 +257,6 @@ if('IntersectionObserver'in window){
   observer.observe($('Title'))
   observer.observe(document.getElementById('exchange'))
   observer.observe(document.getElementById('split'))
+  observer.observe(document.getElementById('tickets'))
   observer.observe(document.getElementById('attention'))
 }else start()

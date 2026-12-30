@@ -9,7 +9,7 @@ const word=([a,b,c])=>(a+b+c)>>>0
 const ext=([a,b,d])=>(a+d>>>0)+U*((b+Math.floor((a+d)/U)-(d>=U/2?1:0))>>>0)
 const key=(a,b)=>a+'_'+b
 const sharedOps=new Set(['Tlds','Tsts','Tmatrix','Tread','Tor','Tand'])
-const laneOps=new Set(['Tlds','Tglobal','Tmatrix','Tsts','Tasync','Tput','Tget','Tpred','Tall','Tunequal'])
+const laneOps=new Set(['Tlds','Tglobal','Tout','Tmatrix','Tsts','Tasync','Tput','Tget','Tpred','Tall','Tunequal'])
 const posts=new Set(['Tload','Tsignal','Tcommit','Tnext','TasyncBar'])
 const same=(a,b)=>a.length===b.length&&a.every((v,i)=>b[i]===v)
 const noop=new Set(['Tdrop','Tstore','Tmma','Tflush','Tdep','Tprefetch'])
@@ -75,10 +75,10 @@ function perLane(S,w,i,g,n){
   const declared=new Map()
   for(let l=0;l<32;l++)if(bit(g,l)){
     const v=args(S,w,l,i),a=word(v),d=[]
-    if(op==='Tglobal'){
+    if(op==='Tglobal'||op==='Tout'){
       const j=ext(v)
-      need(j%4===0,'global alignment')
-      n.info.push(j);d.push(0x3f800000)
+      need(j%(op==='Tout'?2:4)===0,'global alignment')
+      n.info.push(j);if(op==='Tglobal')d.push(0x3f800000)
     }else if(op==='Tasync'){
       const j=ext(v.slice(1)),q=word(v.slice(4)),size=v[0]
       need(size&&size%4===0&&j%size===0&&q%size===0,'copy alignment')
@@ -233,13 +233,32 @@ function step(S,pick,log){
   x.pc=Math.min(...x.pcs)
   let local=0,request=0,start=t
   if(g){
-    if(op==='Tglobal'||op==='Tput'||op==='Tget')request=local=sectors(n.info,size)
+    if(op==='Tglobal'||op==='Tout'||op==='Tput'||op==='Tget')request=local=sectors(n.info,size)
     if(op==='Tasync')request=local=sectors(n.info,size,2)
     if(op==='Tload')request=n.info.at(-1)
     if(op==='Tstore')request=S.p.params[3]
     if(sharedOps.has(op))local=size*pop(g)
   }
-  const bytes=request*S.copies
+  let bytes=request*S.copies
+  if(request&&S.p.edge){
+    const [rows,height]=S.p.edge,[nx,ny]=S.p.grid
+    need(height>0&&rows>0&&nx===Math.ceil(rows/height)&&S.copies===nx*ny,'boundary extent')
+    const left=op==='Tload'&&n.info[4]===128||op==='Tasync'&&size!==4
+    const right=op==='Tload'&&n.info[4]===384||op==='Tasync'&&size===4
+    if(left){
+      const each=op==='Tload'?128:4
+      const live=Math.min(height,rows-S.coord[0]*height)
+      need(request===(op==='Tload'?height:live)*each,'row panel')
+      bytes=rows*each*(S.share?1:ny)
+      if(op==='Tasync')local=height*each
+    }else if(right){
+      need(request===(op==='Tload'?128*128:32),'column panel')
+      bytes=request*ny*(S.share?1:nx)
+    }else if(op==='Tstore'){
+      need(request===8192&&request%height===0,'tile store')
+      bytes=rows*(request/height)*ny
+    }else need(op==='Tput'||op==='Tget','uncategorized grid request')
+  }
   const quantum=Math.max(i.work,Math.ceil(local/(op==='Tread'?512:128)))
   const portEnd=t+quantum
   let done=portEnd
@@ -280,7 +299,7 @@ function step(S,pick,log){
   S.activity[w].push(t)
   if(log)log([w,pc,m,g,n.ch,n.ep,t,done,release,request,portEnd,...n.info])
 }
-export function ring(p,stream=true,poll=true,log=null,coord=[0,0,0]){
+export function ring(p,stream=true,poll=true,log=null,coord=[0,0,0],share=false){
   const [sms,khz,bus,mem]=p.geometry,[copies,,,,ops,dense]=p.params
   const price=Number((BigInt(ops)*BigInt(sms)*BigInt(khz)*1000n+BigInt(dense)-1n)/BigInt(dense))
   const threads=p.block[0],w=threads/32
@@ -288,7 +307,7 @@ export function ring(p,stream=true,poll=true,log=null,coord=[0,0,0]){
   const program=p.program.map(([op,pipe,work,size,ctrl,g,n,...a],pc)=>({pc,op,pipe,work,size,ctrl,g,out:a.slice(0,n),args:a.slice(n)}))
   const r=new Float64Array(B*threads).fill(-1)
   for(let tid=0;tid<threads;tid++)r.set([tid,0,0,...coord,tid%32,2**(tid%32)-1],tid*B+400)
-  const S={p,stream,poll,program,copies,price,khz,rate:2*mem*bus/8,r,tmp:zeros(12),
+  const S={p,stream,poll,coord,share,program,copies,price,khz,rate:2*mem*bus/8,r,tmp:zeros(12),
     warps:array(w,()=>({pc:0,pcs:new Uint32Array(32),marks:[],age:0,ready:0,scale:0,gates:zeros(6)})),
     cells:new Map(),gates:new Map(),mem:new Map(),bar:new Map(),post:new Map(),
     end:program.length+1,port:zeros(4),units:zeros(37),stamp:0,drain:0,fabric:0,matrix:0,credit:0,
