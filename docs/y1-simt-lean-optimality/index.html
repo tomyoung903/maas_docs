@@ -1,0 +1,3312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Y1-SIMT 16&times;8&times;12 Kernel Optimality Proof (Lean 4.37.1)</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface2: #1c222b;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --good: #3fb950;
+    --warn: #d29922;
+    --bad: #f85149;
+    --purple: #bc8cff;
+    --teal: #39c5cf;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow-x: clip; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    font-size: 15px;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: rgba(110, 118, 129, 0.22); padding: 1px 5px; border-radius: 4px; }
+  .muted { color: var(--muted); }
+  .layout {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
+    gap: 28px;
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 24px 22px 64px;
+  }
+  .toc {
+    position: sticky;
+    top: 20px;
+    align-self: start;
+    font-size: 13px;
+    border-right: 1px solid var(--border);
+    padding-right: 16px;
+  }
+  .toc-title {
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 11px;
+    margin-bottom: 10px;
+  }
+  .toc a {
+    display: block;
+    padding: 5px 8px;
+    border-radius: 6px;
+    color: var(--muted);
+  }
+  .toc a:hover { background: var(--surface); color: var(--text); text-decoration: none; }
+  .toc .toc-back { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+  main { min-width: 0; }
+  header.hero {
+    background: linear-gradient(135deg, #161b22 0%, #10192b 100%);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 26px 28px;
+    margin-bottom: 24px;
+  }
+  header.hero h1 { margin: 0 0 8px; font-size: 27px; letter-spacing: -0.02em; line-height: 1.25; }
+  header.hero p { margin: 0; color: var(--muted); max-width: 820px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .badge {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+  }
+  .badge.good { border-color: rgba(63, 185, 80, 0.5); color: var(--good); }
+  .badge.accent { border-color: rgba(88, 166, 255, 0.5); color: var(--accent); }
+  .badge.purple { border-color: rgba(188, 140, 255, 0.5); color: var(--purple); }
+  .badge.teal { border-color: rgba(57, 197, 207, 0.5); color: var(--teal); }
+  section { margin-bottom: 34px; scroll-margin-top: 16px; }
+  h2 {
+    font-size: 20px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin: 0 0 14px;
+  }
+  h3 { font-size: 16px; margin: 18px 0 8px; }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+    margin: 14px 0;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .kpi-label { font-size: 12px; color: var(--muted); }
+  .kpi-val { font-size: 22px; font-weight: 700; margin: 3px 0; letter-spacing: -0.02em; }
+  .kpi-sub { font-size: 12px; color: var(--muted); }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+    margin: 14px 0;
+  }
+  .eq {
+    background: var(--surface2);
+    border-left: 3px solid var(--accent);
+    padding: 12px 16px;
+    border-radius: 0 8px 8px 0;
+    margin: 10px 0;
+    font-size: 15px;
+    overflow-x: auto;
+  }
+  .eq .row { margin: 4px 0; }
+  .eq .tag {
+    display: inline-block;
+    min-width: 118px;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    margin-right: 10px;
+  }
+  .note {
+    background: rgba(88, 166, 255, 0.08);
+    border: 1px solid rgba(88, 166, 255, 0.3);
+    border-radius: 8px;
+    padding: 11px 14px;
+    font-size: 13.5px;
+    margin: 12px 0;
+  }
+  .warn {
+    background: rgba(210, 153, 34, 0.09);
+    border: 1px solid rgba(210, 153, 34, 0.35);
+    border-radius: 8px;
+    padding: 11px 14px;
+    font-size: 13.5px;
+    margin: 12px 0;
+  }
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin: 12px 0;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td {
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+    white-space: nowrap;
+  }
+  th { background: var(--surface2); color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(255, 255, 255, 0.025); }
+  td.wrap { white-space: normal; word-break: break-word; min-width: 180px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  .controls button, .tab-btn {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .controls button:hover, .tab-btn:hover { border-color: var(--accent); }
+  .controls button.active, .tab-btn.active {
+    background: var(--accent);
+    color: #0d1117;
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  .tab-btn.active .muted { color: #0d1117; opacity: 0.78; }
+  .control-meta { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .slider-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 14px;
+    margin: 12px 0;
+  }
+  .slider-box label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    margin-bottom: 4px;
+  }
+  .slider-box input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .exp-out {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .exp-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .exp-card .k { font-size: 11.5px; color: var(--muted); }
+  .exp-card .v { font-size: 18px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .regime-ok { color: var(--good); }
+  .regime-warn { color: var(--warn); }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  pre.out-log {
+    background: #090d13;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    overflow-x: auto;
+    font-size: 12.5px;
+    line-height: 1.5;
+    margin: 10px 0 0;
+  }
+  .code-panel { display: none; }
+  .code-panel.active { display: block; }
+  .code-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    align-items: center;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    padding: 8px 12px;
+    font-size: 12.5px;
+  }
+  pre.lean-code {
+    background: #090d13;
+    border: 1px solid var(--border);
+    border-radius: 0 0 8px 8px;
+    padding: 14px 16px;
+    margin: 0;
+    max-height: 540px;
+    overflow: auto;
+    font-size: 12px;
+    line-height: 1.48;
+  }
+  svg.diagram { width: 100%; height: auto; display: block; }
+  .math-b { font-weight: 700; }
+  .math-i { font-style: italic; }
+  .c-a { color: var(--teal); }
+  .c-b { color: var(--accent); }
+  .c-c { color: var(--warn); }
+  .c-f { color: var(--good); }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    .toc { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" aria-label="Contents">
+    <div class="toc-title">Y1-SIMT Proof</div>
+    <a href="#overview">Overview</a>
+    <a href="#isa">1. Machine Model &amp; Spec</a>
+    <a href="#lower-bounds">2. Global Lower Bounds</a>
+    <a href="#explorer">3. Schedules &amp; Explorer</a>
+    <a href="#audit">4. Axiom Audit &amp; Runs</a>
+    <a href="#source">5. Lean 4 Source Code</a>
+    <a href="#scaling">6. Scaling to Real GPUs</a>
+    <div class="toc-back">
+      <a href="../">← All MaaS Docs</a>
+      <a href="../neon-virtual-b300/">Neon-VB300 →</a>
+    </div>
+  </nav>
+
+  <main>
+    <header class="hero" id="overview">
+      <h1>Y1-SIMT 16&times;8&times;12 Global Kernel Optimality Proof</h1>
+      <p>
+        End-to-end machine-checked proof in pure core Lean 4.37.1 that Theoric&rsquo;s
+        <strong>B-stationary</strong> schedule (<strong>248 cycles</strong>, <strong>29/64 registers</strong>)
+        achieves the exact global minimum cycle count among <em>all</em> functionally correct
+        Y1-SIMT programs for <b>C</b> &larr; <b>C</b> + <b>A</b>&middot;<b>B</b> &mdash;
+        derived directly from small-step operational semantics with zero cost-struct assumptions.
+      </p>
+      <div class="badges">
+        <span class="badge accent">Lean 4.37.1</span>
+        <span class="badge teal">Zero Mathlib</span>
+        <span class="badge good">0 sorry / 0 custom axioms</span>
+        <span class="badge purple">248 &le; cycles(P) &forall; P</span>
+      </div>
+    </header>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">Proven Global Floor</div>
+        <div class="kpi-val c-f">248 cycles</div>
+        <div class="kpi-sub">104 load4 + 96 fdot4 + 48 write4</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">B-Stationary (Optimal)</div>
+        <div class="kpi-val c-f">248 cycles</div>
+        <div class="kpi-sub">29 / 64 registers &middot; 1.00&times; floor</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Split-K (2 K-slices)</div>
+        <div class="kpi-val" style="color: var(--purple);">344 cycles</div>
+        <div class="kpi-sub">16 / 64 registers &middot; 1.39&times; floor</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Naive (Reload A &amp; B)</div>
+        <div class="kpi-val" style="color: var(--warn);">672 cycles</div>
+        <div class="kpi-sub">6 / 64 registers &middot; 2.71&times; floor</div>
+      </div>
+    </div>
+
+    <section id="isa">
+      <h2>1. Machine Model &amp; GEMM Specification (<code>Y1SIMT.ISA</code>)</h2>
+      <p>
+        The toy GPU operates on 4-lane vectors (<code>Vec4 := Fin 4 &rarr; &Nopf;</code>) across a
+        register file and VRAM with three primitive instructions, each taking exactly 1 cycle.
+        For general dimensions <i>M</i> &times; (4<i>K</i><sub>b</sub>) &times; (4<i>N</i><sub>b</sub>),
+        we instantiate <i>M</i> = 16, <i>K</i><sub>b</sub> = 2, <i>N</i><sub>b</sub> = 3
+        for the 16&times;8&times;12 problem.
+      </p>
+
+      <div class="card">
+        <svg class="diagram" viewBox="0 0 820 220" role="img" aria-label="Schematic of C 16x12 += A 16x8 times B 8x12 with one fdot4 tile highlighted">
+          <rect x="0" y="0" width="820" height="220" rx="10" fill="#11161f"/>
+          <!-- C matrix 16x12 (cell=10px) -->
+          <text x="115" y="24" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">C (16 &times; 12 = 48 chunks)</text>
+          <rect x="55" y="34" width="120" height="160" fill="#1b222e" stroke="#d29922" stroke-width="1.5"/>
+          <rect x="95" y="74" width="40" height="10" fill="#d29922" fill-opacity="0.85"/>
+          <text x="115" y="209" text-anchor="middle" fill="#8b949e" font-size="11.5">slotC: 48 Vec4s</text>
+
+          <text x="208" y="120" text-anchor="middle" fill="#e6edf3" font-size="22" font-weight="700">+=</text>
+
+          <!-- A matrix 16x8 -->
+          <text x="282" y="24" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">A (16 &times; 8 = 32 chunks)</text>
+          <rect x="242" y="34" width="80" height="160" fill="#1b222e" stroke="#39c5cf" stroke-width="1.5"/>
+          <rect x="242" y="74" width="40" height="10" fill="#39c5cf" fill-opacity="0.85"/>
+          <text x="282" y="209" text-anchor="middle" fill="#8b949e" font-size="11.5">slotA: 32 Vec4s</text>
+
+          <text x="355" y="120" text-anchor="middle" fill="#e6edf3" font-size="22" font-weight="700">&times;</text>
+
+          <!-- B matrix 8x12 -->
+          <text x="448" y="24" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">B (8 &times; 12 = 24 chunks)</text>
+          <rect x="388" y="34" width="120" height="80" fill="#1b222e" stroke="#58a6ff" stroke-width="1.5"/>
+          <rect x="428" y="34" width="40" height="40" fill="#58a6ff" fill-opacity="0.85"/>
+          <text x="448" y="132" text-anchor="middle" fill="#8b949e" font-size="11.5">slotB: 24 Vec4s</text>
+          <text x="448" y="150" text-anchor="middle" fill="#58a6ff" font-size="11.5">All 24 fit in r0&ndash;r23</text>
+
+          <!-- Legend box -->
+          <rect x="546" y="36" width="250" height="156" rx="8" fill="#161b22" stroke="#30363d"/>
+          <text x="562" y="60" fill="#e6edf3" font-size="13" font-weight="700">One fdot4 dst a b0 b1 b2 b3</text>
+          <rect x="562" y="75" width="14" height="12" rx="2" fill="#d29922"/>
+          <text x="584" y="85" fill="#e6edf3" font-size="12">Updates 4 outputs (1 chunk of C)</text>
+          <rect x="562" y="99" width="14" height="12" rx="2" fill="#39c5cf"/>
+          <text x="584" y="109" fill="#e6edf3" font-size="12">Reads 1 chunk of A (4 elements)</text>
+          <rect x="562" y="123" width="14" height="12" rx="2" fill="#58a6ff"/>
+          <text x="584" y="133" fill="#e6edf3" font-size="12">Reads 4 chunks of B (4 &times; 4 tile)</text>
+          <text x="562" y="160" fill="#3fb950" font-size="12" font-weight="600">= 16 bilinear products / fdot4</text>
+          <text x="562" y="178" fill="#8b949e" font-size="11.5">1,536 total &rArr; &lceil;1536 / 16&rceil; = 96 fdot4s</text>
+        </svg>
+        <div class="muted" style="font-size: 12px; margin-top: 8px;">
+          Schematic illustration of the <code>Y1SIMT.ISA</code> memory layout and single-instruction <code>fdot4</code> footprint.
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Instruction</th><th>Cost</th><th>Small-step semantics (<code>Y1SIMT.step</code>)</th><th>Tracked side-effects</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>load4 dst addr</code></td>
+              <td>1 cycle</td>
+              <td class="wrap"><code>regs[dst] &larr; vram[addr]</code></td>
+              <td class="wrap">Appends <code>addr</code> to <code>loadAddrs</code></td>
+            </tr>
+            <tr>
+              <td><code>write4 src addr</code></td>
+              <td>1 cycle</td>
+              <td class="wrap"><code>vram[addr] &larr; regs[src]</code></td>
+              <td class="wrap">Appends <code>addr</code> to <code>writeAddrs</code></td>
+            </tr>
+            <tr>
+              <td><code>fdot4 dst a b0 b1 b2 b3</code></td>
+              <td>1 cycle</td>
+              <td class="wrap">For each lane <i>l</i> &isin; Fin 4: <code>regs[dst][l] += &sum;<sub>t=0..3</sub> regs[a][t] &middot; regs[b<sub>t</sub>][l]</code></td>
+              <td class="wrap">Emits &le; 16 <code>(i, j, k)</code> product triples</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="eq">
+        <div class="row"><span class="tag">slotA(i, k<sub>b</sub>)</span> <i>i</i> &middot; <i>K</i><sub>b</sub> + <i>k</i><sub>b</sub> &isin; [0, <i>M</i>&middot;<i>K</i><sub>b</sub>) &nbsp; <span class="muted">(32 slots for 16&times;8)</span></div>
+        <div class="row"><span class="tag">slotB(k, n<sub>b</sub>)</span> <i>M</i>&middot;<i>K</i><sub>b</sub> + <i>k</i> &middot; <i>N</i><sub>b</sub> + <i>n</i><sub>b</sub> &isin; [<i>M</i>&middot;<i>K</i><sub>b</sub>, <i>M</i>&middot;<i>K</i><sub>b</sub> + 4<i>K</i><sub>b</sub><i>N</i><sub>b</sub>) &nbsp; <span class="muted">(24 slots for 8&times;12)</span></div>
+        <div class="row"><span class="tag">slotC(i, n<sub>b</sub>)</span> <i>M</i>&middot;<i>K</i><sub>b</sub> + 4<i>K</i><sub>b</sub><i>N</i><sub>b</sub> + <i>i</i> &middot; <i>N</i><sub>b</sub> + <i>n</i><sub>b</sub> &nbsp; <span class="muted">(48 slots for 16&times;12; total = 104 disjoint slots)</span></div>
+        <div class="row"><span class="tag">CorrectGEMM</span> &forall; <b>A</b>, <b>B</b>, <b>C</b>, <i>r</i><sub>0</sub>, &forall; <i>i</i> &lt; <i>M</i>, <i>n</i><sub>b</sub> &lt; <i>N</i><sub>b</sub>, <i>l</i> &isin; Fin 4: &nbsp; <i>vram&prime;</i>(slotC(<i>i</i>, <i>n</i><sub>b</sub>))[<i>l</i>] = <b>C</b><sub><i>i</i>, 4<i>n</i><sub>b</sub>+<i>l</i></sub> + &sum;<sub><i>k</i>=0..4<i>K</i><sub>b</sub>&minus;1</sub> <b>A</b><sub><i>i</i>, <i>k</i></sub> &middot; <b>B</b><sub><i>k</i>, 4<i>n</i><sub>b</sub>+<i>l</i></sub></div>
+      </div>
+
+      <div class="note">
+        <strong>Assumptions &amp; scope boundaries:</strong>
+        Functional correctness is formalized over exact <code>&Nopf;</code> arithmetic (avoiding IEEE-754 floating-point non-associativity between Split-K and B-stationary).
+        The specification quantifies over <em>arbitrary</em> initial <b>C</b> (computing <b>C</b> += <b>A</b>&middot;<b>B</b>, which forces loading all 48 chunks of <b>C</b> in addition to <b>A</b> and <b>B</b>: 32 + 24 + 48 = 104 loads) and arbitrary initial registers <i>r</i><sub>0</sub>.
+        Execution is sequential straight-line instruction issue at 1 cycle/instruction; register capacity (64) is verified separately via <code>regsWithin 64</code>.
+      </div>
+    </section>
+
+    <section id="lower-bounds">
+      <h2>2. Universal Lower Bounds From Small-Step Semantics (<code>Y1SIMT.LowerBound</code>)</h2>
+      <p>
+        Rather than assuming a cost structure (e.g., assuming <code>loadsA &ge; 2K</code>), every bound below is
+        derived directly from <code>CorrectGEMM M Kb Nb P</code> via semantic invariants and a core list pigeonhole lemma
+        (<code>nodup_length_le_of_subset</code>).
+      </p>
+
+      <div class="eq">
+        <div class="row"><span class="tag">write_lower_bound</span> If slotC(<i>i</i>, <i>n</i><sub>b</sub>) &notin; <code>writeAddrs</code>(<i>P</i>), VRAM at that slot never changes; testing <b>A</b> = <b>1</b>, <b>B</b> = <b>1</b>, <b>C</b> = <b>0</b> yields 0 = 4<i>K</i><sub>b</sub> &ge; 4, contradiction. &rArr; <strong>countWrite(<i>P</i>) &ge; <i>M</i>&middot;<i>N</i><sub>b</sub> = 48</strong>.</div>
+        <div class="row"><span class="tag">load_lower_bound</span> If <i>addr</i> &notin; <code>loadAddrs</code>(<i>P</i>), changing only <code>vram[addr]</code> cannot affect registers, any other slot, or (if written) <i>addr</i> itself. Perturbing one entry via Kronecker-&delta; on each of the <i>M</i>&middot;<i>K</i><sub>b</sub> + 4<i>K</i><sub>b</sub><i>N</i><sub>b</sub> + <i>M</i>&middot;<i>N</i><sub>b</sub> disjoint slots changes a required output (0 &ne; 1). &rArr; <strong>countLoad(<i>P</i>) &ge; 104</strong>.</div>
+        <div class="row"><span class="tag">fdot_lower_bound</span> Fix any triple (<i>i</i><sub>0</sub>, <i>j</i><sub>0</sub>, <i>k</i><sub>0</sub>) and evaluate at <b>A</b> = <i>x</i>&middot;&delta;<sub><i>i</i><sub>0</sub>,<i>k</i><sub>0</sub></sub>, <b>B</b> = <i>y</i>&middot;&delta;<sub><i>k</i><sub>0</sub>,<i>j</i><sub>0</sub></sub>, <b>C</b> = 0, <i>r</i><sub>0</sub> = 0. Track every register and VRAM lane as a bivariate monotone polynomial <i>t</i>(<i>x</i>, <i>y</i>) = <i>c</i><sub>x</sub><i>x</i> + <i>c</i><sub>y</sub><i>y</i> + <i>c</i><sub>xy</sub><i>xy</i> + <i>x</i><sup>2</sup><i>p</i><sub>xx</sub>(<i>x</i>,<i>y</i>) + <i>y</i><sup>2</sup><i>p</i><sub>yy</sub>(<i>x</i>,<i>y</i>).</div>
+        <div class="row"><span class="tag">uniqueness</span> Requiring <i>t</i>(<i>x</i>, <i>y</i>) = <i>xy</i> for all <i>x</i>, <i>y</i> &isin; &Nopf; forces <i>c</i><sub>x</sub> = 0 at (1,0), <i>c</i><sub>y</sub> = 0 at (0,1), <i>p</i><sub>xx</sub>(2,1) = 0 at (2,1), <i>p</i><sub>yy</sub>(1,2) = 0 at (1,2), then <i>p</i><sub>xx</sub>(1,1) = <i>p</i><sub>yy</sub>(1,1) = 0 by monotonicity, hence <strong><i>c</i><sub>xy</sub> = 1</strong> at (1,1).</div>
+        <div class="row"><span class="tag">pigeonhole</span> Symbolic <code>SymState</code> tags show <code>fdot4</code> never creates new degree-1 variables, so <i>c</i><sub>xy</sub> &gt; 0 implies (<i>i</i><sub>0</sub>, <i>j</i><sub>0</sub>, <i>k</i><sub>0</sub>) &isin; <code>producedTriples</code>(<i>P</i>). Each <code>fdot4</code> emits &le; 16 triples. Thus 16&middot;<i>M</i>&middot;<i>K</i><sub>b</sub>&middot;<i>N</i><sub>b</sub> &le; 16&middot;countFdot(<i>P</i>) &rArr; <strong>countFdot(<i>P</i>) &ge; <i>M</i>&middot;<i>K</i><sub>b</sub>&middot;<i>N</i><sub>b</sub> = 96</strong>.</div>
+        <div class="row"><span class="tag">combined</span> cycles(<i>P</i>) = countLoad(<i>P</i>) + countFdot(<i>P</i>) + countWrite(<i>P</i>) &ge; <i>M</i>&middot;<i>K</i><sub>b</sub> + 4<i>K</i><sub>b</sub><i>N</i><sub>b</sub> + 2<i>M</i>&middot;<i>N</i><sub>b</sub> + <i>M</i>&middot;<i>K</i><sub>b</sub>&middot;<i>N</i><sub>b</sub> = <strong>248</strong>.</div>
+      </div>
+
+      <div class="note">
+        <strong>Why Strassen-style speedups cannot beat 96 <code>fdot4</code>s here:</strong>
+        Because Y1-SIMT only exposes <code>load4</code>, <code>write4</code>, and <code>fdot4</code> (with no standalone add/subtract instruction),
+        degree-1 linear combinations of distinct inputs cannot be synthesized. The <code>SymState</code> invariant proves this
+        directly from the instruction semantics—no external assumption needed.
+      </div>
+    </section>
+
+    <section id="explorer">
+      <h2>3. Verified Schedules &amp; Parameterized Optimality Explorer (<code>Y1SIMT.Programs</code>)</h2>
+
+      <div class="card">
+        <h3>3a. Cycle Breakdown of Verified 16&times;8&times;12 Schedules</h3>
+        <div class="control-meta">Inspects fixed, Lean-verified instruction counts from <code>Y1SIMT/Programs.lean</code> (all three compute the exact same function and stay &le; 64 registers).</div>
+        <div class="controls" id="sched-btns">
+          <button type="button" class="active" data-sched="bstat">B-stationary (248 cyc, 29 regs)</button>
+          <button type="button" data-sched="splitk">Split-K (344 cyc, 16 regs)</button>
+          <button type="button" data-sched="naive">Naive (672 cyc, 6 regs)</button>
+        </div>
+        <svg id="sched-svg" class="diagram" viewBox="0 0 820 185" role="img" aria-label="Stacked cycle breakdown chart for Y1-SIMT schedules"></svg>
+        <p id="sched-summary" style="margin: 10px 0 6px; font-size: 13.5px;"></p>
+        <div class="legend">
+          <span><i class="dot" style="background:#58a6ff"></i>load4 B</span>
+          <span><i class="dot" style="background:#39c5cf"></i>load4 A</span>
+          <span><i class="dot" style="background:#bc8cff"></i>load4 C</span>
+          <span><i class="dot" style="background:#3fb950"></i>fdot4</span>
+          <span><i class="dot" style="background:#d29922"></i>write4 C</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>3b. General Theorem Explorer: <code>bStationary_general_optimal</code></h3>
+        <div class="control-meta">Live formula evaluator for the proved theorem <code>cycles = M&middot;K<sub>b</sub> + 4K<sub>b</sub>N<sub>b</sub> + 2M&middot;N<sub>b</sub> + M&middot;K<sub>b</sub>N<sub>b</sub></code> and peak registers <code>4K<sub>b</sub>N<sub>b</sub> + K<sub>b</sub> + N<sub>b</sub></code> (vs 64-register file).</div>
+        <div class="slider-grid">
+          <div class="slider-box">
+            <label for="sl-m"><span><i>M</i> (rows of A, C)</span><strong id="val-m">16</strong></label>
+            <input id="sl-m" type="range" min="4" max="64" step="4" value="16">
+          </div>
+          <div class="slider-box">
+            <label for="sl-kb"><span><i>K</i><sub>b</sub> (<i>K</i> = 4&middot;<i>K</i><sub>b</sub>)</span><strong id="val-kb">2 (K=8)</strong></label>
+            <input id="sl-kb" type="range" min="1" max="8" step="1" value="2">
+          </div>
+          <div class="slider-box">
+            <label for="sl-nb"><span><i>N</i><sub>b</sub> (<i>N</i> = 4&middot;<i>N</i><sub>b</sub>)</span><strong id="val-nb">3 (N=12)</strong></label>
+            <input id="sl-nb" type="range" min="1" max="8" step="1" value="3">
+          </div>
+        </div>
+        <div class="exp-out">
+          <div class="exp-card"><div class="k">Problem Shape</div><div class="v" id="out-shape">16&times;8&times;12</div></div>
+          <div class="exp-card"><div class="k">Exact Minimum Cycles</div><div class="v c-f" id="out-cyc">248</div></div>
+          <div class="exp-card"><div class="k">Load / Compute / Write</div><div class="v" style="font-size:15px;" id="out-lcw">104 / 96 / 48</div></div>
+          <div class="exp-card"><div class="k">Peak Registers (vs 64)</div><div class="v" id="out-regs">29 / 64</div></div>
+        </div>
+        <p id="out-regime" style="margin: 10px 0 0; font-size: 13px;"></p>
+      </div>
+    </section>
+
+    <section id="audit">
+      <h2>4. Audited Theorem Catalog &amp; Verification Output</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Theorem</th><th>Module</th><th>Statement</th><th>Axioms (<code>#print axioms</code>)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>Y1SIMT.write_lower_bound</code></td><td><code>LowerBound.lean</code></td><td class="wrap"><i>M</i> · <i>N</i><sub>b</sub> ≤ countWrite(<i>P</i>) for all correct <i>P</i> (unwritten-slot invariance + all-ones adversary)</td><td class="wrap"><code>[propext, Classical.choice, Quot.sound]</code></td></tr>
+<tr><td><code>Y1SIMT.load_lower_bound</code></td><td><code>LowerBound.lean</code></td><td class="wrap"><i>M</i>·<i>K</i><sub>b</sub> + 4<i>K</i><sub>b</sub><i>N</i><sub>b</sub> + <i>M</i>·<i>N</i><sub>b</sub> ≤ countLoad(<i>P</i>) (unread-slot independence + δ-adversaries on <b>A</b>, <b>B</b>, <b>C</b>)</td><td class="wrap"><code>[propext, Classical.choice, Quot.sound]</code></td></tr>
+<tr><td><code>Y1SIMT.fdot_lower_bound</code></td><td><code>LowerBound.lean</code></td><td class="wrap"><i>M</i> · <i>K</i><sub>b</sub> · <i>N</i><sub>b</sub> ≤ countFdot(<i>P</i>) (bivariate <code>Tracked</code> polynomial + 16-triple pigeonhole)</td><td class="wrap"><code>[propext, Classical.choice, Quot.sound]</code></td></tr>
+<tr><td><code>Y1SIMT.gemm_cycle_lower_bound</code></td><td><code>LowerBound.lean</code></td><td class="wrap"><i>M</i>·<i>K</i><sub>b</sub> + 4<i>K</i><sub>b</sub><i>N</i><sub>b</sub> + 2<i>M</i>·<i>N</i><sub>b</sub> + <i>M</i>·<i>K</i><sub>b</sub>·<i>N</i><sub>b</sub> ≤ cycles(<i>P</i>) ∀ <i>M, K</i><sub>b</sub>, <i>N</i><sub>b</sub> ≥ 1</td><td class="wrap"><code>[propext, Classical.choice, Quot.sound]</code></td></tr>
+<tr><td><code>Y1SIMT.theoric_16x8x12_cycle_lb</code></td><td><code>LowerBound.lean</code></td><td class="wrap">∀ <i>P</i>, CorrectGEMM 16 2 3 <i>P</i> ⇒ 248 ≤ cycles(<i>P</i>)</td><td class="wrap"><code>[propext, Classical.choice, Quot.sound]</code></td></tr>
+<tr><td><code>Y1SIMT.bStationary_general_optimal</code></td><td><code>Programs.lean</code></td><td class="wrap"><code>bStationaryProg</code> is correct &amp; achieves the exact cycle floor for all <i>M, K</i><sub>b</sub>, <i>N</i><sub>b</sub> ≥ 1</td><td class="wrap"><code>[propext, Classical.choice, Quot.sound]</code></td></tr>
+<tr><td><code>Y1SIMT.bStationary_16x8x12_globally_optimal</code></td><td><code>Programs.lean</code></td><td class="wrap">Correct, 248 cycles, 29/64 regs, unbeatable across all valid Y1-SIMT programs</td><td class="wrap"><code>[propext, Classical.choice, Quot.sound]</code></td></tr>
+<tr><td><code>Y1SIMT.correct_splitK16x8x12</code></td><td><code>Programs.lean</code></td><td class="wrap">Split-K (344 cycles, 16/64 regs) satisfies <code>CorrectGEMM 16 2 3</code></td><td class="wrap"><code>[propext, Classical.choice, Quot.sound]</code></td></tr>
+<tr><td><code>Y1SIMT.correct_naive16x8x12</code></td><td><code>Programs.lean</code></td><td class="wrap">Naive reload schedule (672 cycles, 6/64 regs) satisfies <code>CorrectGEMM 16 2 3</code></td><td class="wrap"><code>[propext, Classical.choice, Quot.sound]</code></td></tr>
+<tr><td><code>Y1SIMT.theoric_hierarchy_theorem</code></td><td><code>Programs.lean</code></td><td class="wrap">All 3 compute the identical function, fit in 64 regs, with 248 &lt; 344 &lt; 672 and 248 minimal</td><td class="wrap"><code>[propext, Classical.choice, Quot.sound]</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Build, Axiom Audit &amp; Executable Cross-Check</h3>
+      <p class="muted" style="font-size: 13px; margin-bottom: 6px;">
+        Captured verbatim from <code>lake build y1_audit</code> (19 jobs, 0 warnings, 0 errors) and <code>lake exe y1_audit</code> on Lean 4.37.1.
+        Forbidden-token scan confirmed 0 uses of <code>sorry</code>, <code>admit</code>, <code>native_decide</code>, or custom <code>axiom</code> declarations.
+      </p>
+      <pre class="out-log"><code>Build completed successfully (19 jobs).
+info: Main.lean:10:0: 'Y1SIMT.write_lower_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Main.lean:11:0: 'Y1SIMT.load_lower_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Main.lean:12:0: 'Y1SIMT.fdot_lower_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Main.lean:13:0: 'Y1SIMT.gemm_cycle_lower_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Main.lean:14:0: 'Y1SIMT.theoric_16x8x12_cycle_lb' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Main.lean:15:0: 'Y1SIMT.bStationary_general_optimal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Main.lean:16:0: 'Y1SIMT.bStationary_16x8x12_globally_optimal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Main.lean:17:0: 'Y1SIMT.correct_splitK16x8x12' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Main.lean:18:0: 'Y1SIMT.correct_naive16x8x12' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Main.lean:19:0: 'Y1SIMT.theoric_hierarchy_theorem' depends on axioms: [propext, Classical.choice, Quot.sound]
+=== Y1-SIMT 16x8x12 Kernel Optimality Executable Cross-Check ===
+OK  B-stationary: cycles=248, maxRegs=29/64, mismatches=0
+OK  Split-K     : cycles=344, maxRegs=16/64, mismatches=0
+OK  Naive       : cycles=672, maxRegs=6/64, mismatches=0
+ALL CHECKS PASSED!</code></pre>
+    </section>
+
+    <section id="source">
+      <h2>5. Verified Lean 4.37.1 Source Code</h2>
+      <p class="muted" style="font-size: 13px; margin-bottom: 10px;">
+        Inspect the complete, self-contained Lean 4 source files embedded verbatim from the verified build.
+      </p>
+      <div class="controls" role="tablist" aria-label="Lean source files">
+        <button type="button" class="tab-btn active" data-tab="isa_lean" aria-selected="true">ISA.lean <span class="muted">(371L)</span></button>
+<button type="button" class="tab-btn" data-tab="lowerbound_lean" aria-selected="false">LowerBound.lean <span class="muted">(1102L)</span></button>
+<button type="button" class="tab-btn" data-tab="programs_lean" aria-selected="false">Programs.lean <span class="muted">(1057L)</span></button>
+<button type="button" class="tab-btn" data-tab="main_lean" aria-selected="false">Main.lean <span class="muted">(47L)</span></button>
+      </div>
+      <div class="code-panel active" id="panel-isa_lean"><div class="code-head"><code>Y1SIMT/ISA.lean</code><span class="muted">Small-step semantics, counters, register bounds &amp; GEMM layout &middot; 371 lines</span></div><pre class="lean-code"><code>/-
+  Y1SIMT/ISA.lean
+  Minimal small-step operational semantics for Theoric&#x27;s Y1-SIMT toy GPU:
+    - 4-lane FP32/Nat vector registers (`Vec4 := Fin 4 → Nat`)
+    - 3 primitive instructions: `load4`, `write4`, `fdot4`
+    - 1 cycle per instruction (exact match to 248 / 344 / 672 cycle counts)
+    - Parameterized GEMM VRAM layout for M × (4*Kb) × (4*Nb)
+  Pure core Lean 4.37.1 — zero Mathlib, zero `sorry`, zero `native_decide`.
+-/
+
+namespace Y1SIMT
+
+/-- A 4-lane vector stored in a single Y1-SIMT register or VRAM slot. -/
+abbrev Vec4 := Fin 4 → Nat
+
+/-- The zero 4-lane vector. -/
+def zeroVec : Vec4 := fun _ =&gt; 0
+
+/-- The 3-instruction Y1-SIMT instruction set. -/
+inductive Instr where
+  /-- `load4 dst addr`: load 4-element chunk `vram[addr]` into register `dst`. -/
+  | load4 (dst addr : Nat)
+  /-- `write4 src addr`: store register `src` into 4-element chunk `vram[addr]`. -/
+  | write4 (src addr : Nat)
+  /-- `fdot4 dst a b0 b1 b2 b3`: fused 4×4 dot-product-accumulate.
+      For each output lane `l ∈ {0,1,2,3}`:
+        `regs[dst] l += ∑_{t=0..3} regs[a] t * regs[b_t] l`. -/
+  | fdot4 (dst a b0 b1 b2 b3 : Nat)
+  deriving Repr, DecidableEq
+
+/-- Machine state: infinite register bank (checked separately against register bounds) and VRAM. -/
+structure State where
+  regs : Nat → Vec4
+  vram : Nat → Vec4
+
+/-- Point update on a function indexed by `Nat`. -/
+def setFn {α : Type} (f : Nat → α) (idx : Nat) (val : α) : Nat → α :=
+  fun i =&gt; if i = idx then val else f i
+
+@[simp]
+theorem setFn_same {α : Type} (f : Nat → α) (idx : Nat) (val : α) :
+    setFn f idx val idx = val := by
+  simp [setFn]
+
+@[simp]
+theorem setFn_ne {α : Type} (f : Nat → α) {idx i : Nat} (val : α) (h : i ≠ idx) :
+    setFn f idx val i = f i := by
+  simp [setFn, h]
+
+/-- Select the `t`-th B register operand of an `fdot4` instruction. -/
+def bReg (b0 b1 b2 b3 : Nat) : Fin 4 → Nat
+  | ⟨0, _⟩ =&gt; b0
+  | ⟨1, _⟩ =&gt; b1
+  | ⟨2, _⟩ =&gt; b2
+  | ⟨3, _⟩ =&gt; b3
+
+/-- Single-instruction small-step transition. -/
+def step (s : State) : Instr → State
+  | .load4 dst addr =&gt;
+    { s with regs := setFn s.regs dst (s.vram addr) }
+  | .write4 src addr =&gt;
+    { s with vram := setFn s.vram addr (s.regs src) }
+  | .fdot4 dst a b0 b1 b2 b3 =&gt;
+    let newVec : Vec4 := fun l =&gt;
+      s.regs dst l
+        + s.regs a ⟨0, by omega⟩ * s.regs b0 l
+        + s.regs a ⟨1, by omega⟩ * s.regs b1 l
+        + s.regs a ⟨2, by omega⟩ * s.regs b2 l
+        + s.regs a ⟨3, by omega⟩ * s.regs b3 l
+    { s with regs := setFn s.regs dst newVec }
+
+/-- Execute a program sequentially from an initial machine state. -/
+def exec (P : List Instr) (s : State) : State :=
+  P.foldl step s
+
+@[simp]
+theorem exec_nil (s : State) : exec [] s = s := rfl
+
+@[simp]
+theorem exec_cons (ins : Instr) (P : List Instr) (s : State) :
+    exec (ins :: P) s = exec P (step s ins) := rfl
+
+@[simp]
+theorem exec_append (P Q : List Instr) (s : State) :
+    exec (P ++ Q) s = exec Q (exec P s) := by
+  simp [exec, List.foldl_append]
+
+/-! ### Cycle and Instruction Counting -/
+
+/-- Exact execution cycles: 1 cycle per instruction. -/
+def cycles (P : List Instr) : Nat := P.length
+
+/-- Count `load4` instructions in a program. -/
+def countLoad : List Instr → Nat
+  | [] =&gt; 0
+  | .load4 _ _ :: P =&gt; countLoad P + 1
+  | _ :: P =&gt; countLoad P
+
+/-- Count `write4` instructions in a program. -/
+def countWrite : List Instr → Nat
+  | [] =&gt; 0
+  | .write4 _ _ :: P =&gt; countWrite P + 1
+  | _ :: P =&gt; countWrite P
+
+/-- Count `fdot4` instructions in a program. -/
+def countFdot : List Instr → Nat
+  | [] =&gt; 0
+  | .fdot4 _ _ _ _ _ _ :: P =&gt; countFdot P + 1
+  | _ :: P =&gt; countFdot P
+
+theorem countLoad_append (P Q : List Instr) :
+    countLoad (P ++ Q) = countLoad P + countLoad Q := by
+  induction P with
+  | nil =&gt; simp [countLoad]
+  | cons ins P ih =&gt;
+    cases ins &lt;;&gt; simp [countLoad, ih] &lt;;&gt; omega
+
+theorem countWrite_append (P Q : List Instr) :
+    countWrite (P ++ Q) = countWrite P + countWrite Q := by
+  induction P with
+  | nil =&gt; simp [countWrite]
+  | cons ins P ih =&gt;
+    cases ins &lt;;&gt; simp [countWrite, ih] &lt;;&gt; omega
+
+theorem countFdot_append (P Q : List Instr) :
+    countFdot (P ++ Q) = countFdot P + countFdot Q := by
+  induction P with
+  | nil =&gt; simp [countFdot]
+  | cons ins P ih =&gt;
+    cases ins &lt;;&gt; simp [countFdot, ih] &lt;;&gt; omega
+
+theorem cycles_eq_sum (P : List Instr) :
+    cycles P = countLoad P + countFdot P + countWrite P := by
+  induction P with
+  | nil =&gt; simp [cycles, countLoad, countFdot, countWrite]
+  | cons ins P ih =&gt;
+    cases ins &lt;;&gt; simp [cycles, countLoad, countFdot, countWrite] at ih ⊢ &lt;;&gt; omega
+
+/-- List of VRAM addresses read by `load4` instructions. -/
+def loadAddrs : List Instr → List Nat
+  | [] =&gt; []
+  | .load4 _ addr :: P =&gt; addr :: loadAddrs P
+  | _ :: P =&gt; loadAddrs P
+
+/-- List of VRAM addresses written by `write4` instructions. -/
+def writeAddrs : List Instr → List Nat
+  | [] =&gt; []
+  | .write4 _ addr :: P =&gt; addr :: writeAddrs P
+  | _ :: P =&gt; writeAddrs P
+
+theorem loadAddrs_length (P : List Instr) : (loadAddrs P).length = countLoad P := by
+  induction P with
+  | nil =&gt; rfl
+  | cons ins P ih =&gt;
+    cases ins &lt;;&gt; simp [loadAddrs, countLoad, ih]
+
+theorem writeAddrs_length (P : List Instr) : (writeAddrs P).length = countWrite P := by
+  induction P with
+  | nil =&gt; rfl
+  | cons ins P ih =&gt;
+    cases ins &lt;;&gt; simp [writeAddrs, countWrite, ih]
+
+/-! ### Register Pressure Helpers -/
+
+/-- Number of registers strictly required by a single instruction (`maxReg + 1`). -/
+def instrRegBound : Instr → Nat
+  | .load4 dst _ =&gt; dst + 1
+  | .write4 src _ =&gt; src + 1
+  | .fdot4 dst a b0 b1 b2 b3 =&gt;
+    max (dst + 1) (max (a + 1) (max (b0 + 1) (max (b1 + 1) (max (b2 + 1) (b3 + 1)))))
+
+/-- Peak register count (`max index + 1`) touched anywhere in `P`. -/
+def maxRegUsed : List Instr → Nat
+  | [] =&gt; 0
+  | ins :: P =&gt; max (instrRegBound ins) (maxRegUsed P)
+
+/-- All instructions in `P` only access register indices strictly less than `bound`. -/
+def regsWithin (bound : Nat) (P : List Instr) : Prop :=
+  ∀ ins ∈ P, instrRegBound ins ≤ bound
+
+theorem regsWithin_of_maxRegUsed_le {bound : Nat} {P : List Instr} (h : maxRegUsed P ≤ bound) :
+    regsWithin bound P := by
+  intro ins hins
+  induction P with
+  | nil =&gt; cases hins
+  | cons x xs ih =&gt;
+    simp [maxRegUsed] at h
+    cases hins with
+    | head =&gt; omega
+    | tail _ hm =&gt; exact ih (by omega) hm
+
+/-! ### Parameterized GEMM Layout: `C[M, 4*Nb] += A[M, 4*Kb] * B[4*Kb, 4*Nb]` -/
+
+/-- VRAM chunk address for `A[i, 4*kb .. 4*kb+3]`, range `[0, M*Kb)`. -/
+def slotA (_M Kb _Nb i kb : Nat) : Nat := i * Kb + kb
+
+/-- VRAM chunk address for `B[k, 4*nb .. 4*nb+3]`, range `[M*Kb, M*Kb + 4*Kb*Nb)`. -/
+def slotB (M Kb Nb k nb : Nat) : Nat := M * Kb + k * Nb + nb
+
+/-- VRAM chunk address for `C[i, 4*nb .. 4*nb+3]`, range `[M*Kb + 4*Kb*Nb, M*Kb + 4*Kb*Nb + M*Nb)`. -/
+def slotC (M Kb Nb i nb : Nat) : Nat := M * Kb + (4 * Kb) * Nb + i * Nb + nb
+
+/-- Total number of distinct VRAM vector chunks holding `A`, `B`, and `C`. -/
+def totalSlots (M Kb Nb : Nat) : Nat := M * Kb + (4 * Kb) * Nb + M * Nb
+
+private theorem rowMajor_lt {R C r c : Nat} (hr : r &lt; R) (hc : c &lt; C) :
+    r * C + c &lt; R * C := by
+  have h1 : (r + 1) * C ≤ R * C := Nat.mul_le_mul_right C hr
+  rw [Nat.succ_mul] at h1
+  omega
+
+private theorem rowMajor_inj {C r1 c1 r2 c2 : Nat}
+    (hc1 : c1 &lt; C) (hc2 : c2 &lt; C) (h : r1 * C + c1 = r2 * C + c2) :
+    r1 = r2 ∧ c1 = c2 := by
+  have hq : r1 = r2 := by
+    have hpos : 0 &lt; C := by omega
+    have hdiv := congrArg (· / C) h
+    have d1 : (r1 * C + c1) / C = r1 := by
+      rw [Nat.mul_comm, Nat.mul_add_div hpos, Nat.div_eq_of_lt hc1, Nat.add_zero]
+    have d2 : (r2 * C + c2) / C = r2 := by
+      rw [Nat.mul_comm, Nat.mul_add_div hpos, Nat.div_eq_of_lt hc2, Nat.add_zero]
+    omega
+  exact ⟨hq, by subst hq; omega⟩
+
+theorem slotA_lt {M Kb Nb i kb : Nat} (hi : i &lt; M) (hkb : kb &lt; Kb) :
+    slotA M Kb Nb i kb &lt; M * Kb :=
+  rowMajor_lt hi hkb
+
+theorem slotB_bounds {M Kb Nb k nb : Nat} (hk : k &lt; 4 * Kb) (hnb : nb &lt; Nb) :
+    M * Kb ≤ slotB M Kb Nb k nb ∧ slotB M Kb Nb k nb &lt; M * Kb + (4 * Kb) * Nb := by
+  have := rowMajor_lt hk hnb
+  unfold slotB
+  omega
+
+theorem slotC_bounds {M Kb Nb i nb : Nat} (hi : i &lt; M) (hnb : nb &lt; Nb) :
+    M * Kb + (4 * Kb) * Nb ≤ slotC M Kb Nb i nb ∧
+    slotC M Kb Nb i nb &lt; totalSlots M Kb Nb := by
+  have := rowMajor_lt hi hnb
+  unfold slotC totalSlots
+  omega
+
+theorem slotA_inj {M Kb Nb i1 kb1 i2 kb2 : Nat}
+    (h1 : kb1 &lt; Kb) (h2 : kb2 &lt; Kb)
+    (heq : slotA M Kb Nb i1 kb1 = slotA M Kb Nb i2 kb2) :
+    i1 = i2 ∧ kb1 = kb2 :=
+  rowMajor_inj h1 h2 heq
+
+theorem slotB_inj {M Kb Nb k1 nb1 k2 nb2 : Nat}
+    (h1 : nb1 &lt; Nb) (h2 : nb2 &lt; Nb)
+    (heq : slotB M Kb Nb k1 nb1 = slotB M Kb Nb k2 nb2) :
+    k1 = k2 ∧ nb1 = nb2 := by
+  unfold slotB at heq
+  exact rowMajor_inj h1 h2 (by omega)
+
+theorem slotC_inj {M Kb Nb i1 nb1 i2 nb2 : Nat}
+    (h1 : nb1 &lt; Nb) (h2 : nb2 &lt; Nb)
+    (heq : slotC M Kb Nb i1 nb1 = slotC M Kb Nb i2 nb2) :
+    i1 = i2 ∧ nb1 = nb2 := by
+  unfold slotC at heq
+  exact rowMajor_inj h1 h2 (by omega)
+
+theorem slotA_ne_slotB {M Kb Nb i kb k nb : Nat}
+    (hi : i &lt; M) (hkb : kb &lt; Kb) (hk : k &lt; 4 * Kb) (hnb : nb &lt; Nb) :
+    slotA M Kb Nb i kb ≠ slotB M Kb Nb k nb := by
+  have ha := slotA_lt (Nb := Nb) hi hkb
+  have hb := slotB_bounds (M := M) hk hnb
+  omega
+
+theorem slotA_ne_slotC {M Kb Nb i1 kb i2 nb : Nat}
+    (hi1 : i1 &lt; M) (hkb : kb &lt; Kb) (hi2 : i2 &lt; M) (hnb : nb &lt; Nb) :
+    slotA M Kb Nb i1 kb ≠ slotC M Kb Nb i2 nb := by
+  have ha := slotA_lt (Nb := Nb) hi1 hkb
+  have hc := slotC_bounds (Kb := Kb) hi2 hnb
+  omega
+
+theorem slotB_ne_slotC {M Kb Nb k nb1 i nb2 : Nat}
+    (hk : k &lt; 4 * Kb) (hnb1 : nb1 &lt; Nb) (hi : i &lt; M) (hnb2 : nb2 &lt; Nb) :
+    slotB M Kb Nb k nb1 ≠ slotC M Kb Nb i nb2 := by
+  have hb := slotB_bounds (M := M) hk hnb1
+  have hc := slotC_bounds (Kb := Kb) hi hnb2
+  omega
+
+/-- Initialize VRAM with row-major 4-element chunks of `A`, `B`, and `C` (zero elsewhere). -/
+def initVram (M Kb Nb : Nat) (A B C : Nat → Nat → Nat) : Nat → Vec4 :=
+  fun addr =&gt;
+    if addr &lt; M * Kb then
+      let i := addr / Kb
+      let kb := addr % Kb
+      fun l =&gt; A i (4 * kb + l.val)
+    else if addr &lt; M * Kb + (4 * Kb) * Nb then
+      let off := addr - M * Kb
+      let k := off / Nb
+      let nb := off % Nb
+      fun l =&gt; B k (4 * nb + l.val)
+    else if addr &lt; totalSlots M Kb Nb then
+      let off := addr - (M * Kb + (4 * Kb) * Nb)
+      let i := off / Nb
+      let nb := off % Nb
+      fun l =&gt; C i (4 * nb + l.val)
+    else
+      zeroVec
+
+@[simp]
+theorem initVram_slotA {M Kb Nb i kb : Nat} (A B C : Nat → Nat → Nat)
+    (hi : i &lt; M) (hkb : kb &lt; Kb) :
+    initVram M Kb Nb A B C (slotA M Kb Nb i kb) = fun l =&gt; A i (4 * kb + l.val) := by
+  have hpos : 0 &lt; Kb := by omega
+  have hlt : i * Kb + kb &lt; M * Kb := slotA_lt (Nb := Nb) hi hkb
+  have hd : (i * Kb + kb) / Kb = i := by
+    rw [Nat.mul_comm, Nat.mul_add_div hpos, Nat.div_eq_of_lt hkb, Nat.add_zero]
+  have hm : (i * Kb + kb) % Kb = kb := by
+    rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hkb]
+  simp [initVram, slotA, hlt, hd, hm]
+
+@[simp]
+theorem initVram_slotB {M Kb Nb k nb : Nat} (A B C : Nat → Nat → Nat)
+    (hk : k &lt; 4 * Kb) (hnb : nb &lt; Nb) :
+    initVram M Kb Nb A B C (slotB M Kb Nb k nb) = fun l =&gt; B k (4 * nb + l.val) := by
+  have hpos : 0 &lt; Nb := by omega
+  have ⟨hge, hlt⟩ := slotB_bounds (M := M) hk hnb
+  have hsub : slotB M Kb Nb k nb - M * Kb = k * Nb + nb := by
+    unfold slotB; omega
+  have hd : (k * Nb + nb) / Nb = k := by
+    rw [Nat.mul_comm, Nat.mul_add_div hpos, Nat.div_eq_of_lt hnb, Nat.add_zero]
+  have hm : (k * Nb + nb) % Nb = nb := by
+    rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hnb]
+  have hnotA : ¬ slotB M Kb Nb k nb &lt; M * Kb := by omega
+  simp [initVram, hnotA, hlt, hsub, hd, hm]
+
+@[simp]
+theorem initVram_slotC {M Kb Nb i nb : Nat} (A B C : Nat → Nat → Nat)
+    (hi : i &lt; M) (hnb : nb &lt; Nb) :
+    initVram M Kb Nb A B C (slotC M Kb Nb i nb) = fun l =&gt; C i (4 * nb + l.val) := by
+  have hpos : 0 &lt; Nb := by omega
+  have ⟨hge, hlt⟩ := slotC_bounds (Kb := Kb) hi hnb
+  have hsub : slotC M Kb Nb i nb - (M * Kb + (4 * Kb) * Nb) = i * Nb + nb := by
+    unfold slotC; omega
+  have hd : (i * Nb + nb) / Nb = i := by
+    rw [Nat.mul_comm, Nat.mul_add_div hpos, Nat.div_eq_of_lt hnb, Nat.add_zero]
+  have hm : (i * Nb + nb) % Nb = nb := by
+    rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hnb]
+  have hnotA : ¬ slotC M Kb Nb i nb &lt; M * Kb := by omega
+  have hnotB : ¬ slotC M Kb Nb i nb &lt; M * Kb + (4 * Kb) * Nb := by omega
+  simp [initVram, hnotA, hnotB, hlt, hsub, hd, hm]
+
+/-- Exact algebraic dot product `∑_{k=0..K-1} A[i,k] * B[k,j]`. -/
+def dotRowCol (A B : Nat → Nat → Nat) (i j : Nat) : Nat → Nat
+  | 0 =&gt; 0
+  | k + 1 =&gt; dotRowCol A B i j k + A i k * B k j
+
+theorem dotRowCol_step4 (A B : Nat → Nat → Nat) (i j kb : Nat) :
+    dotRowCol A B i j (4 * (kb + 1)) =
+      dotRowCol A B i j (4 * kb)
+        + A i (4 * kb + 0) * B (4 * kb + 0) j
+        + A i (4 * kb + 1) * B (4 * kb + 1) j
+        + A i (4 * kb + 2) * B (4 * kb + 2) j
+        + A i (4 * kb + 3) * B (4 * kb + 3) j := by
+  have h4 : 4 * (kb + 1) = (((4 * kb) + 1) + 1) + 1 + 1 := by omega
+  rw [h4]
+  simp only [dotRowCol, Nat.add_zero]
+
+/-- Functional correctness of a Y1-SIMT program computing `C += A * B` for all matrices
+    `A[M, 4*Kb]`, `B[4*Kb, 4*Nb]`, `C[M, 4*Nb]` and all initial register contents `r0`. -/
+def CorrectGEMM (M Kb Nb : Nat) (P : List Instr) : Prop :=
+  ∀ (A B C : Nat → Nat → Nat) (r0 : Nat → Vec4),
+    let s&#x27; := exec P ⟨r0, initVram M Kb Nb A B C⟩
+    ∀ i &lt; M, ∀ nb &lt; Nb, ∀ l : Fin 4,
+      s&#x27;.vram (slotC M Kb Nb i nb) l =
+        C i (4 * nb + l.val) + dotRowCol A B i (4 * nb + l.val) (4 * Kb)
+
+end Y1SIMT
+</code></pre></div>
+<div class="code-panel" id="panel-lowerbound_lean"><div class="code-head"><code>Y1SIMT/LowerBound.lean</code><span class="muted">Universal write, load, fdot4 &amp; 248-cycle lower bounds &middot; 1102 lines</span></div><pre class="lean-code"><code>/-
+  Y1SIMT/LowerBound.lean
+  Universal cycle lower bounds derived DIRECTLY from the Y1-SIMT small-step
+  operational semantics (`CorrectGEMM M Kb Nb P`) — zero cost-struct assumptions:
+    1. `write_lower_bound`: M * Nb ≤ countWrite P
+    2. `load_lower_bound`:  M * Kb + (4 * Kb) * Nb + M * Nb ≤ countLoad P
+    3. `fdot_lower_bound`:  M * Kb * Nb ≤ countFdot P
+    4. `gemm_cycle_lower_bound`: M * Kb + (4 * Kb) * Nb + 2 * M * Nb + M * Kb * Nb ≤ cycles P
+    5. `theoric_16x8x12_cycle_lb`: ∀ P, CorrectGEMM 16 2 3 P → 248 ≤ cycles P
+  Pure core Lean 4.37.1 — zero Mathlib, zero `sorry`, zero `native_decide`, zero custom axioms.
+-/
+
+import Y1SIMT.ISA
+
+namespace Y1SIMT
+
+/-! ### Core Pigeonhole Helper -/
+
+/-- If `S` has no duplicates and every element of `S` appears in `L`, then `S.length ≤ L.length`. -/
+theorem nodup_length_le_of_subset {α : Type} [DecidableEq α] :
+    ∀ (S L : List α), S.Nodup → (∀ x ∈ S, x ∈ L) → S.length ≤ L.length
+  | [], _, _, _ =&gt; Nat.zero_le _
+  | a :: S, L, hnd, hsub =&gt; by
+    have ⟨hanot, hsnd⟩ := List.nodup_cons.mp hnd
+    have haL : a ∈ L := hsub a (List.mem_cons_self ..)
+    have hsub&#x27; : ∀ x ∈ S, x ∈ L.erase a := by
+      intro x hx
+      have hne : x ≠ a := fun heq =&gt; hanot (heq ▸ hx)
+      exact (List.mem_erase_of_ne hne).mpr (hsub x (List.mem_cons_of_mem a hx))
+    have ih := nodup_length_le_of_subset S (L.erase a) hsnd hsub&#x27;
+    have hlen : (L.erase a).length = L.length - 1 := List.length_erase_of_mem haL
+    have hpos : 0 &lt; L.length := List.length_pos_of_mem haL
+    simp only [List.length_cons]
+    omega
+
+/-- Range `[lo, lo + n)` as a list of length `n` with no duplicates. -/
+def rangeFrom (lo : Nat) : Nat → List Nat
+  | 0 =&gt; []
+  | n + 1 =&gt; lo :: rangeFrom (lo + 1) n
+
+theorem mem_rangeFrom {lo n x : Nat} : x ∈ rangeFrom lo n ↔ lo ≤ x ∧ x &lt; lo + n := by
+  induction n generalizing lo with
+  | zero =&gt; simp [rangeFrom]
+  | succ n ih =&gt;
+    simp [rangeFrom, ih]
+    omega
+
+theorem rangeFrom_length (lo n : Nat) : (rangeFrom lo n).length = n := by
+  induction n generalizing lo with
+  | zero =&gt; rfl
+  | succ n ih =&gt; simp [rangeFrom, ih]
+
+theorem rangeFrom_nodup (lo n : Nat) : (rangeFrom lo n).Nodup := by
+  induction n generalizing lo with
+  | zero =&gt; simp [rangeFrom]
+  | succ n ih =&gt;
+    apply List.nodup_cons.mpr
+    constructor
+    · intro h
+      have := mem_rangeFrom.mp h
+      omega
+    · exact ih (lo + 1)
+
+/-! ### Part 1: Write Lower Bound (`M * Nb ≤ countWrite P`) -/
+
+theorem exec_vram_unchanged_of_not_written (P : List Instr) (s : State) (addr : Nat)
+    (h : addr ∉ writeAddrs P) :
+    (exec P s).vram addr = s.vram addr := by
+  induction P generalizing s with
+  | nil =&gt; rfl
+  | cons ins P ih =&gt;
+    cases ins with
+    | load4 dst a =&gt;
+      simp [writeAddrs] at h
+      exact ih (step s (.load4 dst a)) h
+    | write4 src a =&gt;
+      simp [writeAddrs] at h
+      have hne : addr ≠ a := h.1
+      rw [exec_cons, ih _ h.2]
+      simp [step, hne]
+    | fdot4 dst a b0 b1 b2 b3 =&gt;
+      simp [writeAddrs] at h
+      exact ih (step s (.fdot4 dst a b0 b1 b2 b3)) h
+
+theorem dotRowCol_ones (K i j : Nat) :
+    dotRowCol (fun _ _ =&gt; 1) (fun _ _ =&gt; 1) i j K = K := by
+  induction K with
+  | zero =&gt; rfl
+  | succ k ih =&gt; simp [dotRowCol, ih]
+
+theorem slotC_mem_writeAddrs {M Kb Nb : Nat} {P : List Instr}
+    (hcorr : CorrectGEMM M Kb Nb P) (hKb : 1 ≤ Kb)
+    {i nb : Nat} (hi : i &lt; M) (hnb : nb &lt; Nb) :
+    slotC M Kb Nb i nb ∈ writeAddrs P := by
+  apply Classical.byContradiction
+  intro hnot
+  have hspec := hcorr (fun _ _ =&gt; 1) (fun _ _ =&gt; 1) (fun _ _ =&gt; 0) (fun _ =&gt; zeroVec)
+    i hi nb hnb ⟨0, by omega⟩
+  have hunc := exec_vram_unchanged_of_not_written P
+    ⟨fun _ =&gt; zeroVec, initVram M Kb Nb (fun _ _ =&gt; 1) (fun _ _ =&gt; 1) (fun _ _ =&gt; 0)⟩
+    (slotC M Kb Nb i nb) hnot
+  rw [hunc] at hspec
+  simp [initVram_slotC _ _ _ hi hnb, dotRowCol_ones] at hspec
+  omega
+
+/-- Every functionally correct GEMM program must execute at least `M * Nb` `write4`s. -/
+theorem write_lower_bound {M Kb Nb : Nat} {P : List Instr}
+    (hcorr : CorrectGEMM M Kb Nb P) (hKb : 1 ≤ Kb) :
+    M * Nb ≤ countWrite P := by
+  let S := rangeFrom (M * Kb + (4 * Kb) * Nb) (M * Nb)
+  have hsub : ∀ addr ∈ S, addr ∈ writeAddrs P := by
+    intro addr haddr
+    have ⟨hge, hlt⟩ := mem_rangeFrom.mp haddr
+    have hposNb : 0 &lt; Nb := by
+      cases Nb with
+      | zero =&gt; simp at hlt; omega
+      | succ n =&gt; omega
+    let off := addr - (M * Kb + (4 * Kb) * Nb)
+    let i := off / Nb
+    let nb := off % Nb
+    have hoff_lt : off &lt; M * Nb := by omega
+    have hi : i &lt; M := (Nat.div_lt_iff_lt_mul hposNb).mpr hoff_lt
+    have hnb : nb &lt; Nb := Nat.mod_lt off hposNb
+    have heq : slotC M Kb Nb i nb = addr := by
+      unfold slotC
+      have hdm := Nat.div_add_mod off Nb
+      rw [Nat.mul_comm Nb (off / Nb)] at hdm
+      dsimp only [i, nb]
+      omega
+    rw [← heq]
+    exact slotC_mem_writeAddrs hcorr hKb hi hnb
+  have hle := nodup_length_le_of_subset S (writeAddrs P) (rangeFrom_nodup _ _) hsub
+  rw [rangeFrom_length, writeAddrs_length] at hle
+  exact hle
+
+/-! ### Part 2: Load Lower Bound (`totalSlots M Kb Nb ≤ countLoad P`) -/
+
+theorem exec_indep_of_not_loaded (P : List Instr) (addr : Nat) (h : addr ∉ loadAddrs P) :
+    ∀ s1 s2 : State,
+      s1.regs = s2.regs →
+      (∀ a, a ≠ addr → s1.vram a = s2.vram a) →
+      (exec P s1).regs = (exec P s2).regs ∧
+      (∀ a, a ≠ addr → (exec P s1).vram a = (exec P s2).vram a) ∧
+      (addr ∈ writeAddrs P → (exec P s1).vram addr = (exec P s2).vram addr) := by
+  induction P with
+  | nil =&gt;
+    intro s1 s2 hr hv
+    exact ⟨hr, hv, fun hw =&gt; absurd hw (by simp [writeAddrs])⟩
+  | cons ins P ih =&gt;
+    intro s1 s2 hr hv
+    cases ins with
+    | load4 dst a =&gt;
+      simp [loadAddrs] at h
+      have hne : a ≠ addr := fun heq =&gt; h.1 heq.symm
+      have hr&#x27; : (step s1 (.load4 dst a)).regs = (step s2 (.load4 dst a)).regs := by
+        funext r
+        simp [step, setFn]
+        by_cases hrd : r = dst
+        · simp [hrd, hv a hne]
+        · simp [hrd, congrFun hr r]
+      have hv&#x27; : ∀ x, x ≠ addr → (step s1 (.load4 dst a)).vram x = (step s2 (.load4 dst a)).vram x := hv
+      have ⟨r1, v1, w1⟩ := ih h.2 _ _ hr&#x27; hv&#x27;
+      exact ⟨r1, v1, fun hw =&gt; w1 (by simpa [writeAddrs] using hw)⟩
+    | write4 src a =&gt;
+      simp [loadAddrs] at h
+      have hv&#x27; : ∀ x, x ≠ addr → (step s1 (.write4 src a)).vram x = (step s2 (.write4 src a)).vram x := by
+        intro x hx
+        simp [step, setFn]
+        by_cases hxa : x = a
+        · simp [hxa, congrFun hr src]
+        · simp [hxa, hv x hx]
+      have ⟨r1, v1, w1⟩ := ih h (step s1 (.write4 src a)) (step s2 (.write4 src a)) hr hv&#x27;
+      refine ⟨by simpa only [exec_cons] using r1, by simpa only [exec_cons] using v1, fun hw =&gt; ?_⟩
+      simp [writeAddrs] at hw
+      simp only [exec_cons]
+      cases hw with
+      | inl heq =&gt;
+        by_cases hrest : addr ∈ writeAddrs P
+        · exact w1 hrest
+        · rw [exec_vram_unchanged_of_not_written P _ addr hrest,
+              exec_vram_unchanged_of_not_written P _ addr hrest]
+          simp [step, heq, congrFun hr src]
+      | inr hrest =&gt; exact w1 hrest
+    | fdot4 dst a b0 b1 b2 b3 =&gt;
+      simp [loadAddrs] at h
+      have hr&#x27; : (step s1 (.fdot4 dst a b0 b1 b2 b3)).regs = (step s2 (.fdot4 dst a b0 b1 b2 b3)).regs := by
+        simp [step, hr]
+      have ⟨r1, v1, w1⟩ := ih h _ _ hr&#x27; hv
+      exact ⟨r1, v1, fun hw =&gt; w1 (by simpa [writeAddrs] using hw)⟩
+
+/-- Helper: Kronecker delta on a pair of `Nat` indices. -/
+def delta2 (i0 k0 i k : Nat) : Nat :=
+  if i = i0 ∧ k = k0 then 1 else 0
+
+theorem dotRowCol_deltaA (i0 k0 i j K : Nat) (hk0 : k0 &lt; K) (hi : i = i0) :
+    dotRowCol (delta2 i0 k0) (fun _ _ =&gt; 1) i j K = 1 := by
+  subst hi
+  induction K with
+  | zero =&gt; omega
+  | succ k ih =&gt;
+    simp only [dotRowCol, delta2]
+    by_cases hk : k = k0
+    · rw [hk]
+      have hzero : ∀ m, m ≤ k0 → dotRowCol (delta2 i k0) (fun _ _ =&gt; 1) i j m = 0 := by
+        intro m hm
+        induction m with
+        | zero =&gt; rfl
+        | succ m ihm =&gt;
+          simp only [dotRowCol, delta2]
+          have : m ≠ k0 := by omega
+          simp [this, ihm (by omega)]
+      simp [hzero k0 (Nat.le_refl _)]
+    · have : k0 &lt; k := by omega
+      simp [hk, ih this]
+
+theorem dotRowCol_deltaB (k0 j0 i j K : Nat) (hk0 : k0 &lt; K) (hj : j = j0) :
+    dotRowCol (fun _ _ =&gt; 1) (delta2 k0 j0) i j K = 1 := by
+  subst hj
+  induction K with
+  | zero =&gt; omega
+  | succ k ih =&gt;
+    simp only [dotRowCol, delta2]
+    by_cases hk : k = k0
+    · rw [hk]
+      have hzero : ∀ m, m ≤ k0 → dotRowCol (fun _ _ =&gt; 1) (delta2 k0 j) i j m = 0 := by
+        intro m hm
+        induction m with
+        | zero =&gt; rfl
+        | succ m ihm =&gt;
+          simp only [dotRowCol, delta2]
+          have : m ≠ k0 := by omega
+          simp [this, ihm (by omega)]
+      simp [hzero k0 (Nat.le_refl _)]
+    · have : k0 &lt; k := by omega
+      simp [hk, ih this]
+
+theorem dotRowCol_zeroL (B : Nat → Nat → Nat) (i j K : Nat) :
+    dotRowCol (fun _ _ =&gt; 0) B i j K = 0 := by
+  induction K with
+  | zero =&gt; rfl
+  | succ k ih =&gt; simp [dotRowCol, ih]
+
+theorem dotRowCol_zeroR (A : Nat → Nat → Nat) (i j K : Nat) :
+    dotRowCol A (fun _ _ =&gt; 0) i j K = 0 := by
+  induction K with
+  | zero =&gt; rfl
+  | succ k ih =&gt; simp [dotRowCol, ih]
+
+theorem initVram_eq_except_slotA {M Kb Nb i0 kb0 : Nat}
+    (B C : Nat → Nat → Nat) (_hi0 : i0 &lt; M) (hkb0 : kb0 &lt; Kb)
+    {a : Nat} (ha : a ≠ slotA M Kb Nb i0 kb0) :
+    initVram M Kb Nb (fun _ _ =&gt; 0) B C a =
+      initVram M Kb Nb (delta2 i0 (4 * kb0)) B C a := by
+  unfold initVram
+  split
+  · rename_i hlt
+    funext l
+    simp only [delta2]
+    split
+    · rename_i heq
+      have hpos : 0 &lt; Kb := by omega
+      have hdm := Nat.div_add_mod a Kb
+      rw [Nat.mul_comm] at hdm
+      have : a = slotA M Kb Nb i0 kb0 := by
+        unfold slotA
+        have hkb_eq : a % Kb = kb0 := by omega
+        rw [← heq.1, ← hkb_eq]
+        have hdm := Nat.div_add_mod a Kb
+        rw [Nat.mul_comm Kb (a / Kb)] at hdm
+        exact hdm.symm
+      exact absurd this ha
+    · rfl
+  · rfl
+
+theorem initVram_eq_except_slotB {M Kb Nb k0 nb0 : Nat}
+    (A C : Nat → Nat → Nat) (_hk0 : k0 &lt; 4 * Kb) (hnb0 : nb0 &lt; Nb)
+    {a : Nat} (ha : a ≠ slotB M Kb Nb k0 nb0) :
+    initVram M Kb Nb A (fun _ _ =&gt; 0) C a =
+      initVram M Kb Nb A (delta2 k0 (4 * nb0)) C a := by
+  unfold initVram
+  split
+  · rfl
+  · rename_i hnotA
+    split
+    · rename_i hlt
+      funext l
+      simp only [delta2]
+      split
+      · rename_i heq
+        have hpos : 0 &lt; Nb := by omega
+        have hdm := Nat.div_add_mod (a - M * Kb) Nb
+        rw [Nat.mul_comm Nb ((a - M * Kb) / Nb)] at hdm
+        have hnb_eq : (a - M * Kb) % Nb = nb0 := by omega
+        have : a = slotB M Kb Nb k0 nb0 := by
+          unfold slotB
+          rw [← heq.1, ← hnb_eq]
+          omega
+        exact absurd this ha
+      · rfl
+    · rfl
+
+theorem initVram_eq_except_slotC {M Kb Nb i0 nb0 : Nat}
+    (A B : Nat → Nat → Nat) (_hi0 : i0 &lt; M) (hnb0 : nb0 &lt; Nb)
+    {a : Nat} (ha : a ≠ slotC M Kb Nb i0 nb0) :
+    initVram M Kb Nb A B (fun _ _ =&gt; 0) a =
+      initVram M Kb Nb A B (delta2 i0 (4 * nb0)) a := by
+  unfold initVram
+  split
+  · rfl
+  · split
+    · rfl
+    · rename_i hnotA hnotB
+      split
+      · rename_i hlt
+        funext l
+        simp only [delta2]
+        split
+        · rename_i heq
+          have hpos : 0 &lt; Nb := by omega
+          have hdm := Nat.div_add_mod (a - (M * Kb + (4 * Kb) * Nb)) Nb
+          rw [Nat.mul_comm Nb ((a - (M * Kb + (4 * Kb) * Nb)) / Nb)] at hdm
+          have hnb_eq : (a - (M * Kb + (4 * Kb) * Nb)) % Nb = nb0 := by omega
+          have : a = slotC M Kb Nb i0 nb0 := by
+            unfold slotC
+            rw [← heq.1, ← hnb_eq]
+            omega
+          exact absurd this ha
+        · rfl
+      · rfl
+
+/-- Every functionally correct GEMM program must load every chunk of `A`, `B`, and `C`
+    at least once (`M*Kb + 4*Kb*Nb + M*Nb ≤ countLoad P`). -/
+theorem load_lower_bound {M Kb Nb : Nat} {P : List Instr}
+    (hcorr : CorrectGEMM M Kb Nb P) (hM : 1 ≤ M) (hKb : 1 ≤ Kb) (hNb : 1 ≤ Nb) :
+    totalSlots M Kb Nb ≤ countLoad P := by
+  let S := rangeFrom 0 (totalSlots M Kb Nb)
+  have hsub : ∀ addr ∈ S, addr ∈ loadAddrs P := by
+    intro addr haddr
+    have ⟨_, hlt⟩ := mem_rangeFrom.mp haddr
+    apply Classical.byContradiction
+    intro hnot
+    by_cases hA : addr &lt; M * Kb
+    · -- Case A: `addr = slotA i0 kb0`
+      let i0 := addr / Kb
+      let kb0 := addr % Kb
+      have hposKb : 0 &lt; Kb := by omega
+      have hi0 : i0 &lt; M := (Nat.div_lt_iff_lt_mul hposKb).mpr hA
+      have hkb0 : kb0 &lt; Kb := Nat.mod_lt addr hposKb
+      have heq : addr = slotA M Kb Nb i0 kb0 := by
+        unfold slotA
+        have hdm := Nat.div_add_mod addr Kb
+        rw [Nat.mul_comm Kb (addr / Kb)] at hdm
+        dsimp only [i0, kb0]
+        exact hdm.symm
+      let s1 : State := ⟨fun _ =&gt; zeroVec, initVram M Kb Nb (fun _ _ =&gt; 0) (fun _ _ =&gt; 1) (fun _ _ =&gt; 0)⟩
+      let s2 : State := ⟨fun _ =&gt; zeroVec, initVram M Kb Nb (delta2 i0 (4 * kb0)) (fun _ _ =&gt; 1) (fun _ _ =&gt; 0)⟩
+      have hind := (exec_indep_of_not_loaded P addr hnot s1 s2 rfl
+        (fun a ha =&gt; initVram_eq_except_slotA (fun _ _ =&gt; 1) (fun _ _ =&gt; 0) hi0 hkb0 (heq ▸ ha))).2.1
+      have hne : slotC M Kb Nb i0 0 ≠ addr := by
+        rw [heq]
+        exact (slotA_ne_slotC hi0 hkb0 hi0 (by omega)).symm
+      have hv_eq := congrFun (hind (slotC M Kb Nb i0 0) hne) ⟨0, by omega⟩
+      have h1 := hcorr (fun _ _ =&gt; 0) (fun _ _ =&gt; 1) (fun _ _ =&gt; 0) (fun _ =&gt; zeroVec) i0 hi0 0 (by omega) ⟨0, by omega⟩
+      have h2 := hcorr (delta2 i0 (4 * kb0)) (fun _ _ =&gt; 1) (fun _ _ =&gt; 0) (fun _ =&gt; zeroVec) i0 hi0 0 (by omega) ⟨0, by omega⟩
+      rw [dotRowCol_zeroL] at h1
+      rw [dotRowCol_deltaA i0 (4 * kb0) i0 _ (4 * Kb) (by omega) rfl] at h2
+      dsimp only [s1, s2] at hv_eq
+      omega
+    · by_cases hB : addr &lt; M * Kb + (4 * Kb) * Nb
+      · -- Case B: `addr = slotB k0 nb0`
+        let off := addr - M * Kb
+        let k0 := off / Nb
+        let nb0 := off % Nb
+        have hposNb : 0 &lt; Nb := by omega
+        have hk0 : k0 &lt; 4 * Kb := (Nat.div_lt_iff_lt_mul hposNb).mpr (by omega)
+        have hnb0 : nb0 &lt; Nb := Nat.mod_lt off hposNb
+        have heq : addr = slotB M Kb Nb k0 nb0 := by
+          unfold slotB
+          have hdm := Nat.div_add_mod off Nb
+          rw [Nat.mul_comm Nb (off / Nb)] at hdm
+          dsimp only [k0, nb0]
+          omega
+        let s1 : State := ⟨fun _ =&gt; zeroVec, initVram M Kb Nb (fun _ _ =&gt; 1) (fun _ _ =&gt; 0) (fun _ _ =&gt; 0)⟩
+        let s2 : State := ⟨fun _ =&gt; zeroVec, initVram M Kb Nb (fun _ _ =&gt; 1) (delta2 k0 (4 * nb0)) (fun _ _ =&gt; 0)⟩
+        have hind := (exec_indep_of_not_loaded P addr hnot s1 s2 rfl
+          (fun a ha =&gt; initVram_eq_except_slotB (fun _ _ =&gt; 1) (fun _ _ =&gt; 0) hk0 hnb0 (heq ▸ ha))).2.1
+        have hne : slotC M Kb Nb 0 nb0 ≠ addr := by
+          rw [heq]
+          exact (slotB_ne_slotC hk0 hnb0 (by omega) hnb0).symm
+        have hv_eq := congrFun (hind (slotC M Kb Nb 0 nb0) hne) ⟨0, by omega⟩
+        have h1 := hcorr (fun _ _ =&gt; 1) (fun _ _ =&gt; 0) (fun _ _ =&gt; 0) (fun _ =&gt; zeroVec) 0 (by omega) nb0 hnb0 ⟨0, by omega⟩
+        have h2 := hcorr (fun _ _ =&gt; 1) (delta2 k0 (4 * nb0)) (fun _ _ =&gt; 0) (fun _ =&gt; zeroVec) 0 (by omega) nb0 hnb0 ⟨0, by omega⟩
+        rw [dotRowCol_zeroR] at h1
+        rw [show (4 * nb0 + (⟨0, by omega⟩ : Fin 4).val) = 4 * nb0 by rfl,
+            dotRowCol_deltaB k0 (4 * nb0) 0 (4 * nb0) (4 * Kb) hk0 rfl] at h2
+        dsimp only [s1, s2] at hv_eq
+        omega
+      · -- Case C: `addr = slotC i0 nb0`
+        let off := addr - (M * Kb + (4 * Kb) * Nb)
+        let i0 := off / Nb
+        let nb0 := off % Nb
+        have hposNb : 0 &lt; Nb := by omega
+        have hi0 : i0 &lt; M := (Nat.div_lt_iff_lt_mul hposNb).mpr (by unfold totalSlots at hlt; omega)
+        have hnb0 : nb0 &lt; Nb := Nat.mod_lt off hposNb
+        have heq : addr = slotC M Kb Nb i0 nb0 := by
+          unfold slotC
+          have hdm := Nat.div_add_mod off Nb
+          rw [Nat.mul_comm Nb (off / Nb)] at hdm
+          dsimp only [i0, nb0]
+          omega
+        let s1 : State := ⟨fun _ =&gt; zeroVec, initVram M Kb Nb (fun _ _ =&gt; 0) (fun _ _ =&gt; 0) (fun _ _ =&gt; 0)⟩
+        let s2 : State := ⟨fun _ =&gt; zeroVec, initVram M Kb Nb (fun _ _ =&gt; 0) (fun _ _ =&gt; 0) (delta2 i0 (4 * nb0))⟩
+        have hw : addr ∈ writeAddrs P := by
+          rw [heq]; exact slotC_mem_writeAddrs hcorr hKb hi0 hnb0
+        have hind := (exec_indep_of_not_loaded P addr hnot s1 s2 rfl
+          (fun a ha =&gt; initVram_eq_except_slotC (fun _ _ =&gt; 0) (fun _ _ =&gt; 0) hi0 hnb0 (heq ▸ ha))).2.2 hw
+        have hv_eq := congrFun hind 0
+        have h1 := hcorr (fun _ _ =&gt; 0) (fun _ _ =&gt; 0) (fun _ _ =&gt; 0) (fun _ =&gt; zeroVec) i0 hi0 nb0 hnb0 0
+        have h2 := hcorr (fun _ _ =&gt; 0) (fun _ _ =&gt; 0) (delta2 i0 (4 * nb0)) (fun _ =&gt; zeroVec) i0 hi0 nb0 hnb0 0
+        rw [dotRowCol_zeroL] at h1 h2
+        rw [← heq] at h1 h2
+        simp [delta2] at h1 h2
+        dsimp only [s1, s2] at hv_eq
+        rw [h1, h2] at hv_eq
+        omega
+  have hle := nodup_length_le_of_subset S (loadAddrs P) (rangeFrom_nodup _ _) hsub
+  rw [rangeFrom_length, loadAddrs_length] at hle
+  exact hle
+
+/-! ### Part 3: Compute (`fdot4`) Lower Bound (`M * Kb * Nb ≤ countFdot P`) -/
+
+/-- A bivariate `Nat` polynomial with explicit linear (`cx, cy`), bilinear (`cxy`),
+    and monotone quadratic-or-higher remainder terms (`x²*pxx + y²*pyy`). -/
+structure Tracked where
+  val : Nat → Nat → Nat
+  cx  : Nat
+  cy  : Nat
+  cxy : Nat
+  pxx : Nat → Nat → Nat
+  pyy : Nat → Nat → Nat
+  pxx_mono : ∀ {x1 x2 y1 y2}, x1 ≤ x2 → y1 ≤ y2 → pxx x1 y1 ≤ pxx x2 y2
+  pyy_mono : ∀ {x1 x2 y1 y2}, x1 ≤ x2 → y1 ≤ y2 → pyy x1 y1 ≤ pyy x2 y2
+  eq  : ∀ x y, val x y = cx * x + cy * y + cxy * x * y + x * x * pxx x y + y * y * pyy x y
+
+def Tracked.zero : Tracked where
+  val _ _ := 0
+  cx := 0; cy := 0; cxy := 0
+  pxx _ _ := 0; pyy _ _ := 0
+  pxx_mono _ _ := Nat.le_refl _
+  pyy_mono _ _ := Nat.le_refl _
+  eq _ _ := by simp
+
+def Tracked.varX : Tracked where
+  val x _ := x
+  cx := 1; cy := 0; cxy := 0
+  pxx _ _ := 0; pyy _ _ := 0
+  pxx_mono _ _ := Nat.le_refl _
+  pyy_mono _ _ := Nat.le_refl _
+  eq _ _ := by simp
+
+def Tracked.varY : Tracked where
+  val _ y := y
+  cx := 0; cy := 1; cxy := 0
+  pxx _ _ := 0; pyy _ _ := 0
+  pxx_mono _ _ := Nat.le_refl _
+  pyy_mono _ _ := Nat.le_refl _
+  eq _ _ := by simp
+
+private theorem tracked_val_mono (t : Tracked) {x1 x2 y1 y2 : Nat}
+    (hx : x1 ≤ x2) (hy : y1 ≤ y2) :
+    t.val x1 y1 ≤ t.val x2 y2 := by
+  rw [t.eq x1 y1, t.eq x2 y2]
+  have h1 : t.cx * x1 ≤ t.cx * x2 := Nat.mul_le_mul_left _ hx
+  have h2 : t.cy * y1 ≤ t.cy * y2 := Nat.mul_le_mul_left _ hy
+  have h3 : t.cxy * x1 * y1 ≤ t.cxy * x2 * y2 :=
+    Nat.mul_le_mul (Nat.mul_le_mul_left _ hx) hy
+  have h4 : x1 * x1 * t.pxx x1 y1 ≤ x2 * x2 * t.pxx x2 y2 :=
+    Nat.mul_le_mul (Nat.mul_le_mul hx hx) (t.pxx_mono hx hy)
+  have h5 : y1 * y1 * t.pyy x1 y1 ≤ y2 * y2 * t.pyy x2 y2 :=
+    Nat.mul_le_mul (Nat.mul_le_mul hy hy) (t.pyy_mono hx hy)
+  omega
+
+def Tracked.add (t1 t2 : Tracked) : Tracked where
+  val x y := t1.val x y + t2.val x y
+  cx := t1.cx + t2.cx
+  cy := t1.cy + t2.cy
+  cxy := t1.cxy + t2.cxy
+  pxx x y := t1.pxx x y + t2.pxx x y
+  pyy x y := t1.pyy x y + t2.pyy x y
+  pxx_mono hx hy := Nat.add_le_add (t1.pxx_mono hx hy) (t2.pxx_mono hx hy)
+  pyy_mono hx hy := Nat.add_le_add (t1.pyy_mono hx hy) (t2.pyy_mono hx hy)
+  eq x y := by
+    rw [t1.eq x y, t2.eq x y]
+    simp only [Nat.add_mul, Nat.mul_add]
+    omega
+
+def Tracked.mul (t1 t2 : Tracked) : Tracked where
+  val x y := t1.val x y * t2.val x y
+  cx := 0
+  cy := 0
+  cxy := t1.cx * t2.cy + t1.cy * t2.cx
+  pxx x y :=
+    t1.cx * t2.cx
+      + (t1.cx * t2.cxy + t1.cxy * t2.cx) * y
+      + t1.cxy * t2.cxy * y * y
+      + t1.pxx x y * t2.val x y
+      + (t1.cx * x + t1.cy * y + t1.cxy * x * y + y * y * t1.pyy x y) * t2.pxx x y
+  pyy x y :=
+    t1.cy * t2.cy
+      + (t1.cy * t2.cxy + t1.cxy * t2.cy) * x
+      + t1.pyy x y * (t2.cx * x + t2.cy * y + t2.cxy * x * y + y * y * t2.pyy x y)
+      + (t1.cx * x + t1.cy * y + t1.cxy * x * y) * t2.pyy x y
+  pxx_mono := by
+    intro x1 x2 y1 y2 hx hy
+    refine Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.le_refl _) ?_) ?_) ?_) ?_
+    · exact Nat.mul_le_mul_left _ hy
+    · exact Nat.mul_le_mul (Nat.mul_le_mul_left _ hy) hy
+    · exact Nat.mul_le_mul (t1.pxx_mono hx hy) (tracked_val_mono t2 hx hy)
+    · have hl : t1.cx * x1 + t1.cy * y1 + t1.cxy * x1 * y1 + y1 * y1 * t1.pyy x1 y1 ≤
+                t1.cx * x2 + t1.cy * y2 + t1.cxy * x2 * y2 + y2 * y2 * t1.pyy x2 y2 := by
+        have h1 := Nat.mul_le_mul_left t1.cx hx
+        have h2 := Nat.mul_le_mul_left t1.cy hy
+        have h3 := Nat.mul_le_mul (Nat.mul_le_mul_left t1.cxy hx) hy
+        have h4 := Nat.mul_le_mul (Nat.mul_le_mul hy hy) (t1.pyy_mono hx hy)
+        omega
+      exact Nat.mul_le_mul hl (t2.pxx_mono hx hy)
+  pyy_mono := by
+    intro x1 x2 y1 y2 hx hy
+    refine Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.le_refl _) ?_) ?_) ?_
+    · exact Nat.mul_le_mul_left _ hx
+    · have hr : t2.cx * x1 + t2.cy * y1 + t2.cxy * x1 * y1 + y1 * y1 * t2.pyy x1 y1 ≤
+                t2.cx * x2 + t2.cy * y2 + t2.cxy * x2 * y2 + y2 * y2 * t2.pyy x2 y2 := by
+        have h1 := Nat.mul_le_mul_left t2.cx hx
+        have h2 := Nat.mul_le_mul_left t2.cy hy
+        have h3 := Nat.mul_le_mul (Nat.mul_le_mul_left t2.cxy hx) hy
+        have h4 := Nat.mul_le_mul (Nat.mul_le_mul hy hy) (t2.pyy_mono hx hy)
+        omega
+      exact Nat.mul_le_mul (t1.pyy_mono hx hy) hr
+    · have hl : t1.cx * x1 + t1.cy * y1 + t1.cxy * x1 * y1 ≤
+                t1.cx * x2 + t1.cy * y2 + t1.cxy * x2 * y2 := by
+        have h1 := Nat.mul_le_mul_left t1.cx hx
+        have h2 := Nat.mul_le_mul_left t1.cy hy
+        have h3 := Nat.mul_le_mul (Nat.mul_le_mul_left t1.cxy hx) hy
+        omega
+      exact Nat.mul_le_mul hl (t2.pyy_mono hx hy)
+  eq x y := by
+    let L1 := t1.cx * x + t1.cy * y + t1.cxy * x * y
+    let L2 := t2.cx * x + t2.cy * y + t2.cxy * x * y
+    let P1 := t1.pxx x y
+    let Q1 := t1.pyy x y
+    let P2 := t2.pxx x y
+    let Q2 := t2.pyy x y
+    have h1 : t1.val x y = L1 + x * x * P1 + y * y * Q1 := t1.eq x y
+    have h2 : t2.val x y = L2 + x * x * P2 + y * y * Q2 := t2.eq x y
+    have hsplit : (L1 + x * x * P1 + y * y * Q1) * t2.val x y =
+        L1 * L2
+          + x * x * (P1 * t2.val x y + (L1 + y * y * Q1) * P2)
+          + y * y * (Q1 * (L2 + y * y * Q2) + L1 * Q2) := by
+      rw [Nat.add_mul (L1 + x * x * P1) (y * y * Q1),
+          Nat.add_mul L1 (x * x * P1)]
+      have hterm1 : L1 * t2.val x y = L1 * L2 + x * x * (L1 * P2) + y * y * (L1 * Q2) := by
+        rw [h2]
+        simp only [Nat.mul_add]
+        ac_rfl
+      have hterm3 : y * y * Q1 * t2.val x y =
+          y * y * (Q1 * (L2 + y * y * Q2)) + x * x * (y * y * Q1 * P2) := by
+        rw [h2]
+        simp only [Nat.mul_add]
+        ac_rfl
+      rw [hterm1, hterm3]
+      simp only [Nat.mul_add, Nat.add_mul]
+      ac_rfl
+    have hL : L1 * L2 =
+        (t1.cx * t2.cy + t1.cy * t2.cx) * x * y
+          + x * x * (t1.cx * t2.cx + (t1.cx * t2.cxy + t1.cxy * t2.cx) * y + t1.cxy * t2.cxy * y * y)
+          + y * y * (t1.cy * t2.cy + (t1.cy * t2.cxy + t1.cxy * t2.cy) * x) := by
+      dsimp only [L1, L2]
+      simp only [Nat.add_mul, Nat.mul_add]
+      ac_rfl
+    rw [h1, hsplit, hL]
+    dsimp only [L1, L2, P1, Q1, P2, Q2]
+    simp only [Nat.mul_add, Nat.add_mul, Nat.zero_mul, Nat.zero_add]
+    ac_rfl
+
+/-- Uniqueness lemma: if a `Tracked` polynomial equals `x * y` for all `x, y : Nat`,
+    then its bilinear coefficient `cxy` MUST equal `1` (hence `0 &lt; cxy`). -/
+theorem tracked_eq_xy_implies_cxy_eq_one (t : Tracked) (h : ∀ x y, t.val x y = x * y) :
+    t.cxy = 1 := by
+  have h10 := h 1 0; rw [t.eq] at h10
+  have h01 := h 0 1; rw [t.eq] at h01
+  have h21 := h 2 1; rw [t.eq] at h21
+  have h12 := h 1 2; rw [t.eq] at h12
+  have h11 := h 1 1; rw [t.eq] at h11
+  simp at h10 h01 h21 h12 h11
+  have hpxx0 : t.pxx 2 1 = 0 := by omega
+  have hpyy0 : t.pyy 1 2 = 0 := by omega
+  have hpxx11 : t.pxx 1 1 = 0 := Nat.eq_zero_of_le_zero (hpxx0 ▸ t.pxx_mono (by omega) (by omega))
+  have hpyy11 : t.pyy 1 1 = 0 := Nat.eq_zero_of_le_zero (hpyy0 ▸ t.pyy_mono (by omega) (by omega))
+  omega
+
+/-- Symbolic tag identifying whether a lane holds a pure degree-1 input variable. -/
+inductive Var where
+  | a (i k : Nat)
+  | b (k j : Nat)
+  | c (i j : Nat)
+  deriving Repr, DecidableEq
+
+/-- Symbolic state tracking pure degree-1 input variables across loads/writes.
+    Notice `fdot4` can ONLY produce degree ≥ 2 terms from operands, so it leaves
+    degree-1 tags unchanged! -/
+structure SymState where
+  regs : Nat → Fin 4 → Option Var
+  vram : Nat → Fin 4 → Option Var
+
+def initSymVram (M Kb Nb : Nat) : Nat → Fin 4 → Option Var :=
+  fun addr =&gt;
+    if addr &lt; M * Kb then
+      let i := addr / Kb
+      let kb := addr % Kb
+      fun l =&gt; some (.a i (4 * kb + l.val))
+    else if addr &lt; M * Kb + (4 * Kb) * Nb then
+      let off := addr - M * Kb
+      let k := off / Nb
+      let nb := off % Nb
+      fun l =&gt; some (.b k (4 * nb + l.val))
+    else if addr &lt; totalSlots M Kb Nb then
+      let off := addr - (M * Kb + (4 * Kb) * Nb)
+      let i := off / Nb
+      let nb := off % Nb
+      fun l =&gt; some (.c i (4 * nb + l.val))
+    else
+      fun _ =&gt; none
+
+def initSymState (M Kb Nb : Nat) : SymState :=
+  ⟨fun _ _ =&gt; none, initSymVram M Kb Nb⟩
+
+def symStep (s : SymState) : Instr → SymState
+  | .load4 dst addr =&gt;
+    { s with regs := setFn s.regs dst (s.vram addr) }
+  | .write4 src addr =&gt;
+    { s with vram := setFn s.vram addr (s.regs src) }
+  | .fdot4 _ _ _ _ _ _ =&gt; s
+
+/-- Extract the product triple `(i, j, k)` if `(va, vb)` pairs `A[i,k]` with `B[k,j]`. -/
+def matchPair (va vb : Option Var) : Option (Nat × Nat × Nat) :=
+  match va, vb with
+  | some (.a i k1), some (.b k2 j) =&gt; if k1 = k2 then some (i, j, k1) else none
+  | some (.b k1 j), some (.a i k2) =&gt; if k1 = k2 then some (i, j, k1) else none
+  | _, _ =&gt; none
+
+/-- Triples emitted by one `(l, t)` pair inside `fdot4`. -/
+def pairTriples (va vb : Option Var) : List (Nat × Nat × Nat) :=
+  match matchPair va vb with
+  | some tr =&gt; [tr]
+  | none =&gt; []
+
+theorem pairTriples_length_le_one (va vb : Option Var) :
+    (pairTriples va vb).length ≤ 1 := by
+  unfold pairTriples
+  cases matchPair va vb &lt;;&gt; simp
+
+/-- Exact list of product triples `(i, j, k)` producible by a single `fdot4` instruction
+    in symbolic state `s` (at most `4 × 4 = 16` triples). -/
+def fdotTriples (s : SymState) (a b0 b1 b2 b3 : Nat) : List (Nat × Nat × Nat) :=
+  let va := s.regs a
+  let vb := fun t =&gt; s.regs (bReg b0 b1 b2 b3 t)
+  pairTriples (va ⟨0, by omega⟩) (vb ⟨0, by omega⟩ ⟨0, by omega⟩)
+  ++ pairTriples (va ⟨1, by omega⟩) (vb ⟨1, by omega⟩ ⟨0, by omega⟩)
+  ++ pairTriples (va ⟨2, by omega⟩) (vb ⟨2, by omega⟩ ⟨0, by omega⟩)
+  ++ pairTriples (va ⟨3, by omega⟩) (vb ⟨3, by omega⟩ ⟨0, by omega⟩)
+  ++ pairTriples (va ⟨0, by omega⟩) (vb ⟨0, by omega⟩ ⟨1, by omega⟩)
+  ++ pairTriples (va ⟨1, by omega⟩) (vb ⟨1, by omega⟩ ⟨1, by omega⟩)
+  ++ pairTriples (va ⟨2, by omega⟩) (vb ⟨2, by omega⟩ ⟨1, by omega⟩)
+  ++ pairTriples (va ⟨3, by omega⟩) (vb ⟨3, by omega⟩ ⟨1, by omega⟩)
+  ++ pairTriples (va ⟨0, by omega⟩) (vb ⟨0, by omega⟩ ⟨2, by omega⟩)
+  ++ pairTriples (va ⟨1, by omega⟩) (vb ⟨1, by omega⟩ ⟨2, by omega⟩)
+  ++ pairTriples (va ⟨2, by omega⟩) (vb ⟨2, by omega⟩ ⟨2, by omega⟩)
+  ++ pairTriples (va ⟨3, by omega⟩) (vb ⟨3, by omega⟩ ⟨2, by omega⟩)
+  ++ pairTriples (va ⟨0, by omega⟩) (vb ⟨0, by omega⟩ ⟨3, by omega⟩)
+  ++ pairTriples (va ⟨1, by omega⟩) (vb ⟨1, by omega⟩ ⟨3, by omega⟩)
+  ++ pairTriples (va ⟨2, by omega⟩) (vb ⟨2, by omega⟩ ⟨3, by omega⟩)
+  ++ pairTriples (va ⟨3, by omega⟩) (vb ⟨3, by omega⟩ ⟨3, by omega⟩)
+
+theorem fdotTriples_length_le_16 (s : SymState) (a b0 b1 b2 b3 : Nat) :
+    (fdotTriples s a b0 b1 b2 b3).length ≤ 16 := by
+  unfold fdotTriples
+  simp only [List.length_append]
+  have h00 := pairTriples_length_le_one (s.regs a ⟨0, by omega⟩) (s.regs b0 ⟨0, by omega⟩)
+  have h10 := pairTriples_length_le_one (s.regs a ⟨1, by omega⟩) (s.regs b1 ⟨0, by omega⟩)
+  have h20 := pairTriples_length_le_one (s.regs a ⟨2, by omega⟩) (s.regs b2 ⟨0, by omega⟩)
+  have h30 := pairTriples_length_le_one (s.regs a ⟨3, by omega⟩) (s.regs b3 ⟨0, by omega⟩)
+  have h01 := pairTriples_length_le_one (s.regs a ⟨0, by omega⟩) (s.regs b0 ⟨1, by omega⟩)
+  have h11 := pairTriples_length_le_one (s.regs a ⟨1, by omega⟩) (s.regs b1 ⟨1, by omega⟩)
+  have h21 := pairTriples_length_le_one (s.regs a ⟨2, by omega⟩) (s.regs b2 ⟨1, by omega⟩)
+  have h31 := pairTriples_length_le_one (s.regs a ⟨3, by omega⟩) (s.regs b3 ⟨1, by omega⟩)
+  have h02 := pairTriples_length_le_one (s.regs a ⟨0, by omega⟩) (s.regs b0 ⟨2, by omega⟩)
+  have h12 := pairTriples_length_le_one (s.regs a ⟨1, by omega⟩) (s.regs b1 ⟨2, by omega⟩)
+  have h22 := pairTriples_length_le_one (s.regs a ⟨2, by omega⟩) (s.regs b2 ⟨2, by omega⟩)
+  have h32 := pairTriples_length_le_one (s.regs a ⟨3, by omega⟩) (s.regs b3 ⟨2, by omega⟩)
+  have h03 := pairTriples_length_le_one (s.regs a ⟨0, by omega⟩) (s.regs b0 ⟨3, by omega⟩)
+  have h13 := pairTriples_length_le_one (s.regs a ⟨1, by omega⟩) (s.regs b1 ⟨3, by omega⟩)
+  have h23 := pairTriples_length_le_one (s.regs a ⟨2, by omega⟩) (s.regs b2 ⟨3, by omega⟩)
+  have h33 := pairTriples_length_le_one (s.regs a ⟨3, by omega⟩) (s.regs b3 ⟨3, by omega⟩)
+  dsimp only [bReg]
+  omega
+
+/-- Collect all `(i, j, k)` product triples emitted by executing `P` from symbolic state `s`. -/
+def producedTriplesAux : List Instr → SymState → List (Nat × Nat × Nat)
+  | [], _ =&gt; []
+  | .load4 dst addr :: P, s =&gt; producedTriplesAux P (symStep s (.load4 dst addr))
+  | .write4 src addr :: P, s =&gt; producedTriplesAux P (symStep s (.write4 src addr))
+  | .fdot4 _ a b0 b1 b2 b3 :: P, s =&gt;
+    fdotTriples s a b0 b1 b2 b3 ++ producedTriplesAux P s
+
+def producedTriples (M Kb Nb : Nat) (P : List Instr) : List (Nat × Nat × Nat) :=
+  producedTriplesAux P (initSymState M Kb Nb)
+
+theorem producedTriplesAux_length_le (P : List Instr) (s : SymState) :
+    (producedTriplesAux P s).length ≤ 16 * countFdot P := by
+  induction P generalizing s with
+  | nil =&gt; simp [producedTriplesAux, countFdot]
+  | cons ins P ih =&gt;
+    cases ins with
+    | load4 dst addr =&gt;
+      simp [producedTriplesAux, countFdot]
+      exact ih _
+    | write4 src addr =&gt;
+      simp [producedTriplesAux, countFdot]
+      exact ih _
+    | fdot4 dst a b0 b1 b2 b3 =&gt;
+      simp [producedTriplesAux, countFdot, List.length_append]
+      have h16 := fdotTriples_length_le_16 s a b0 b1 b2 b3
+      have hrest := ih s
+      omega
+
+theorem producedTriples_length_le (M Kb Nb : Nat) (P : List Instr) :
+    (producedTriples M Kb Nb P).length ≤ 16 * countFdot P :=
+  producedTriplesAux_length_le P (initSymState M Kb Nb)
+
+/-- Tracked invariant linking symbolic degree-1 tags, emitted triples, and polynomial values. -/
+def HasTracked (i0 j0 k0 : Nat) (T : List (Nat × Nat × Nat))
+    (tag : Option Var) (f : Nat → Nat → Nat) : Prop :=
+  ∃ t : Tracked,
+    (∀ x y, t.val x y = f x y) ∧
+    t.cx = (if tag = some (.a i0 k0) then 1 else 0) ∧
+    t.cy = (if tag = some (.b k0 j0) then 1 else 0) ∧
+    (0 &lt; t.cxy → (i0, j0, k0) ∈ T)
+
+private theorem hasTracked_weaken {i0 j0 k0 : Nat} {T1 T2 : List (Nat × Nat × Nat)}
+    {tag : Option Var} {f : Nat → Nat → Nat}
+    (hsub : ∀ x ∈ T1, x ∈ T2) (h : HasTracked i0 j0 k0 T1 tag f) :
+    HasTracked i0 j0 k0 T2 tag f := by
+  obtain ⟨t, hval, hcx, hcy, hcxy⟩ := h
+  exact ⟨t, hval, hcx, hcy, fun hpos =&gt; hsub _ (hcxy hpos)⟩
+
+private theorem mem_pairTriples_of_cxy_pos {i0 j0 k0 : Nat}
+    {va vb : Option Var}
+    (t1 t2 : Tracked)
+    (h1cx : t1.cx = if va = some (.a i0 k0) then 1 else 0)
+    (h1cy : t1.cy = if va = some (.b k0 j0) then 1 else 0)
+    (h2cx : t2.cx = if vb = some (.a i0 k0) then 1 else 0)
+    (h2cy : t2.cy = if vb = some (.b k0 j0) then 1 else 0)
+    (hpos : 0 &lt; (t1.mul t2).cxy) :
+    (i0, j0, k0) ∈ pairTriples va vb := by
+  dsimp only [Tracked.mul] at hpos
+  rw [h1cx, h1cy, h2cx, h2cy] at hpos
+  unfold pairTriples matchPair
+  by_cases hA1 : va = some (.a i0 k0)
+  · by_cases hB2 : vb = some (.b k0 j0)
+    · simp [hA1, hB2]
+    · simp [hA1, hB2] at hpos
+  · by_cases hB1 : va = some (.b k0 j0)
+    · by_cases hA2 : vb = some (.a i0 k0)
+      · simp [hB1, hA2]
+      · simp [hB1, hA2] at hpos
+    · simp [hA1, hB1] at hpos
+
+private theorem hasTracked_mul_add {i0 j0 k0 : Nat} {Told Tnew : List (Nat × Nat × Nat)}
+    {tagD tagA tagB : Option Var}
+    {fd fa fb : Nat → Nat → Nat}
+    (hd : HasTracked i0 j0 k0 Tnew tagD fd)
+    (ha : HasTracked i0 j0 k0 Told tagA fa)
+    (hb : HasTracked i0 j0 k0 Told tagB fb)
+    (hpair : ∀ x ∈ pairTriples tagA tagB, x ∈ Tnew) :
+    HasTracked i0 j0 k0 Tnew tagD (fun x y =&gt; fd x y + fa x y * fb x y) := by
+  obtain ⟨td, hdv, hdcx, hdcy, hdcxy⟩ := hd
+  obtain ⟨ta, hav, hacx, hacy, _⟩ := ha
+  obtain ⟨tb, hbv, hbcx, hbcy, _⟩ := hb
+  refine ⟨td.add (ta.mul tb), ?_, ?_, ?_, ?_⟩
+  · intro x y
+    change td.val x y + ta.val x y * tb.val x y = fd x y + fa x y * fb x y
+    rw [hdv, hav, hbv]
+  · change td.cx + 0 = _; rw [Nat.add_zero, hdcx]
+  · change td.cy + 0 = _; rw [Nat.add_zero, hdcy]
+  · intro hpos
+    change 0 &lt; td.cxy + (ta.mul tb).cxy at hpos
+    by_cases h1 : 0 &lt; td.cxy
+    · exact hdcxy h1
+    · have h2 : 0 &lt; (ta.mul tb).cxy := by omega
+      exact hpair _ (mem_pairTriples_of_cxy_pos ta tb hacx hacy hbcx hbcy h2)
+
+private theorem pairTriples_subset_fdotTriples (s : SymState) (a b0 b1 b2 b3 : Nat)
+    (t l : Fin 4) :
+    ∀ x ∈ pairTriples (s.regs a t) (s.regs (bReg b0 b1 b2 b3 t) l),
+      x ∈ fdotTriples s a b0 b1 b2 b3 := by
+  intro x hx
+  unfold fdotTriples
+  dsimp only
+  match t, l with
+  | ⟨0, _⟩, ⟨0, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl hx
+  | ⟨1, _⟩, ⟨0, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨2, _⟩, ⟨0, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨3, _⟩, ⟨0, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨0, _⟩, ⟨1, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨1, _⟩, ⟨1, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨2, _⟩, ⟨1, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨3, _⟩, ⟨1, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨0, _⟩, ⟨2, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨1, _⟩, ⟨2, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨2, _⟩, ⟨2, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨3, _⟩, ⟨2, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨0, _⟩, ⟨3, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨1, _⟩, ⟨3, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inl &lt;| Or.inr hx
+  | ⟨2, _⟩, ⟨3, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inl &lt;| Or.inr hx
+  | ⟨3, _⟩, ⟨3, _⟩ =&gt; simp only [bReg, List.mem_append] at hx ⊢; exact Or.inr hx
+
+private theorem exec_tracked_invariant (i0 j0 k0 : Nat) :
+    ∀ (P : List Instr) (sym : SymState) (T : List (Nat × Nat × Nat))
+      (st : Nat → Nat → State),
+      (∀ r l, HasTracked i0 j0 k0 T (sym.regs r l) (fun x y =&gt; (st x y).regs r l)) →
+      (∀ a l, HasTracked i0 j0 k0 T (sym.vram a l) (fun x y =&gt; (st x y).vram a l)) →
+      (∀ r l, HasTracked i0 j0 k0 (T ++ producedTriplesAux P sym)
+        ((P.foldl symStep sym).regs r l) (fun x y =&gt; (exec P (st x y)).regs r l)) ∧
+      (∀ a l, HasTracked i0 j0 k0 (T ++ producedTriplesAux P sym)
+        ((P.foldl symStep sym).vram a l) (fun x y =&gt; (exec P (st x y)).vram a l))
+  | [], sym, T, st, hr, hv =&gt; by
+    simp only [producedTriplesAux, List.append_nil, List.foldl_nil, exec_nil]
+    exact ⟨hr, hv⟩
+  | .load4 dst addr :: P, sym, T, st, hr, hv =&gt; by
+    simp only [producedTriplesAux, List.foldl_cons, exec_cons]
+    refine exec_tracked_invariant i0 j0 k0 P (symStep sym (.load4 dst addr)) T
+      (fun x y =&gt; step (st x y) (.load4 dst addr)) ?_ hv
+    intro r l
+    simp only [symStep, step, setFn]
+    by_cases heq : r = dst
+    · simp only [heq, ↓reduceIte]; exact hv addr l
+    · simp only [heq, ↓reduceIte]; exact hr r l
+  | .write4 src addr :: P, sym, T, st, hr, hv =&gt; by
+    simp only [producedTriplesAux, List.foldl_cons, exec_cons]
+    refine exec_tracked_invariant i0 j0 k0 P (symStep sym (.write4 src addr)) T
+      (fun x y =&gt; step (st x y) (.write4 src addr)) hr ?_
+    intro a l
+    simp only [symStep, step, setFn]
+    by_cases heq : a = addr
+    · simp only [heq, ↓reduceIte]; exact hr src l
+    · simp only [heq, ↓reduceIte]; exact hv a l
+  | .fdot4 dst a b0 b1 b2 b3 :: P, sym, T, st, hr, hv =&gt; by
+    let T&#x27; := T ++ fdotTriples sym a b0 b1 b2 b3
+    have hsubT : ∀ x ∈ T, x ∈ T&#x27; := fun x hx =&gt; List.mem_append_left _ hx
+    have hsubP : ∀ (t l : Fin 4), ∀ x ∈ pairTriples (sym.regs a t) (sym.regs (bReg b0 b1 b2 b3 t) l), x ∈ T&#x27; :=
+      fun t l x hx =&gt; List.mem_append_right _ (pairTriples_subset_fdotTriples sym a b0 b1 b2 b3 t l x hx)
+    have hr&#x27; : ∀ r l, HasTracked i0 j0 k0 T&#x27;
+        ((symStep sym (.fdot4 dst a b0 b1 b2 b3)).regs r l)
+        (fun x y =&gt; (step (st x y) (.fdot4 dst a b0 b1 b2 b3)).regs r l) := by
+      intro r l
+      simp only [symStep, step, setFn]
+      by_cases heq : r = dst
+      · simp only [heq, ↓reduceIte]
+        have h0 := hasTracked_weaken hsubT (hr dst l)
+        have h1 := hasTracked_mul_add h0 (hr a ⟨0, by omega⟩) (hr b0 l) (hsubP ⟨0, by omega⟩ l)
+        have h2 := hasTracked_mul_add h1 (hr a ⟨1, by omega⟩) (hr b1 l) (hsubP ⟨1, by omega⟩ l)
+        have h3 := hasTracked_mul_add h2 (hr a ⟨2, by omega⟩) (hr b2 l) (hsubP ⟨2, by omega⟩ l)
+        exact hasTracked_mul_add h3 (hr a ⟨3, by omega⟩) (hr b3 l) (hsubP ⟨3, by omega⟩ l)
+      · simp only [heq, ↓reduceIte]
+        exact hasTracked_weaken hsubT (hr r l)
+    have hv&#x27; : ∀ addr l, HasTracked i0 j0 k0 T&#x27;
+        ((symStep sym (.fdot4 dst a b0 b1 b2 b3)).vram addr l)
+        (fun x y =&gt; (step (st x y) (.fdot4 dst a b0 b1 b2 b3)).vram addr l) :=
+      fun addr l =&gt; hasTracked_weaken hsubT (hv addr l)
+    have hrec := exec_tracked_invariant i0 j0 k0 P sym T&#x27;
+      (fun x y =&gt; step (st x y) (.fdot4 dst a b0 b1 b2 b3)) hr&#x27; hv&#x27;
+    simpa only [producedTriplesAux, List.foldl_cons, exec_cons, symStep, List.append_assoc, T&#x27;] using hrec
+
+private def scaleDelta (i0 k0 v : Nat) (i k : Nat) : Nat :=
+  if i = i0 ∧ k = k0 then v else 0
+
+private theorem dotRowCol_scaleDelta (i0 j0 k0 x y K : Nat) (hk0 : k0 &lt; K) :
+    dotRowCol (scaleDelta i0 k0 x) (scaleDelta k0 j0 y) i0 j0 K = x * y := by
+  induction K with
+  | zero =&gt; omega
+  | succ k ih =&gt;
+    simp only [dotRowCol, scaleDelta]
+    by_cases hk : k = k0
+    · rw [hk]
+      have hzero : ∀ m, m ≤ k0 →
+          dotRowCol (scaleDelta i0 k0 x) (scaleDelta k0 j0 y) i0 j0 m = 0 := by
+        intro m hm
+        induction m with
+        | zero =&gt; rfl
+        | succ m ihm =&gt;
+          simp only [dotRowCol, scaleDelta]
+          have : m ≠ k0 := by omega
+          simp [this, ihm (by omega)]
+      simp [hzero k0 (Nat.le_refl _)]
+    · have : k0 &lt; k := by omega
+      simp [hk, ih this]
+
+theorem triple_mem_producedTriples {M Kb Nb : Nat} {P : List Instr}
+    (hcorr : CorrectGEMM M Kb Nb P)
+    {i0 j0 k0 : Nat} (hi0 : i0 &lt; M) (hj0 : j0 &lt; 4 * Nb) (hk0 : k0 &lt; 4 * Kb) :
+    (i0, j0, k0) ∈ producedTriples M Kb Nb P := by
+  let st : Nat → Nat → State :=
+    fun x y =&gt; ⟨fun _ =&gt; zeroVec, initVram M Kb Nb (scaleDelta i0 k0 x) (scaleDelta k0 j0 y) (fun _ _ =&gt; 0)⟩
+  have hregs0 : ∀ r l, HasTracked i0 j0 k0 [] ((initSymState M Kb Nb).regs r l)
+      (fun x y =&gt; (st x y).regs r l) := by
+    intro r l
+    refine ⟨Tracked.zero, fun _ _ =&gt; rfl, ?_, ?_, fun h =&gt; by simp [Tracked.zero] at h⟩ &lt;;&gt;
+      simp [initSymState, Tracked.zero]
+  have hvram0 : ∀ addr l, HasTracked i0 j0 k0 [] ((initSymState M Kb Nb).vram addr l)
+      (fun x y =&gt; (st x y).vram addr l) := by
+    intro addr l
+    dsimp only [initSymState, st]
+    unfold initSymVram initVram
+    split
+    · -- Slot A
+      simp only [scaleDelta]
+      by_cases heq : addr / Kb = i0 ∧ 4 * (addr % Kb) + l.val = k0
+      · refine ⟨Tracked.varX, ?_, ?_, ?_, fun h =&gt; by simp [Tracked.varX] at h⟩
+        · intro x y; simp [Tracked.varX, heq]
+        · simp [Tracked.varX, heq]
+        · simp [Tracked.varX, heq]
+      · refine ⟨Tracked.zero, ?_, ?_, ?_, fun h =&gt; by simp [Tracked.zero] at h⟩
+        · intro x y; simp only [Tracked.zero]; split
+          · rename_i hc; exact absurd hc heq
+          · rfl
+        · simp [Tracked.zero]; intro h1 h2; exact heq ⟨h1, h2⟩
+        · simp [Tracked.zero]
+    · split
+      · -- Slot B
+        simp only [scaleDelta]
+        by_cases heq : (addr - M * Kb) / Nb = k0 ∧ 4 * ((addr - M * Kb) % Nb) + l.val = j0
+        · refine ⟨Tracked.varY, ?_, ?_, ?_, fun h =&gt; by simp [Tracked.varY] at h⟩
+          · intro x y; simp [Tracked.varY, heq]
+          · simp [Tracked.varY, heq]
+          · simp [Tracked.varY, heq]
+        · refine ⟨Tracked.zero, ?_, ?_, ?_, fun h =&gt; by simp [Tracked.zero] at h⟩
+          · intro x y; simp only [Tracked.zero]; split
+            · rename_i hc; exact absurd hc heq
+            · rfl
+          · simp [Tracked.zero]
+          · simp [Tracked.zero]; intro h1 h2; exact heq ⟨h1, h2⟩
+      · split
+        · -- Slot C
+          refine ⟨Tracked.zero, ?_, ?_, ?_, fun h =&gt; by simp [Tracked.zero] at h⟩ &lt;;&gt;
+            simp [Tracked.zero]
+        · -- Outside A, B, C
+          refine ⟨Tracked.zero, ?_, ?_, ?_, fun h =&gt; by simp [Tracked.zero] at h⟩ &lt;;&gt;
+            simp [Tracked.zero, zeroVec]
+  have hinv := (exec_tracked_invariant i0 j0 k0 P (initSymState M Kb Nb) [] st hregs0 hvram0).2
+  let nb0 := j0 / 4
+  let l0 : Fin 4 := ⟨j0 % 4, Nat.mod_lt j0 (by omega)⟩
+  have hnb0 : nb0 &lt; Nb := by omega
+  have hj_eq : 4 * nb0 + l0.val = j0 := by dsimp only [nb0, l0]; omega
+  obtain ⟨t, hval, _, _, hcxy⟩ := hinv (slotC M Kb Nb i0 nb0) l0
+  have hxy : ∀ x y, t.val x y = x * y := by
+    intro x y
+    rw [hval x y]
+    have hs := hcorr (scaleDelta i0 k0 x) (scaleDelta k0 j0 y) (fun _ _ =&gt; 0) (fun _ =&gt; zeroVec)
+      i0 hi0 nb0 hnb0 l0
+    rw [hj_eq, dotRowCol_scaleDelta i0 j0 k0 x y (4 * Kb) hk0] at hs
+    simpa only [st, Nat.zero_add] using hs
+  have h1 := tracked_eq_xy_implies_cxy_eq_one t hxy
+  have hmem := hcxy (by omega)
+  simpa only [List.nil_append, producedTriples] using hmem
+
+/-- Enumerate all `M * (4*Nb) * (4*Kb)` distinct `(i, j, k)` triples. -/
+def allTriples (M Kb Nb : Nat) : List (Nat × Nat × Nat) :=
+  (rangeFrom 0 M).flatMap fun i =&gt;
+    (rangeFrom 0 (4 * Nb)).flatMap fun j =&gt;
+      (rangeFrom 0 (4 * Kb)).map fun k =&gt; (i, j, k)
+
+private theorem mem_allTriples {M Kb Nb i j k : Nat} :
+    (i, j, k) ∈ allTriples M Kb Nb ↔ i &lt; M ∧ j &lt; 4 * Nb ∧ k &lt; 4 * Kb := by
+  simp only [allTriples, List.mem_flatMap, List.mem_map, mem_rangeFrom, Prod.mk.injEq]
+  constructor
+  · rintro ⟨a, ⟨_, ha⟩, b, ⟨_, hb⟩, c, ⟨_, hc⟩, rfl, rfl, rfl⟩
+    exact ⟨by omega, by omega, by omega⟩
+  · rintro ⟨hi, hj, hk⟩
+    exact ⟨i, ⟨by omega, by omega⟩, j, ⟨by omega, by omega⟩, k, ⟨by omega, by omega⟩, rfl, rfl, rfl⟩
+
+private theorem allTriples_length (M Kb Nb : Nat) :
+    (allTriples M Kb Nb).length = 16 * (M * Kb * Nb) := by
+  have hinner : ∀ (i j : Nat),
+      ((rangeFrom 0 (4 * Kb)).map fun k =&gt; (i, j, k)).length = 4 * Kb := by
+    intro i j; rw [List.length_map, rangeFrom_length]
+  have hmid : ∀ (J : List Nat) (i : Nat),
+      (J.flatMap fun j =&gt; (rangeFrom 0 (4 * Kb)).map fun k =&gt; (i, j, k)).length = J.length * (4 * Kb) := by
+    intro J i
+    induction J with
+    | nil =&gt; simp
+    | cons j js ih =&gt;
+      rw [List.flatMap_cons, List.length_append, hinner, ih, List.length_cons, Nat.add_comm, ← Nat.succ_mul]
+  have houter : ∀ (I : List Nat),
+      (I.flatMap fun i =&gt; (rangeFrom 0 (4 * Nb)).flatMap fun j =&gt; (rangeFrom 0 (4 * Kb)).map fun k =&gt; (i, j, k)).length
+        = I.length * ((4 * Nb) * (4 * Kb)) := by
+    intro I
+    induction I with
+    | nil =&gt; simp
+    | cons i is ih =&gt;
+      rw [List.flatMap_cons, List.length_append, hmid, rangeFrom_length, ih, List.length_cons, Nat.add_comm, ← Nat.succ_mul]
+  unfold allTriples
+  rw [houter, rangeFrom_length]
+  ac_rfl
+
+private theorem nodup_map_inj {α β : Type} {f : α → β} {xs : List α}
+    (hnd : xs.Nodup) (hinj : ∀ x y, f x = f y → x = y) : (xs.map f).Nodup := by
+  induction xs with
+  | nil =&gt; simp
+  | cons a rest ih =&gt;
+    have ⟨ha, hrest⟩ := List.nodup_cons.mp hnd
+    apply List.nodup_cons.mpr
+    refine ⟨?_, ih hrest⟩
+    intro hm
+    obtain ⟨b, hb, hfb⟩ := List.mem_map.mp hm
+    exact ha (hinj b a hfb ▸ hb)
+
+private theorem nodup_flatMap_disjoint {α β : Type} (xs : List α) (f : α → List β)
+    (hxs : xs.Nodup)
+    (hf : ∀ a ∈ xs, (f a).Nodup)
+    (hdisj : ∀ a1 a2, a1 ∈ xs → a2 ∈ xs → a1 ≠ a2 → ∀ b, b ∈ f a1 → b ∉ f a2) :
+    (xs.flatMap f).Nodup := by
+  induction xs with
+  | nil =&gt; simp
+  | cons a rest ih =&gt;
+    have ⟨ha, hrest⟩ := List.nodup_cons.mp hxs
+    simp only [List.flatMap_cons]
+    refine List.nodup_append.mpr ⟨hf a (List.mem_cons_self ..), ?_, ?_⟩
+    · exact ih hrest (fun x hx =&gt; hf x (List.mem_cons_of_mem a hx))
+        (fun a1 a2 h1 h2 hne =&gt; hdisj a1 a2 (List.mem_cons_of_mem a h1) (List.mem_cons_of_mem a h2) hne)
+    · intro b hb1 c hc heq
+      subst heq
+      obtain ⟨a2, ha2, hb_a2⟩ := List.mem_flatMap.mp hc
+      have hne : a ≠ a2 := fun h =&gt; ha (h ▸ ha2)
+      exact hdisj a a2 (List.mem_cons_self ..) (List.mem_cons_of_mem a ha2) hne b hb1 hb_a2
+
+private theorem allTriples_nodup (M Kb Nb : Nat) : (allTriples M Kb Nb).Nodup := by
+  unfold allTriples
+  refine nodup_flatMap_disjoint _ _ (rangeFrom_nodup _ _) ?_ ?_
+  · intro i _
+    refine nodup_flatMap_disjoint _ _ (rangeFrom_nodup _ _) ?_ ?_
+    · intro j _
+      exact nodup_map_inj (rangeFrom_nodup _ _) (fun _ _ h =&gt; by cases h; rfl)
+    · intro j1 j2 _ _ hne b hb1 hb2
+      obtain ⟨k1, _, hk1⟩ := List.mem_map.mp hb1
+      obtain ⟨k2, _, hk2⟩ := List.mem_map.mp hb2
+      rw [← hk1] at hk2; cases hk2; exact hne rfl
+  · intro i1 i2 _ _ hne b hb1 hb2
+    obtain ⟨j1, _, hj1⟩ := List.mem_flatMap.mp hb1
+    obtain ⟨k1, _, hk1⟩ := List.mem_map.mp hj1
+    obtain ⟨j2, _, hj2⟩ := List.mem_flatMap.mp hb2
+    obtain ⟨k2, _, hk2⟩ := List.mem_map.mp hj2
+    rw [← hk1] at hk2; cases hk2; exact hne rfl
+
+/-- Every functionally correct GEMM program must execute at least `M * Kb * Nb` `fdot4`s
+    (exact 16× product-triple packing floor, derived directly from semantics!). -/
+theorem fdot_lower_bound {M Kb Nb : Nat} {P : List Instr}
+    (hcorr : CorrectGEMM M Kb Nb P) :
+    M * Kb * Nb ≤ countFdot P := by
+  have hsub : ∀ tr ∈ allTriples M Kb Nb, tr ∈ producedTriples M Kb Nb P := by
+    intro ⟨i, j, k⟩ hmem
+    obtain ⟨hi, hj, hk⟩ := mem_allTriples.mp hmem
+    exact triple_mem_producedTriples hcorr hi hj hk
+  have hle := nodup_length_le_of_subset (allTriples M Kb Nb) (producedTriples M Kb Nb P)
+    (allTriples_nodup M Kb Nb) hsub
+  rw [allTriples_length] at hle
+  have hprod := producedTriples_length_le M Kb Nb P
+  omega
+
+/-! ### Part 4: Combined Universal Cycle Lower Bound &amp; Theoric `16 × 8 × 12` Bound -/
+
+/-- Master universal lower bound: for ALL dimensions `M, Kb, Nb ≥ 1` and ANY functionally
+    correct Y1-SIMT program `P`,
+      `cycles P ≥ M*Kb + 4*Kb*Nb + 2*M*Nb + M*Kb*Nb`. -/
+theorem gemm_cycle_lower_bound {M Kb Nb : Nat} {P : List Instr}
+    (hcorr : CorrectGEMM M Kb Nb P) (hM : 1 ≤ M) (hKb : 1 ≤ Kb) (hNb : 1 ≤ Nb) :
+    M * Kb + (4 * Kb) * Nb + 2 * (M * Nb) + M * Kb * Nb ≤ cycles P := by
+  have hw := write_lower_bound hcorr hKb
+  have hl := load_lower_bound hcorr hM hKb hNb
+  have hf := fdot_lower_bound hcorr
+  have hc := cycles_eq_sum P
+  unfold totalSlots at hl
+  omega
+
+/-- Exact lower bound for Theoric&#x27;s `16 × 8 × 12` matrix multiplication:
+    NO valid Y1-SIMT program can finish in fewer than `248` cycles! -/
+theorem theoric_16x8x12_cycle_lb {P : List Instr} (hcorr : CorrectGEMM 16 2 3 P) :
+    248 ≤ cycles P := by
+  have h := gemm_cycle_lower_bound hcorr (by omega) (by omega) (by omega)
+  omega
+
+end Y1SIMT
+
+</code></pre></div>
+<div class="code-panel" id="panel-programs_lean"><div class="code-head"><code>Y1SIMT/Programs.lean</code><span class="muted">Verified B-stationary (248), Split-K (344), Naive (672) &amp; optimality &middot; 1057 lines</span></div><pre class="lean-code"><code>/-
+  Y1SIMT/Programs.lean
+  Composable, verified Y1-SIMT GEMM kernels matching Theoric&#x27;s exact cycle counts:
+    - `bStationaryProg M Kb Nb`:
+        General optimal kernel (peak regs = 4*Kb*Nb + Kb + Nb).
+        For 16×8×12 (`M=16, Kb=2, Nb=3`): **248 cycles**, **29 registers**!
+    - `splitK16x8x12`:
+        Split-K across K-chunks (peak regs = 16).
+        For 16×8×12: **344 cycles**!
+    - `naive16x8x12`:
+        Reload A and B per output chunk (peak regs = 6).
+        For 16×8×12: **672 cycles**!
+  Pure core Lean 4.37.1 — zero Mathlib, zero `sorry`, zero `native_decide`, zero custom axioms.
+-/
+
+import Y1SIMT.ISA
+import Y1SIMT.LowerBound
+
+namespace Y1SIMT
+
+/-! ### Generic `flatMap` Execution &amp; Length Helpers -/
+
+/-- Simpler `Nodup` version of `exec_loadRange_preserves`. -/
+theorem exec_loadList (f : Nat → Nat) (g : Nat → Nat) :
+    ∀ (xs : List Nat) (s : State),
+      xs.Nodup →
+      (∀ x ∈ xs, ∀ y ∈ xs, f x = f y → x = y) →
+      (exec (xs.map fun x =&gt; Instr.load4 (f x) (g x)) s).vram = s.vram ∧
+      (∀ r, (∀ x ∈ xs, r ≠ f x) →
+        (exec (xs.map fun x =&gt; Instr.load4 (f x) (g x)) s).regs r = s.regs r) ∧
+      (∀ x ∈ xs,
+        (exec (xs.map fun x =&gt; Instr.load4 (f x) (g x)) s).regs (f x) = s.vram (g x))
+  | [], s, _, _ =&gt; ⟨rfl, fun _ _ =&gt; rfl, fun _ h =&gt; by cases h⟩
+  | x :: rest, s, hnd, hinj =&gt; by
+    have ⟨hxnot, hrnd⟩ := List.nodup_cons.mp hnd
+    have hinj&#x27; : ∀ a ∈ rest, ∀ b ∈ rest, f a = f b → a = b :=
+      fun a ha b hb heq =&gt; hinj a (List.mem_cons_of_mem x ha) b (List.mem_cons_of_mem x hb) heq
+    let s1 := step s (.load4 (f x) (g x))
+    have ⟨hv, hr_out, hr_in⟩ := exec_loadList f g rest s1 hrnd hinj&#x27;
+    refine ⟨by simpa [s1, step] using hv, ?_, ?_⟩
+    · intro r hne
+      simp only [List.map_cons, exec_cons]
+      rw [hr_out r (fun y hy =&gt; hne y (List.mem_cons_of_mem x hy))]
+      simp [s1, step, hne x (List.mem_cons_self ..)]
+    · intro z hz
+      simp only [List.map_cons, exec_cons]
+      cases hz with
+      | head =&gt;
+        rw [hr_out (f x) (fun y hy hEq =&gt;
+          hxnot (hinj x (List.mem_cons_self ..) y (List.mem_cons_of_mem x hy) hEq ▸ hy))]
+        simp [s1, step]
+      | tail _ hzr =&gt;
+        simpa [s1, step] using hr_in z hzr
+
+theorem exec_writeList (f : Nat → Nat) (g : Nat → Nat) :
+    ∀ (xs : List Nat) (s : State),
+      xs.Nodup →
+      (∀ x ∈ xs, ∀ y ∈ xs, g x = g y → x = y) →
+      (exec (xs.map fun x =&gt; Instr.write4 (f x) (g x)) s).regs = s.regs ∧
+      (∀ a, (∀ x ∈ xs, a ≠ g x) →
+        (exec (xs.map fun x =&gt; Instr.write4 (f x) (g x)) s).vram a = s.vram a) ∧
+      (∀ x ∈ xs,
+        (exec (xs.map fun x =&gt; Instr.write4 (f x) (g x)) s).vram (g x) = s.regs (f x))
+  | [], s, _, _ =&gt; ⟨rfl, fun _ _ =&gt; rfl, fun _ h =&gt; by cases h⟩
+  | x :: rest, s, hnd, hinj =&gt; by
+    have ⟨hxnot, hrnd⟩ := List.nodup_cons.mp hnd
+    have hinj&#x27; : ∀ a ∈ rest, ∀ b ∈ rest, g a = g b → a = b :=
+      fun a ha b hb heq =&gt; hinj a (List.mem_cons_of_mem x ha) b (List.mem_cons_of_mem x hb) heq
+    let s1 := step s (.write4 (f x) (g x))
+    have ⟨hr, hv_out, hv_in⟩ := exec_writeList f g rest s1 hrnd hinj&#x27;
+    refine ⟨by simpa [s1, step] using hr, ?_, ?_⟩
+    · intro a hne
+      simp only [List.map_cons, exec_cons]
+      rw [hv_out a (fun y hy =&gt; hne y (List.mem_cons_of_mem x hy))]
+      simp [s1, step, hne x (List.mem_cons_self ..)]
+    · intro z hz
+      simp only [List.map_cons, exec_cons]
+      cases hz with
+      | head =&gt;
+        rw [hv_out (g x) (fun y hy hEq =&gt;
+          hxnot (hinj x (List.mem_cons_self ..) y (List.mem_cons_of_mem x hy) hEq ▸ hy))]
+        simp [s1, step]
+      | tail _ hzr =&gt;
+        simpa [s1, step] using hv_in z hzr
+
+private theorem maxRegUsed_le_iff {bound : Nat} {P : List Instr} :
+    maxRegUsed P ≤ bound ↔ ∀ ins ∈ P, instrRegBound ins ≤ bound := by
+  induction P with
+  | nil =&gt; simp [maxRegUsed]
+  | cons x xs ih =&gt;
+    constructor
+    · intro h ins hm
+      simp [maxRegUsed] at h
+      cases hm with
+      | head =&gt; omega
+      | tail _ hxs =&gt; exact ih.mp (by omega) ins hxs
+    · intro h
+      have hx := h x (List.mem_cons_self ..)
+      have hxs := ih.mpr (fun ins hm =&gt; h ins (List.mem_cons_of_mem x hm))
+      unfold maxRegUsed
+      omega
+
+theorem flatMap_range_length (n : Nat) (f : Nat → List Instr) (c : Nat)
+    (h : ∀ i &lt; n, (f i).length = c) :
+    ((rangeFrom 0 n).flatMap f).length = n * c := by
+  have aux : ∀ lo m, (∀ i, lo ≤ i → i &lt; lo + m → (f i).length = c) →
+      ((rangeFrom lo m).flatMap f).length = m * c := by
+    intro lo m
+    induction m generalizing lo with
+    | zero =&gt; intro _; simp [rangeFrom]
+    | succ m ih =&gt;
+      intro hm
+      simp only [rangeFrom, List.flatMap_cons, List.length_append]
+      rw [hm lo (Nat.le_refl _) (by omega), ih (lo + 1) (fun i h1 h2 =&gt; hm i (by omega) (by omega))]
+      rw [Nat.succ_mul]
+      omega
+  exact aux 0 n (fun i _ h2 =&gt; h i (by omega))
+
+/-! ### Program 1: Optimal `B`-Stationary Kernel (`248` cycles, `29` regs for `16×8×12`) -/
+
+/-- Register layout for `bStationaryProg M Kb Nb`:
+    - `0 .. 4*Kb*Nb - 1`: all chunks of `B` (`regB k nb = k * Nb + nb`)
+    - `4*Kb*Nb .. 4*Kb*Nb + Kb - 1`: current row of `A` (`regA kb`)
+    - `4*Kb*Nb + Kb .. 4*Kb*Nb + Kb + Nb - 1`: current row of `C` (`regC nb`)
+    Total registers used: `4*Kb*Nb + Kb + Nb` (`= 29` for `16×8×12`!). -/
+def regB (_Kb Nb k nb : Nat) : Nat := k * Nb + nb
+def regA (Kb Nb kb : Nat) : Nat := (4 * Kb) * Nb + kb
+def regC (Kb Nb nb : Nat) : Nat := (4 * Kb) * Nb + Kb + nb
+
+def loadB (M Kb Nb : Nat) : List Instr :=
+  (rangeFrom 0 (4 * Kb * Nb)).map fun idx =&gt;
+    let k := idx / Nb
+    let nb := idx % Nb
+    .load4 idx (slotB M Kb Nb k nb)
+
+def loadARow (M Kb Nb i : Nat) : List Instr :=
+  (rangeFrom 0 Kb).map fun kb =&gt;
+    .load4 (regA Kb Nb kb) (slotA M Kb Nb i kb)
+
+def loadCRow (M Kb Nb i : Nat) : List Instr :=
+  (rangeFrom 0 Nb).map fun nb =&gt;
+    .load4 (regC Kb Nb nb) (slotC M Kb Nb i nb)
+
+def fdotOneCol (Kb Nb nb : Nat) (kbs : List Nat) : List Instr :=
+  kbs.map fun kb =&gt;
+    .fdot4 (regC Kb Nb nb) (regA Kb Nb kb)
+      (regB Kb Nb (4 * kb + 0) nb)
+      (regB Kb Nb (4 * kb + 1) nb)
+      (regB Kb Nb (4 * kb + 2) nb)
+      (regB Kb Nb (4 * kb + 3) nb)
+
+def fdotRow (Kb Nb : Nat) : List Instr :=
+  (rangeFrom 0 Nb).flatMap fun nb =&gt;
+    fdotOneCol Kb Nb nb (rangeFrom 0 Kb)
+
+def writeCRow (M Kb Nb i : Nat) : List Instr :=
+  (rangeFrom 0 Nb).map fun nb =&gt;
+    .write4 (regC Kb Nb nb) (slotC M Kb Nb i nb)
+
+def bStationaryRow (M Kb Nb i : Nat) : List Instr :=
+  loadARow M Kb Nb i ++ loadCRow M Kb Nb i ++ fdotRow Kb Nb ++ writeCRow M Kb Nb i
+
+/-- General optimal B-stationary Y1-SIMT GEMM program. -/
+def bStationaryProg (M Kb Nb : Nat) : List Instr :=
+  loadB M Kb Nb ++ (rangeFrom 0 M).flatMap (bStationaryRow M Kb Nb)
+
+/-- Exact cycle count of `bStationaryProg M Kb Nb`. -/
+theorem cycles_bStationaryProg (M Kb Nb : Nat) :
+    cycles (bStationaryProg M Kb Nb) =
+      M * Kb + (4 * Kb) * Nb + 2 * (M * Nb) + M * Kb * Nb := by
+  unfold cycles bStationaryProg loadB
+  rw [List.length_append, List.length_map, rangeFrom_length]
+  rw [flatMap_range_length M (bStationaryRow M Kb Nb) (Kb + Nb + Nb * Kb + Nb)]
+  · simp only [Nat.mul_add]
+    have h1 : M * (Nb * Kb) = M * Kb * Nb := by ac_rfl
+    have h2 : 4 * Kb * Nb = (4 * Kb) * Nb := by ac_rfl
+    omega
+  · intro i _
+    unfold bStationaryRow loadARow loadCRow fdotRow writeCRow
+    simp only [List.length_append, List.length_map, rangeFrom_length]
+    rw [flatMap_range_length Nb _ Kb]
+    intro nb _
+    simp [fdotOneCol, rangeFrom_length]
+
+/-- Executing `fdotOneCol` updates only `regC nb` by adding the K-chunk dot products,
+    leaving VRAM and all other registers untouched. -/
+theorem exec_fdotOneCol (A B : Nat → Nat → Nat) (Kb Nb i nb : Nat) (hnb : nb &lt; Nb)
+    (kbs : List Nat) (s : State) (acc0 : Nat → Nat)
+    (hA : ∀ kb ∈ kbs, ∀ l : Fin 4, s.regs (regA Kb Nb kb) l = A i (4 * kb + l.val))
+    (hB : ∀ kb ∈ kbs, ∀ t : Fin 4, ∀ l : Fin 4,
+      s.regs (regB Kb Nb (4 * kb + t.val) nb) l = B (4 * kb + t.val) (4 * nb + l.val))
+    (hC : ∀ l : Fin 4, s.regs (regC Kb Nb nb) l = acc0 (4 * nb + l.val))
+    (lo n : Nat) (hkbs : kbs = rangeFrom lo n) (hlo : lo + n ≤ Kb) :
+    (exec (fdotOneCol Kb Nb nb kbs) s).vram = s.vram ∧
+    (∀ r, r ≠ regC Kb Nb nb → (exec (fdotOneCol Kb Nb nb kbs) s).regs r = s.regs r) ∧
+    (∀ l : Fin 4, (exec (fdotOneCol Kb Nb nb kbs) s).regs (regC Kb Nb nb) l =
+      acc0 (4 * nb + l.val) +
+        (dotRowCol A B i (4 * nb + l.val) (4 * (lo + n)) - dotRowCol A B i (4 * nb + l.val) (4 * lo))) := by
+  subst hkbs
+  induction n generalizing lo s acc0 with
+  | zero =&gt;
+    refine ⟨rfl, fun _ _ =&gt; rfl, fun l =&gt; ?_⟩
+    simp [rangeFrom, fdotOneCol, hC l]
+  | succ n ih =&gt;
+    let ins := Instr.fdot4 (regC Kb Nb nb) (regA Kb Nb lo)
+      (regB Kb Nb (4 * lo + 0) nb) (regB Kb Nb (4 * lo + 1) nb)
+      (regB Kb Nb (4 * lo + 2) nb) (regB Kb Nb (4 * lo + 3) nb)
+    let s1 := step s ins
+    let acc1 : Nat → Nat := fun j =&gt;
+      acc0 j
+        + A i (4 * lo + 0) * B (4 * lo + 0) j
+        + A i (4 * lo + 1) * B (4 * lo + 1) j
+        + A i (4 * lo + 2) * B (4 * lo + 2) j
+        + A i (4 * lo + 3) * B (4 * lo + 3) j
+    have hmem_lo : lo ∈ rangeFrom lo (n + 1) := mem_rangeFrom.mpr ⟨Nat.le_refl _, by omega⟩
+    have hC1 : ∀ l : Fin 4, s1.regs (regC Kb Nb nb) l = acc1 (4 * nb + l.val) := by
+      intro l
+      simp only [s1, ins, step, setFn_same, acc1]
+      rw [hC l, hA lo hmem_lo ⟨0, by omega⟩, hA lo hmem_lo ⟨1, by omega⟩,
+          hA lo hmem_lo ⟨2, by omega⟩, hA lo hmem_lo ⟨3, by omega⟩,
+          hB lo hmem_lo ⟨0, by omega⟩ l, hB lo hmem_lo ⟨1, by omega⟩ l,
+          hB lo hmem_lo ⟨2, by omega⟩ l, hB lo hmem_lo ⟨3, by omega⟩ l]
+    have hA1 : ∀ kb ∈ rangeFrom (lo + 1) n, ∀ l : Fin 4,
+        s1.regs (regA Kb Nb kb) l = A i (4 * kb + l.val) := by
+      intro kb hkb l
+      have hkb_mem := mem_rangeFrom.mp hkb
+      have hne : regA Kb Nb kb ≠ regC Kb Nb nb := by unfold regA regC; omega
+      simp only [s1, ins, step, setFn_ne _ _ hne]
+      exact hA kb (by rw [rangeFrom]; exact List.mem_cons_of_mem _ hkb) l
+    have hB1 : ∀ kb ∈ rangeFrom (lo + 1) n, ∀ t : Fin 4, ∀ l : Fin 4,
+        s1.regs (regB Kb Nb (4 * kb + t.val) nb) l = B (4 * kb + t.val) (4 * nb + l.val) := by
+      intro kb hkb t l
+      have hkb_mem := mem_rangeFrom.mp hkb
+      have ht_lt : t.val &lt; 4 := t.isLt
+      have hk_lt : 4 * kb + t.val &lt; 4 * Kb := by omega
+      have hne : regB Kb Nb (4 * kb + t.val) nb ≠ regC Kb Nb nb := by
+        unfold regB regC
+        have hlt : (4 * kb + t.val) * Nb + nb &lt; (4 * Kb) * Nb := by
+          have h1 : (4 * kb + t.val + 1) * Nb ≤ (4 * Kb) * Nb := Nat.mul_le_mul_right Nb hk_lt
+          rw [Nat.succ_mul] at h1; omega
+        omega
+      simp only [s1, ins, step, setFn_ne _ _ hne]
+      exact hB kb (by rw [rangeFrom]; exact List.mem_cons_of_mem _ hkb) t l
+    have ⟨hv, hr, hfin⟩ := ih s1 acc1 hC1 (lo + 1) (by omega) hA1 hB1
+    refine ⟨by simpa [fdotOneCol, rangeFrom, ins, s1, step] using hv, ?_, ?_⟩
+    · intro r hne
+      simp only [fdotOneCol, rangeFrom, List.map_cons, exec_cons]
+      have hrr := hr r hne
+      simp only [fdotOneCol] at hrr
+      rw [hrr]
+      simp [s1, ins, step, hne]
+    · intro l
+      simp only [fdotOneCol, rangeFrom, List.map_cons, exec_cons]
+      have hf := hfin l
+      rw [show lo + 1 + n = lo + (n + 1) by omega] at hf
+      simp only [fdotOneCol] at hf
+      have hstep := dotRowCol_step4 A B i (4 * nb + l.val) lo
+      have hmono : ∀ m1 m2, m1 ≤ m2 →
+          dotRowCol A B i (4 * nb + l.val) m1 ≤ dotRowCol A B i (4 * nb + l.val) m2 := by
+        intro m1 m2 hle
+        induction hle with
+        | refl =&gt; exact Nat.le_refl _
+        | step _ ihm =&gt; simp [dotRowCol]; omega
+      have hle1 := hmono (4 * lo) (4 * (lo + 1)) (by omega)
+      have hle2 := hmono (4 * (lo + 1)) (4 * (lo + (n + 1))) (by omega)
+      rw [hf]
+      dsimp only [acc1]
+      omega
+
+private theorem exec_fdotRow_cols (A B : Nat → Nat → Nat) (Kb Nb i : Nat) :
+    ∀ (nbs : List Nat) (s : State) (C0 : Nat → Nat → Nat),
+      nbs.Nodup →
+      (∀ nb ∈ nbs, nb &lt; Nb) →
+      (∀ kb &lt; Kb, ∀ l : Fin 4, s.regs (regA Kb Nb kb) l = A i (4 * kb + l.val)) →
+      (∀ k &lt; 4 * Kb, ∀ nb &lt; Nb, ∀ l : Fin 4,
+        s.regs (regB Kb Nb k nb) l = B k (4 * nb + l.val)) →
+      (∀ nb ∈ nbs, ∀ l : Fin 4, s.regs (regC Kb Nb nb) l = C0 i (4 * nb + l.val)) →
+      (exec (nbs.flatMap fun nb =&gt; fdotOneCol Kb Nb nb (rangeFrom 0 Kb)) s).vram = s.vram ∧
+      (∀ r, (∀ nb ∈ nbs, r ≠ regC Kb Nb nb) →
+        (exec (nbs.flatMap fun nb =&gt; fdotOneCol Kb Nb nb (rangeFrom 0 Kb)) s).regs r = s.regs r) ∧
+      (∀ nb ∈ nbs, ∀ l : Fin 4,
+        (exec (nbs.flatMap fun nb =&gt; fdotOneCol Kb Nb nb (rangeFrom 0 Kb)) s).regs (regC Kb Nb nb) l =
+          C0 i (4 * nb + l.val) + dotRowCol A B i (4 * nb + l.val) (4 * Kb))
+  | [], s, _, _, _, _, _, _ =&gt; ⟨rfl, fun _ _ =&gt; rfl, fun _ h =&gt; by cases h⟩
+  | nb :: rest, s, C0, hnd, hlt, hA, hB, hC =&gt; by
+    have ⟨hnot, hrnd⟩ := List.nodup_cons.mp hnd
+    have hnb_lt : nb &lt; Nb := hlt nb (List.mem_cons_self ..)
+    let s1 := exec (fdotOneCol Kb Nb nb (rangeFrom 0 Kb)) s
+    have ⟨hv1, hr1, hc1⟩ := exec_fdotOneCol A B Kb Nb i nb hnb_lt (rangeFrom 0 Kb) s
+      (fun j =&gt; C0 i j)
+      (fun kb hkb l =&gt; hA kb (by have := mem_rangeFrom.mp hkb; omega) l)
+      (fun kb hkb t l =&gt; hB (4 * kb + t.val) (by have := mem_rangeFrom.mp hkb; omega) nb hnb_lt l)
+      (fun l =&gt; hC nb (List.mem_cons_self ..) l)
+      0 Kb rfl (by omega)
+    have hA1 : ∀ kb &lt; Kb, ∀ l : Fin 4, s1.regs (regA Kb Nb kb) l = A i (4 * kb + l.val) := by
+      intro kb hkb l
+      have hne : regA Kb Nb kb ≠ regC Kb Nb nb := by unfold regA regC; omega
+      rw [hr1 _ hne, hA kb hkb l]
+    have hB1 : ∀ k &lt; 4 * Kb, ∀ nb&#x27; &lt; Nb, ∀ l : Fin 4,
+        s1.regs (regB Kb Nb k nb&#x27;) l = B k (4 * nb&#x27; + l.val) := by
+      intro k hk nb&#x27; hnb&#x27; l
+      have hne : regB Kb Nb k nb&#x27; ≠ regC Kb Nb nb := by
+        unfold regB regC
+        have h1 : (k + 1) * Nb ≤ (4 * Kb) * Nb := Nat.mul_le_mul_right Nb hk
+        rw [Nat.succ_mul] at h1; omega
+      rw [hr1 _ hne, hB k hk nb&#x27; hnb&#x27; l]
+    have hC1 : ∀ nb&#x27; ∈ rest, ∀ l : Fin 4, s1.regs (regC Kb Nb nb&#x27;) l = C0 i (4 * nb&#x27; + l.val) := by
+      intro nb&#x27; hnb&#x27; l
+      have hne : regC Kb Nb nb&#x27; ≠ regC Kb Nb nb := by
+        unfold regC; intro heq
+        have hEq : nb&#x27; = nb := by omega
+        exact hnot (hEq ▸ hnb&#x27;)
+      rw [hr1 _ hne, hC nb&#x27; (List.mem_cons_of_mem _ hnb&#x27;) l]
+    have ⟨hv2, hr2, hc2⟩ := exec_fdotRow_cols A B Kb Nb i rest s1 C0 hrnd
+      (fun nb&#x27; h =&gt; hlt nb&#x27; (List.mem_cons_of_mem _ h)) hA1 hB1 hC1
+    refine ⟨by simpa [List.flatMap_cons, exec_append, s1] using hv2.trans hv1, ?_, ?_⟩
+    · intro r hne
+      simp only [List.flatMap_cons, exec_append]
+      rw [hr2 r (fun nb&#x27; h =&gt; hne nb&#x27; (List.mem_cons_of_mem _ h))]
+      exact hr1 r (hne nb (List.mem_cons_self ..))
+    · intro nb&#x27; hmem l
+      simp only [List.flatMap_cons, exec_append]
+      cases hmem with
+      | head =&gt;
+        rw [hr2 (regC Kb Nb nb) (fun x hx heq =&gt; by
+          unfold regC at heq
+          have hEq : x = nb := by omega
+          exact hnot (hEq ▸ hx))]
+        have := hc1 l
+        simp only [Nat.zero_add, dotRowCol, Nat.sub_zero] at this
+        exact this
+      | tail _ hrest =&gt; exact hc2 nb&#x27; hrest l
+
+/-- Executing `bStationaryRow i` updates row `i` of `C` in VRAM and preserves all `B` regs
+    and all other rows&#x27; VRAM slots. -/
+theorem exec_bStationaryRow (A B C : Nat → Nat → Nat) (M Kb Nb i : Nat)
+    (hi : i &lt; M) (hKb : 1 ≤ Kb) (_hNb : 1 ≤ Nb) (s : State)
+    (hB : ∀ k &lt; 4 * Kb, ∀ nb &lt; Nb, ∀ l : Fin 4,
+      s.regs (regB Kb Nb k nb) l = B k (4 * nb + l.val))
+    (hA_v : ∀ kb &lt; Kb, s.vram (slotA M Kb Nb i kb) = fun l =&gt; A i (4 * kb + l.val))
+    (hA_all : ∀ i&#x27; &lt; M, ∀ kb &lt; Kb, s.vram (slotA M Kb Nb i&#x27; kb) = fun l =&gt; A i&#x27; (4 * kb + l.val))
+    (hC_v : ∀ nb &lt; Nb, s.vram (slotC M Kb Nb i nb) = fun l =&gt; C i (4 * nb + l.val)) :
+    (∀ k &lt; 4 * Kb, ∀ nb &lt; Nb, ∀ l : Fin 4,
+      (exec (bStationaryRow M Kb Nb i) s).regs (regB Kb Nb k nb) l = B k (4 * nb + l.val)) ∧
+    (∀ i&#x27; &lt; M, ∀ kb &lt; Kb,
+      (exec (bStationaryRow M Kb Nb i) s).vram (slotA M Kb Nb i&#x27; kb) = fun l =&gt; A i&#x27; (4 * kb + l.val)) ∧
+    (∀ i&#x27; &lt; M, i&#x27; ≠ i → ∀ nb &lt; Nb,
+      (exec (bStationaryRow M Kb Nb i) s).vram (slotC M Kb Nb i&#x27; nb) = s.vram (slotC M Kb Nb i&#x27; nb)) ∧
+    (∀ nb &lt; Nb, ∀ l : Fin 4,
+      (exec (bStationaryRow M Kb Nb i) s).vram (slotC M Kb Nb i nb) l =
+        C i (4 * nb + l.val) + dotRowCol A B i (4 * nb + l.val) (4 * Kb)) := by
+  unfold bStationaryRow
+  simp only [exec_append]
+  -- Phase 1: loadARow
+  let s1 := exec (loadARow M Kb Nb i) s
+  have ⟨hv1, hr1_out, hr1_in⟩ := exec_loadList (regA Kb Nb) (slotA M Kb Nb i)
+    (rangeFrom 0 Kb) s (rangeFrom_nodup _ _) (fun a _ b _ h =&gt; by unfold regA at h; omega)
+  have hB1 : ∀ k &lt; 4 * Kb, ∀ nb &lt; Nb, ∀ l : Fin 4, s1.regs (regB Kb Nb k nb) l = B k (4 * nb + l.val) := by
+    intro k hk nb hnb l
+    dsimp only [s1, loadARow]
+    rw [hr1_out _ (fun kb _ =&gt; by
+      unfold regB regA
+      have h1 : (k + 1) * Nb ≤ (4 * Kb) * Nb := Nat.mul_le_mul_right Nb hk
+      rw [Nat.succ_mul] at h1; omega)]
+    exact hB k hk nb hnb l
+  have hA1 : ∀ kb &lt; Kb, ∀ l : Fin 4, s1.regs (regA Kb Nb kb) l = A i (4 * kb + l.val) := by
+    intro kb hkb l
+    have hm : kb ∈ rangeFrom 0 Kb := mem_rangeFrom.mpr ⟨Nat.zero_le _, by omega⟩
+    dsimp only [s1, loadARow]
+    rw [hr1_in kb hm, hA_v kb hkb]
+  -- Phase 2: loadCRow
+  let s2 := exec (loadCRow M Kb Nb i) s1
+  have ⟨hv2, hr2_out, hr2_in⟩ := exec_loadList (regC Kb Nb) (slotC M Kb Nb i)
+    (rangeFrom 0 Nb) s1 (rangeFrom_nodup _ _) (fun a _ b _ h =&gt; by unfold regC at h; omega)
+  have hB2 : ∀ k &lt; 4 * Kb, ∀ nb &lt; Nb, ∀ l : Fin 4, s2.regs (regB Kb Nb k nb) l = B k (4 * nb + l.val) := by
+    intro k hk nb hnb l
+    dsimp only [s2, loadCRow]
+    rw [hr2_out _ (fun nb&#x27; _ =&gt; by
+      unfold regB regC
+      have h1 : (k + 1) * Nb ≤ (4 * Kb) * Nb := Nat.mul_le_mul_right Nb hk
+      rw [Nat.succ_mul] at h1; omega)]
+    exact hB1 k hk nb hnb l
+  have hA2 : ∀ kb &lt; Kb, ∀ l : Fin 4, s2.regs (regA Kb Nb kb) l = A i (4 * kb + l.val) := by
+    intro kb hkb l
+    dsimp only [s2, loadCRow]
+    rw [hr2_out _ (fun nb&#x27; _ =&gt; by unfold regA regC; omega)]
+    exact hA1 kb hkb l
+  have hC2 : ∀ nb ∈ rangeFrom 0 Nb, ∀ l : Fin 4, s2.regs (regC Kb Nb nb) l = C i (4 * nb + l.val) := by
+    intro nb hnb l
+    have hlt : nb &lt; Nb := by have := mem_rangeFrom.mp hnb; omega
+    dsimp only [s2, loadCRow]
+    rw [hr2_in nb hnb]; dsimp only [s1, loadARow]; rw [hv1, hC_v nb hlt]
+  -- Phase 3: fdotRow
+  let s3 := exec (fdotRow Kb Nb) s2
+  have ⟨hv3, hr3_out, hr3_in⟩ := exec_fdotRow_cols A B Kb Nb i (rangeFrom 0 Nb) s2 C
+    (rangeFrom_nodup _ _) (fun nb h =&gt; by have := mem_rangeFrom.mp h; omega) hA2 hB2 hC2
+  -- Phase 4: writeCRow
+  let s4 := exec (writeCRow M Kb Nb i) s3
+  have ⟨hr4, hv4_out, hv4_in⟩ := exec_writeList (regC Kb Nb) (slotC M Kb Nb i)
+    (rangeFrom 0 Nb) s3 (rangeFrom_nodup _ _)
+    (fun a ha b hb h =&gt; (slotC_inj (by have := mem_rangeFrom.mp ha; omega)
+      (by have := mem_rangeFrom.mp hb; omega) h).2)
+  change (∀ k &lt; 4 * Kb, ∀ nb &lt; Nb, ∀ l : Fin 4, s4.regs (regB Kb Nb k nb) l = B k (4 * nb + l.val)) ∧
+    (∀ i&#x27; &lt; M, ∀ kb &lt; Kb, s4.vram (slotA M Kb Nb i&#x27; kb) = fun l =&gt; A i&#x27; (4 * kb + l.val)) ∧
+    (∀ i&#x27; &lt; M, i&#x27; ≠ i → ∀ nb &lt; Nb, s4.vram (slotC M Kb Nb i&#x27; nb) = s.vram (slotC M Kb Nb i&#x27; nb)) ∧
+    (∀ nb &lt; Nb, ∀ l : Fin 4, s4.vram (slotC M Kb Nb i nb) l =
+      C i (4 * nb + l.val) + dotRowCol A B i (4 * nb + l.val) (4 * Kb))
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro k hk nb hnb l
+    dsimp only [s4, writeCRow]; rw [hr4]
+    dsimp only [s3, fdotRow]
+    rw [hr3_out _ (fun nb&#x27; _ =&gt; by
+      unfold regB regC
+      have h1 : (k + 1) * Nb ≤ (4 * Kb) * Nb := Nat.mul_le_mul_right Nb hk
+      rw [Nat.succ_mul] at h1; omega)]
+    exact hB2 k hk nb hnb l
+  · intro i&#x27; hi&#x27; kb hkb
+    dsimp only [s4, writeCRow]
+    rw [hv4_out _ (fun nb&#x27; hnb&#x27; =&gt; slotA_ne_slotC hi&#x27; hkb hi (by have := mem_rangeFrom.mp hnb&#x27;; omega))]
+    dsimp only [s3, fdotRow]; rw [hv3]
+    dsimp only [s2, loadCRow]; rw [hv2]
+    dsimp only [s1, loadARow]; rw [hv1]
+    exact hA_all i&#x27; hi&#x27; kb hkb
+  · intro i&#x27; hi&#x27; hne nb hnb
+    dsimp only [s4, writeCRow]
+    rw [hv4_out _ (fun nb&#x27; hnb&#x27; heq =&gt;
+      hne (slotC_inj hnb (by have := mem_rangeFrom.mp hnb&#x27;; omega) heq).1)]
+    dsimp only [s3, fdotRow]; rw [hv3]
+    dsimp only [s2, loadCRow]; rw [hv2]
+    dsimp only [s1, loadARow]; rw [hv1]
+  · intro nb hnb l
+    have hm : nb ∈ rangeFrom 0 Nb := mem_rangeFrom.mpr ⟨Nat.zero_le _, by omega⟩
+    dsimp only [s4, writeCRow]; rw [hv4_in nb hm]
+    dsimp only [s3, fdotRow]; rw [hr3_in nb hm l]
+
+private theorem exec_bStationaryRows (A B C : Nat → Nat → Nat) (M Kb Nb : Nat)
+    (hKb : 1 ≤ Kb) (hNb : 1 ≤ Nb) :
+    ∀ (rows : List Nat) (s : State),
+      rows.Nodup →
+      (∀ i ∈ rows, i &lt; M) →
+      (∀ k &lt; 4 * Kb, ∀ nb &lt; Nb, ∀ l : Fin 4,
+        s.regs (regB Kb Nb k nb) l = B k (4 * nb + l.val)) →
+      (∀ i &lt; M, ∀ kb &lt; Kb, s.vram (slotA M Kb Nb i kb) = fun l =&gt; A i (4 * kb + l.val)) →
+      (∀ i ∈ rows, ∀ nb &lt; Nb, s.vram (slotC M Kb Nb i nb) = fun l =&gt; C i (4 * nb + l.val)) →
+      ∀ i ∈ rows, ∀ nb &lt; Nb, ∀ l : Fin 4,
+        (exec (rows.flatMap (bStationaryRow M Kb Nb)) s).vram (slotC M Kb Nb i nb) l =
+          C i (4 * nb + l.val) + dotRowCol A B i (4 * nb + l.val) (4 * Kb)
+  | [], _, _, _, _, _, _, _, h, _, _, _ =&gt; by cases h
+  | i :: rest, s, hnd, hlt, hB, hA, hC, i&#x27;, hi&#x27;, nb, hnb, l =&gt; by
+    have ⟨hnot, hrnd⟩ := List.nodup_cons.mp hnd
+    have hi : i &lt; M := hlt i (List.mem_cons_self ..)
+    let s1 := exec (bStationaryRow M Kb Nb i) s
+    have ⟨hB1, hA1, hC_other, hC_i⟩ := exec_bStationaryRow A B C M Kb Nb i hi hKb hNb s hB
+      (fun kb hkb =&gt; hA i hi kb hkb) hA (fun nb&#x27; hnb&#x27; =&gt; hC i (List.mem_cons_self ..) nb&#x27; hnb&#x27;)
+    have hrest_pres : ∀ (rs : List Nat) (st : State),
+        (∀ r ∈ rs, r ≠ i) → (∀ r ∈ rs, r &lt; M) →
+        ∀ nb&#x27; &lt; Nb, (exec (rs.flatMap (bStationaryRow M Kb Nb)) st).vram (slotC M Kb Nb i nb&#x27;) =
+          st.vram (slotC M Kb Nb i nb&#x27;) := by
+      intro rs st hne hrs
+      induction rs generalizing st with
+      | nil =&gt; intro nb&#x27; _; rfl
+      | cons r rs&#x27; ih =&gt;
+        intro nb&#x27; hnb&#x27;
+        simp only [List.flatMap_cons, exec_append]
+        have hr_lt : r &lt; M := hrs r (List.mem_cons_self ..)
+        have hne_ir : i ≠ r := (hne r (List.mem_cons_self ..)).symm
+        rw [ih _ (fun x hx =&gt; hne x (List.mem_cons_of_mem _ hx))
+                 (fun x hx =&gt; hrs x (List.mem_cons_of_mem _ hx)) nb&#x27; hnb&#x27;]
+        unfold bStationaryRow
+        simp only [exec_append]
+        have ⟨hvA, _, _⟩ := exec_loadList (regA Kb Nb) (slotA M Kb Nb r) (rangeFrom 0 Kb) st
+          (rangeFrom_nodup _ _) (fun a _ b _ h =&gt; by unfold regA at h; omega)
+        have ⟨hvC, _, _⟩ := exec_loadList (regC Kb Nb) (slotC M Kb Nb r) (rangeFrom 0 Nb)
+          (exec (loadARow M Kb Nb r) st)
+          (rangeFrom_nodup _ _) (fun a _ b _ h =&gt; by unfold regC at h; omega)
+        have hvF : ∀ s0, (exec (fdotRow Kb Nb) s0).vram = s0.vram := by
+          intro s0
+          unfold fdotRow
+          generalize rangeFrom 0 Nb = nbs
+          induction nbs generalizing s0 with
+          | nil =&gt; rfl
+          | cons nb&#x27;&#x27; rest&#x27; ihf =&gt;
+            simp only [List.flatMap_cons, exec_append]
+            rw [ihf]
+            unfold fdotOneCol
+            generalize rangeFrom 0 Kb = kbs
+            induction kbs generalizing s0 with
+            | nil =&gt; rfl
+            | cons kb&#x27; krest ihk =&gt;
+              simp only [List.map_cons, exec_cons]
+              rw [ihk]
+              rfl
+        have ⟨_, hvW, _⟩ := exec_writeList (regC Kb Nb) (slotC M Kb Nb r) (rangeFrom 0 Nb)
+          (exec (fdotRow Kb Nb) (exec (loadCRow M Kb Nb r) (exec (loadARow M Kb Nb r) st)))
+          (rangeFrom_nodup _ _) (fun a ha b hb h =&gt; (slotC_inj (by have := mem_rangeFrom.mp ha; omega)
+            (by have := mem_rangeFrom.mp hb; omega) h).2)
+        dsimp only [writeCRow]
+        rw [hvW _ (fun nb&#x27;&#x27; hnb&#x27;&#x27; heq =&gt; hne_ir (slotC_inj hnb&#x27; (by have := mem_rangeFrom.mp hnb&#x27;&#x27;; omega) heq).1),
+            hvF]
+        dsimp only [loadCRow]; rw [hvC]
+        dsimp only [loadARow]; rw [hvA]
+    simp only [List.flatMap_cons, exec_append]
+    cases hi&#x27; with
+    | head =&gt;
+      rw [hrest_pres rest s1 (fun r hr heq =&gt; hnot (heq ▸ hr))
+            (fun r hr =&gt; hlt r (List.mem_cons_of_mem _ hr)) nb hnb]
+      exact hC_i nb hnb l
+    | tail _ hrest =&gt;
+      have hC1 : ∀ r ∈ rest, ∀ nb&#x27; &lt; Nb, s1.vram (slotC M Kb Nb r nb&#x27;) = fun l =&gt; C r (4 * nb&#x27; + l.val) := by
+        intro r hr nb&#x27; hnb&#x27;
+        rw [hC_other r (hlt r (List.mem_cons_of_mem _ hr)) (fun heq =&gt; hnot (heq ▸ hr)) nb&#x27; hnb&#x27;]
+        exact hC r (List.mem_cons_of_mem _ hr) nb&#x27; hnb&#x27;
+      exact exec_bStationaryRows A B C M Kb Nb hKb hNb rest s1 hrnd
+        (fun r hr =&gt; hlt r (List.mem_cons_of_mem _ hr)) hB1 hA1 hC1 i&#x27; hrest nb hnb l
+
+/-- Functional correctness of `bStationaryProg M Kb Nb` for ALL `M, Kb, Nb ≥ 1`. -/
+theorem correct_bStationaryProg {M Kb Nb : Nat} (hKb : 1 ≤ Kb) (hNb : 1 ≤ Nb) :
+    CorrectGEMM M Kb Nb (bStationaryProg M Kb Nb) := by
+  intro A B C r0
+  dsimp only
+  unfold bStationaryProg
+  rw [exec_append]
+  let s0 : State := ⟨r0, initVram M Kb Nb A B C⟩
+  have ⟨hvB, _, hrB⟩ := exec_loadList (fun idx =&gt; idx)
+    (fun idx =&gt; slotB M Kb Nb (idx / Nb) (idx % Nb))
+    (rangeFrom 0 (4 * Kb * Nb)) s0 (rangeFrom_nodup _ _) (fun _ _ _ _ h =&gt; h)
+  have hB : ∀ k &lt; 4 * Kb, ∀ nb &lt; Nb, ∀ l : Fin 4,
+      (exec (loadB M Kb Nb) s0).regs (regB Kb Nb k nb) l = B k (4 * nb + l.val) := by
+    intro k hk nb hnb l
+    have hpos : 0 &lt; Nb := by omega
+    have hidx_lt : k * Nb + nb &lt; 4 * Kb * Nb := by
+      have h1 : (k + 1) * Nb ≤ (4 * Kb) * Nb := Nat.mul_le_mul_right Nb hk
+      rw [Nat.succ_mul] at h1; omega
+    have hm : k * Nb + nb ∈ rangeFrom 0 (4 * Kb * Nb) := mem_rangeFrom.mpr ⟨Nat.zero_le _, by omega⟩
+    have hd : (k * Nb + nb) / Nb = k := by
+      rw [Nat.mul_comm, Nat.mul_add_div hpos, Nat.div_eq_of_lt hnb, Nat.add_zero]
+    have hmod : (k * Nb + nb) % Nb = nb := by
+      rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hnb]
+    have hreg := hrB (k * Nb + nb) hm
+    rw [hd, hmod] at hreg
+    unfold regB
+    change (exec ((rangeFrom 0 (4 * Kb * Nb)).map fun idx =&gt;
+        Instr.load4 idx (slotB M Kb Nb (idx / Nb) (idx % Nb))) s0).regs (k * Nb + nb) l = _
+    rw [hreg, show s0.vram (slotB M Kb Nb k nb) = fun l =&gt; B k (4 * nb + l.val) from
+      initVram_slotB A B C hk hnb]
+  have hA : ∀ i &lt; M, ∀ kb &lt; Kb, (exec (loadB M Kb Nb) s0).vram (slotA M Kb Nb i kb) =
+      fun l =&gt; A i (4 * kb + l.val) := by
+    intro i hi kb hkb
+    dsimp only [loadB]
+    rw [hvB]; exact initVram_slotA A B C hi hkb
+  have hC : ∀ i ∈ rangeFrom 0 M, ∀ nb &lt; Nb, (exec (loadB M Kb Nb) s0).vram (slotC M Kb Nb i nb) =
+      fun l =&gt; C i (4 * nb + l.val) := by
+    intro i hi nb hnb
+    dsimp only [loadB]
+    rw [hvB]; exact initVram_slotC A B C (by have := mem_rangeFrom.mp hi; omega) hnb
+  intro i hi nb hnb l
+  exact exec_bStationaryRows A B C M Kb Nb hKb hNb (rangeFrom 0 M)
+    (exec (loadB M Kb Nb) s0) (rangeFrom_nodup _ _)
+    (fun r hr =&gt; by have := mem_rangeFrom.mp hr; omega) hB hA hC
+    i (mem_rangeFrom.mpr ⟨Nat.zero_le _, by omega⟩) nb hnb l
+
+/-- GENERAL GLOBAL OPTIMALITY: for ALL `M, Kb, Nb ≥ 1` and ANY valid Y1-SIMT program `P`,
+    `bStationaryProg M Kb Nb` achieves the exact minimum possible cycle count! -/
+theorem bStationary_general_optimal {M Kb Nb : Nat} (hM : 1 ≤ M) (hKb : 1 ≤ Kb) (hNb : 1 ≤ Nb) :
+    CorrectGEMM M Kb Nb (bStationaryProg M Kb Nb) ∧
+    ∀ P : List Instr, CorrectGEMM M Kb Nb P → cycles (bStationaryProg M Kb Nb) ≤ cycles P := by
+  refine ⟨correct_bStationaryProg hKb hNb, fun P hcorr =&gt; ?_⟩
+  rw [cycles_bStationaryProg]
+  exact gemm_cycle_lower_bound hcorr hM hKb hNb
+
+/-! ### Instantiation: Theoric&#x27;s `16 × 8 × 12` Benchmark (`248`, `344`, `672` cycles) -/
+
+/-- Optimal B-stationary kernel for `16 × 8 × 12` (`248` cycles, `29` registers). -/
+def bStationary16x8x12 : List Instr := bStationaryProg 16 2 3
+
+theorem cycles_bStationary16x8x12 : cycles bStationary16x8x12 = 248 := by
+  have := cycles_bStationaryProg 16 2 3
+  unfold bStationary16x8x12
+  omega
+
+theorem maxRegUsed_bStationary16x8x12 : maxRegUsed bStationary16x8x12 = 29 := by
+  have hle : maxRegUsed bStationary16x8x12 ≤ 29 := by
+    apply maxRegUsed_le_iff.mpr
+    intro ins hins
+    unfold bStationary16x8x12 bStationaryProg loadB at hins
+    rcases List.mem_append.mp hins with hb | hr
+    · obtain ⟨idx, hidx, rfl⟩ := List.mem_map.mp hb
+      have := mem_rangeFrom.mp hidx; simp [instrRegBound]; omega
+    · obtain ⟨i, _, hi⟩ := List.mem_flatMap.mp hr
+      unfold bStationaryRow loadARow loadCRow fdotRow writeCRow at hi
+      simp only [List.mem_append] at hi
+      rcases hi with ((ha | hc) | hf) | hw
+      · obtain ⟨kb, hkb, rfl⟩ := List.mem_map.mp ha
+        have := mem_rangeFrom.mp hkb; simp [instrRegBound, regA]; omega
+      · obtain ⟨nb, hnb, rfl⟩ := List.mem_map.mp hc
+        have := mem_rangeFrom.mp hnb; simp [instrRegBound, regC]; omega
+      · obtain ⟨nb, hnb, hfc⟩ := List.mem_flatMap.mp hf
+        obtain ⟨kb, hkb, rfl⟩ := List.mem_map.mp hfc
+        have h1 := mem_rangeFrom.mp hnb
+        have h2 := mem_rangeFrom.mp hkb
+        simp [instrRegBound, regA, regB, regC]; omega
+      · obtain ⟨nb, hnb, rfl⟩ := List.mem_map.mp hw
+        have := mem_rangeFrom.mp hnb; simp [instrRegBound, regC]; omega
+  have hge : 29 ≤ maxRegUsed bStationary16x8x12 := by
+    have hmem : Instr.write4 (regC 2 3 2) (slotC 16 2 3 0 2) ∈ bStationary16x8x12 := by
+      unfold bStationary16x8x12 bStationaryProg
+      apply List.mem_append_right
+      apply List.mem_flatMap.mpr
+      refine ⟨0, mem_rangeFrom.mpr ⟨by omega, by omega⟩, ?_⟩
+      unfold bStationaryRow writeCRow
+      apply List.mem_append_right
+      apply List.mem_map.mpr
+      exact ⟨2, mem_rangeFrom.mpr ⟨by omega, by omega⟩, rfl⟩
+    have := maxRegUsed_le_iff.mp (Nat.le_refl _) _ hmem
+    simp [instrRegBound, regC] at this
+    omega
+  omega
+
+theorem regsWithin64_bStationary16x8x12 : regsWithin 64 bStationary16x8x12 :=
+  regsWithin_of_maxRegUsed_le (by rw [maxRegUsed_bStationary16x8x12]; omega)
+
+/-- HEADLINE THEOREM: `bStationary16x8x12` is globally optimal on Y1-SIMT (`248` cycles,
+    29 registers ≤ 64): NO functionally correct program can finish in fewer than `248` cycles! -/
+theorem bStationary_16x8x12_globally_optimal :
+    CorrectGEMM 16 2 3 bStationary16x8x12 ∧
+    cycles bStationary16x8x12 = 248 ∧
+    maxRegUsed bStationary16x8x12 = 29 ∧
+    ∀ P : List Instr, CorrectGEMM 16 2 3 P → cycles bStationary16x8x12 ≤ cycles P := by
+  have ⟨hc, hopt⟩ := bStationary_general_optimal (M := 16) (Kb := 2) (Nb := 3)
+    (by omega) (by omega) (by omega)
+  exact ⟨hc, cycles_bStationary16x8x12, maxRegUsed_bStationary16x8x12, hopt⟩
+
+/-! ### Program 2: Split-K Kernel for `16 × 8 × 12` (`344` cycles, `16` registers) -/
+
+/-- Split-K kernel over `kb = 0, 1`:
+    Each K-slice loads 12 chunks of `B`, then for each of 16 rows loads 1 chunk of `A`,
+    loads 3 chunks of `C`, executes 3 `fdot4`s, and writes 3 chunks of `C`.
+    Total = `2 * (12 + 16 * (1 + 3 + 3 + 3)) = 344` cycles, peak regs = `16`! -/
+def splitKSlice (kb : Nat) : List Instr :=
+  let loadBSlice := (rangeFrom 0 12).map fun idx =&gt;
+    .load4 idx (slotB 16 2 3 (4 * kb + idx / 3) (idx % 3))
+  let rowBody := fun i =&gt;
+    [.load4 12 (slotA 16 2 3 i kb),
+     .load4 13 (slotC 16 2 3 i 0),
+     .load4 14 (slotC 16 2 3 i 1),
+     .load4 15 (slotC 16 2 3 i 2),
+     .fdot4 13 12 0 3 6 9,
+     .fdot4 14 12 1 4 7 10,
+     .fdot4 15 12 2 5 8 11,
+     .write4 13 (slotC 16 2 3 i 0),
+     .write4 14 (slotC 16 2 3 i 1),
+     .write4 15 (slotC 16 2 3 i 2)]
+  loadBSlice ++ (rangeFrom 0 16).flatMap rowBody
+
+def splitK16x8x12 : List Instr :=
+  splitKSlice 0 ++ splitKSlice 1
+
+theorem cycles_splitK16x8x12 : cycles splitK16x8x12 = 344 := by
+  have hs : ∀ kb, (splitKSlice kb).length = 172 := by
+    intro kb
+    unfold splitKSlice
+    rw [List.length_append, List.length_map, rangeFrom_length, flatMap_range_length 16 _ 10]
+    intro i _; rfl
+  unfold cycles splitK16x8x12
+  rw [List.length_append, hs 0, hs 1]
+
+theorem maxRegUsed_splitK16x8x12 : maxRegUsed splitK16x8x12 = 16 := by
+  have hle : maxRegUsed splitK16x8x12 ≤ 16 := by
+    apply maxRegUsed_le_iff.mpr
+    intro ins hins
+    have hslice : ∀ kb, ins ∈ splitKSlice kb → instrRegBound ins ≤ 16 := by
+      intro kb hkb
+      unfold splitKSlice at hkb
+      rcases List.mem_append.mp hkb with hb | hr
+      · obtain ⟨idx, hidx, rfl⟩ := List.mem_map.mp hb
+        have := mem_rangeFrom.mp hidx; simp [instrRegBound]; omega
+      · obtain ⟨i, _, hi⟩ := List.mem_flatMap.mp hr
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
+        rcases hi with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl &lt;;&gt; simp [instrRegBound]
+    unfold splitK16x8x12 at hins
+    rcases List.mem_append.mp hins with h0 | h1
+    · exact hslice 0 h0
+    · exact hslice 1 h1
+  have hge : 16 ≤ maxRegUsed splitK16x8x12 := by
+    have hmem : Instr.write4 15 (slotC 16 2 3 0 2) ∈ splitK16x8x12 := by
+      unfold splitK16x8x12 splitKSlice
+      apply List.mem_append_left
+      apply List.mem_append_right
+      apply List.mem_flatMap.mpr
+      exact ⟨0, mem_rangeFrom.mpr ⟨by omega, by omega⟩, by simp⟩
+    have := maxRegUsed_le_iff.mp (Nat.le_refl _) _ hmem
+    simp [instrRegBound] at this
+    omega
+  omega
+
+theorem regsWithin64_splitK16x8x12 : regsWithin 64 splitK16x8x12 :=
+  regsWithin_of_maxRegUsed_le (by rw [maxRegUsed_splitK16x8x12]; omega)
+
+private theorem exec_splitKSlice_row (A B : Nat → Nat → Nat) (kb i : Nat) (_hi : i &lt; 16)
+    (Ccur : Nat → Nat → Nat) (s : State)
+    (hB : ∀ t &lt; 4, ∀ nb &lt; 3, ∀ l : Fin 4, s.regs (t * 3 + nb) l = B (4 * kb + t) (4 * nb + l.val))
+    (hA_v : s.vram (slotA 16 2 3 i kb) = fun l =&gt; A i (4 * kb + l.val))
+    (hC_v : ∀ nb &lt; 3, s.vram (slotC 16 2 3 i nb) = fun l =&gt; Ccur i (4 * nb + l.val)) :
+    let body :=
+      [.load4 12 (slotA 16 2 3 i kb),
+       .load4 13 (slotC 16 2 3 i 0),
+       .load4 14 (slotC 16 2 3 i 1),
+       .load4 15 (slotC 16 2 3 i 2),
+       .fdot4 13 12 0 3 6 9,
+       .fdot4 14 12 1 4 7 10,
+       .fdot4 15 12 2 5 8 11,
+       .write4 13 (slotC 16 2 3 i 0),
+       .write4 14 (slotC 16 2 3 i 1),
+       .write4 15 (slotC 16 2 3 i 2)]
+    let s&#x27; := exec body s
+    (∀ r &lt; 12, s&#x27;.regs r = s.regs r) ∧
+    (∀ a, a ≠ slotC 16 2 3 i 0 → a ≠ slotC 16 2 3 i 1 → a ≠ slotC 16 2 3 i 2 → s&#x27;.vram a = s.vram a) ∧
+    (∀ nb &lt; 3, ∀ l : Fin 4, s&#x27;.vram (slotC 16 2 3 i nb) l =
+      Ccur i (4 * nb + l.val)
+        + A i (4 * kb + 0) * B (4 * kb + 0) (4 * nb + l.val)
+        + A i (4 * kb + 1) * B (4 * kb + 1) (4 * nb + l.val)
+        + A i (4 * kb + 2) * B (4 * kb + 2) (4 * nb + l.val)
+        + A i (4 * kb + 3) * B (4 * kb + 3) (4 * nb + l.val)) := by
+  intro body s&#x27;
+  have hc0 := hC_v 0 (by omega)
+  have hc1 := hC_v 1 (by omega)
+  have hc2 := hC_v 2 (by omega)
+  refine ⟨?_, ?_, ?_⟩
+  · intro r hr
+    simp [s&#x27;, body, step, setFn, show r ≠ 12 by omega, show r ≠ 13 by omega,
+          show r ≠ 14 by omega, show r ≠ 15 by omega]
+  · intro a h0 h1 h2
+    simp [s&#x27;, body, step, setFn, h0, h1, h2]
+  · intro nb hnb l
+    have hn01 : slotC 16 2 3 i 0 ≠ slotC 16 2 3 i 1 := fun h =&gt; by
+      have := (slotC_inj (by omega) (by omega) h).2; omega
+    have hn02 : slotC 16 2 3 i 0 ≠ slotC 16 2 3 i 2 := fun h =&gt; by
+      have := (slotC_inj (by omega) (by omega) h).2; omega
+    have hn12 : slotC 16 2 3 i 1 ≠ slotC 16 2 3 i 2 := fun h =&gt; by
+      have := (slotC_inj (by omega) (by omega) h).2; omega
+    have hcases : nb = 0 ∨ nb = 1 ∨ nb = 2 := by omega
+    rcases hcases with rfl | rfl | rfl
+    · simp [s&#x27;, body, step, setFn, hn01, hn02, hA_v, hc0,
+            hB 0 (by omega) 0 (by omega) l, hB 1 (by omega) 0 (by omega) l,
+            hB 2 (by omega) 0 (by omega) l, hB 3 (by omega) 0 (by omega) l]
+    · simp [s&#x27;, body, step, setFn, hn12, hA_v, hc1,
+            hB 0 (by omega) 1 (by omega) l, hB 1 (by omega) 1 (by omega) l,
+            hB 2 (by omega) 1 (by omega) l, hB 3 (by omega) 1 (by omega) l]
+    · simp [s&#x27;, body, step, setFn, hA_v, hc2,
+            hB 0 (by omega) 2 (by omega) l, hB 1 (by omega) 2 (by omega) l,
+            hB 2 (by omega) 2 (by omega) l, hB 3 (by omega) 2 (by omega) l]
+
+private theorem exec_splitKSlice (A B Ccur : Nat → Nat → Nat) (kb : Nat) (hkb : kb &lt; 2) (s : State)
+    (hA : ∀ i &lt; 16, s.vram (slotA 16 2 3 i kb) = fun l =&gt; A i (4 * kb + l.val))
+    (hB : ∀ k &lt; 8, ∀ nb &lt; 3, s.vram (slotB 16 2 3 k nb) = fun l =&gt; B k (4 * nb + l.val))
+    (hC : ∀ i &lt; 16, ∀ nb &lt; 3, s.vram (slotC 16 2 3 i nb) = fun l =&gt; Ccur i (4 * nb + l.val)) :
+    (∀ i &lt; 16, ∀ kb&#x27; &lt; 2, (exec (splitKSlice kb) s).vram (slotA 16 2 3 i kb&#x27;) = s.vram (slotA 16 2 3 i kb&#x27;)) ∧
+    (∀ k &lt; 8, ∀ nb &lt; 3, (exec (splitKSlice kb) s).vram (slotB 16 2 3 k nb) = s.vram (slotB 16 2 3 k nb)) ∧
+    (∀ i &lt; 16, ∀ nb &lt; 3, ∀ l : Fin 4,
+      (exec (splitKSlice kb) s).vram (slotC 16 2 3 i nb) l =
+        Ccur i (4 * nb + l.val)
+          + A i (4 * kb + 0) * B (4 * kb + 0) (4 * nb + l.val)
+          + A i (4 * kb + 1) * B (4 * kb + 1) (4 * nb + l.val)
+          + A i (4 * kb + 2) * B (4 * kb + 2) (4 * nb + l.val)
+          + A i (4 * kb + 3) * B (4 * kb + 3) (4 * nb + l.val)) := by
+  unfold splitKSlice
+  rw [exec_append]
+  let loadBSlice := (rangeFrom 0 12).map fun idx =&gt;
+    Instr.load4 idx (slotB 16 2 3 (4 * kb + idx / 3) (idx % 3))
+  let s0 := exec loadBSlice s
+  have ⟨hv0, _, hr0⟩ := exec_loadList (fun idx =&gt; idx)
+    (fun idx =&gt; slotB 16 2 3 (4 * kb + idx / 3) (idx % 3))
+    (rangeFrom 0 12) s (rangeFrom_nodup _ _) (fun _ _ _ _ h =&gt; h)
+  have hB0 : ∀ t &lt; 4, ∀ nb &lt; 3, ∀ l : Fin 4, s0.regs (t * 3 + nb) l = B (4 * kb + t) (4 * nb + l.val) := by
+    intro t ht nb hnb l
+    have hm : t * 3 + nb ∈ rangeFrom 0 12 := mem_rangeFrom.mpr ⟨Nat.zero_le _, by omega⟩
+    have hreg := hr0 (t * 3 + nb) hm
+    rw [show (t * 3 + nb) / 3 = t by omega, show (t * 3 + nb) % 3 = nb by omega] at hreg
+    dsimp only [s0, loadBSlice]
+    rw [hreg, hB (4 * kb + t) (by omega) nb hnb]
+  let rowBody := fun i =&gt;
+    [Instr.load4 12 (slotA 16 2 3 i kb),
+     Instr.load4 13 (slotC 16 2 3 i 0),
+     Instr.load4 14 (slotC 16 2 3 i 1),
+     Instr.load4 15 (slotC 16 2 3 i 2),
+     Instr.fdot4 13 12 0 3 6 9,
+     Instr.fdot4 14 12 1 4 7 10,
+     Instr.fdot4 15 12 2 5 8 11,
+     Instr.write4 13 (slotC 16 2 3 i 0),
+     Instr.write4 14 (slotC 16 2 3 i 1),
+     Instr.write4 15 (slotC 16 2 3 i 2)]
+  have hrows : ∀ (rs : List Nat) (st : State),
+      rs.Nodup → (∀ i ∈ rs, i &lt; 16) →
+      (∀ t &lt; 4, ∀ nb &lt; 3, ∀ l : Fin 4, st.regs (t * 3 + nb) l = B (4 * kb + t) (4 * nb + l.val)) →
+      (∀ i &lt; 16, st.vram (slotA 16 2 3 i kb) = fun l =&gt; A i (4 * kb + l.val)) →
+      (∀ i ∈ rs, ∀ nb &lt; 3, st.vram (slotC 16 2 3 i nb) = fun l =&gt; Ccur i (4 * nb + l.val)) →
+      (∀ a, (∀ i ∈ rs, ∀ nb &lt; 3, a ≠ slotC 16 2 3 i nb) → (exec (rs.flatMap rowBody) st).vram a = st.vram a) ∧
+      (∀ i ∈ rs, ∀ nb &lt; 3, ∀ l : Fin 4,
+        (exec (rs.flatMap rowBody) st).vram (slotC 16 2 3 i nb) l =
+          Ccur i (4 * nb + l.val)
+            + A i (4 * kb + 0) * B (4 * kb + 0) (4 * nb + l.val)
+            + A i (4 * kb + 1) * B (4 * kb + 1) (4 * nb + l.val)
+            + A i (4 * kb + 2) * B (4 * kb + 2) (4 * nb + l.val)
+            + A i (4 * kb + 3) * B (4 * kb + 3) (4 * nb + l.val)) := by
+    intro rs st hnd hlt hBr hAr hCr
+    induction rs generalizing st with
+    | nil =&gt; exact ⟨fun _ _ =&gt; rfl, fun _ h =&gt; by cases h⟩
+    | cons i rest ih =&gt;
+      have ⟨hnot, hrnd⟩ := List.nodup_cons.mp hnd
+      have hi : i &lt; 16 := hlt i (List.mem_cons_self ..)
+      have ⟨hreg_p, hv_p, hc_p⟩ := exec_splitKSlice_row A B kb i hi Ccur st hBr (hAr i hi)
+        (fun nb hnb =&gt; hCr i (List.mem_cons_self ..) nb hnb)
+      let s1 := exec (rowBody i) st
+      have ⟨hv_r, hc_r⟩ := ih s1 hrnd (fun r hr =&gt; hlt r (List.mem_cons_of_mem _ hr))
+        (fun t ht nb hnb l =&gt; by rw [hreg_p (t * 3 + nb) (by omega), hBr t ht nb hnb l])
+        (fun i&#x27; hi&#x27; =&gt; by
+          rw [hv_p _ (slotA_ne_slotC hi&#x27; hkb hi (by omega)) (slotA_ne_slotC hi&#x27; hkb hi (by omega))
+                     (slotA_ne_slotC hi&#x27; hkb hi (by omega)), hAr i&#x27; hi&#x27;])
+        (fun i&#x27; hi&#x27; nb hnb =&gt; by
+          have hne_i : i&#x27; ≠ i := fun heq =&gt; hnot (heq ▸ hi&#x27;)
+          have hne0 : slotC 16 2 3 i&#x27; nb ≠ slotC 16 2 3 i 0 := fun h =&gt; hne_i (slotC_inj hnb (by omega) h).1
+          have hne1 : slotC 16 2 3 i&#x27; nb ≠ slotC 16 2 3 i 1 := fun h =&gt; hne_i (slotC_inj hnb (by omega) h).1
+          have hne2 : slotC 16 2 3 i&#x27; nb ≠ slotC 16 2 3 i 2 := fun h =&gt; hne_i (slotC_inj hnb (by omega) h).1
+          rw [hv_p _ hne0 hne1 hne2, hCr i&#x27; (List.mem_cons_of_mem _ hi&#x27;) nb hnb])
+      refine ⟨?_, ?_⟩
+      · intro a ha
+        simp only [List.flatMap_cons, exec_append]
+        rw [hv_r a (fun r hr nb hnb =&gt; ha r (List.mem_cons_of_mem _ hr) nb hnb)]
+        exact hv_p a (ha i (List.mem_cons_self ..) 0 (by omega))
+                     (ha i (List.mem_cons_self ..) 1 (by omega))
+                     (ha i (List.mem_cons_self ..) 2 (by omega))
+      · intro i&#x27; hi&#x27; nb hnb l
+        simp only [List.flatMap_cons, exec_append]
+        cases hi&#x27; with
+        | head =&gt;
+          rw [hv_r _ (fun r hr nb&#x27; hnb&#x27; heq =&gt; hnot (by
+            have := (slotC_inj hnb hnb&#x27; heq).1; rw [this]; exact hr))]
+          exact hc_p nb hnb l
+        | tail _ hr =&gt; exact hc_r i&#x27; hr nb hnb l
+  have ⟨hv_all, hc_all⟩ := hrows (rangeFrom 0 16) s0 (rangeFrom_nodup _ _)
+    (fun i hi =&gt; by have := mem_rangeFrom.mp hi; omega) hB0
+    (fun i hi =&gt; by dsimp only [s0, loadBSlice]; rw [hv0]; exact hA i hi)
+    (fun i hi nb hnb =&gt; by dsimp only [s0, loadBSlice]; rw [hv0]; exact hC i (by have := mem_rangeFrom.mp hi; omega) nb hnb)
+  refine ⟨?_, ?_, ?_⟩
+  · intro i hi kb&#x27; hkb&#x27;
+    rw [hv_all _ (fun r hr nb _ =&gt; slotA_ne_slotC hi hkb&#x27; (by have := mem_rangeFrom.mp hr; omega) (by omega))]
+    dsimp only [s0, loadBSlice]; rw [hv0]
+  · intro k hk nb hnb
+    rw [hv_all _ (fun r hr nb&#x27; _ =&gt; slotB_ne_slotC hk hnb (by have := mem_rangeFrom.mp hr; omega) (by omega))]
+    dsimp only [s0, loadBSlice]; rw [hv0]
+  · intro i hi nb hnb l
+    have hm : i ∈ rangeFrom 0 16 := mem_rangeFrom.mpr ⟨Nat.zero_le _, by omega⟩
+    have := hc_all i hm nb hnb l
+    dsimp only [s0, loadBSlice, rowBody] at this
+    exact this
+
+/-- Functional correctness of `splitK16x8x12` (`344` cycles). -/
+theorem correct_splitK16x8x12 : CorrectGEMM 16 2 3 splitK16x8x12 := by
+  dsimp only [CorrectGEMM]
+  intro A B C r0 i hi nb hnb l
+  unfold splitK16x8x12
+  rw [exec_append]
+  let s0 : State := ⟨r0, initVram 16 2 3 A B C⟩
+  have ⟨hA1, hB1, hC1⟩ := exec_splitKSlice A B C 0 (by omega) s0
+    (fun i hi =&gt; initVram_slotA A B C hi (by omega))
+    (fun k hk nb hnb =&gt; initVram_slotB A B C hk hnb)
+    (fun i hi nb hnb =&gt; initVram_slotC A B C hi hnb)
+  let C1 : Nat → Nat → Nat := fun i j =&gt;
+    C i j + A i 0 * B 0 j + A i 1 * B 1 j + A i 2 * B 2 j + A i 3 * B 3 j
+  have ⟨_, _, hC2⟩ := exec_splitKSlice A B C1 1 (by omega) (exec (splitKSlice 0) s0)
+    (fun i hi =&gt; by rw [hA1 i hi 1 (by omega)]; exact initVram_slotA A B C hi (by omega))
+    (fun k hk nb hnb =&gt; by rw [hB1 k hk nb hnb]; exact initVram_slotB A B C hk hnb)
+    (fun i hi nb hnb =&gt; funext fun l =&gt; hC1 i hi nb hnb l)
+  have hfin := hC2 i hi nb hnb l
+  dsimp only [C1] at hfin
+  rw [hfin]
+  simp only [dotRowCol, Nat.zero_add, show (4 * 1 + 0 : Nat) = 4 by rfl,
+    show (4 * 1 + 1 : Nat) = 5 by rfl, show (4 * 1 + 2 : Nat) = 6 by rfl,
+    show (4 * 1 + 3 : Nat) = 7 by rfl]
+  omega
+
+/-! ### Program 3: Naive Kernel for `16 × 8 × 12` (`672` cycles, `6` registers) -/
+
+/-- Naive kernel: for each output chunk `(i, nb)` (`48` total), load `C`, reload `A` and
+    4 chunks of `B` for each K-chunk `kb = 0, 1`, compute `fdot4`, and write `C`.
+    Total = `48 * (1 + 2 * (1 + 4 + 1) + 1) = 672` cycles, peak regs = `6`! -/
+def naiveTile (i nb : Nat) : List Instr :=
+  [.load4 0 (slotC 16 2 3 i nb),
+   .load4 1 (slotA 16 2 3 i 0),
+   .load4 2 (slotB 16 2 3 0 nb),
+   .load4 3 (slotB 16 2 3 1 nb),
+   .load4 4 (slotB 16 2 3 2 nb),
+   .load4 5 (slotB 16 2 3 3 nb),
+   .fdot4 0 1 2 3 4 5,
+   .load4 1 (slotA 16 2 3 i 1),
+   .load4 2 (slotB 16 2 3 4 nb),
+   .load4 3 (slotB 16 2 3 5 nb),
+   .load4 4 (slotB 16 2 3 6 nb),
+   .load4 5 (slotB 16 2 3 7 nb),
+   .fdot4 0 1 2 3 4 5,
+   .write4 0 (slotC 16 2 3 i nb)]
+
+def naive16x8x12 : List Instr :=
+  (rangeFrom 0 48).flatMap fun idx =&gt;
+    naiveTile (idx / 3) (idx % 3)
+
+theorem cycles_naive16x8x12 : cycles naive16x8x12 = 672 := by
+  unfold cycles naive16x8x12
+  rw [flatMap_range_length 48 _ 14]
+  intro i _; rfl
+
+theorem maxRegUsed_naive16x8x12 : maxRegUsed naive16x8x12 = 6 := by
+  have hle : maxRegUsed naive16x8x12 ≤ 6 := by
+    apply maxRegUsed_le_iff.mpr
+    intro ins hins
+    unfold naive16x8x12 at hins
+    obtain ⟨idx, _, htile⟩ := List.mem_flatMap.mp hins
+    unfold naiveTile at htile
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at htile
+    rcases htile with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl &lt;;&gt; simp [instrRegBound]
+  have hge : 6 ≤ maxRegUsed naive16x8x12 := by
+    have hmem : Instr.load4 5 (slotB 16 2 3 3 0) ∈ naive16x8x12 := by
+      unfold naive16x8x12
+      apply List.mem_flatMap.mpr
+      exact ⟨0, mem_rangeFrom.mpr ⟨by omega, by omega⟩, by simp [naiveTile]⟩
+    have := maxRegUsed_le_iff.mp (Nat.le_refl _) _ hmem
+    simp [instrRegBound] at this
+    omega
+  omega
+
+theorem regsWithin64_naive16x8x12 : regsWithin 64 naive16x8x12 :=
+  regsWithin_of_maxRegUsed_le (by rw [maxRegUsed_naive16x8x12]; omega)
+
+/-- Functional correctness of `naive16x8x12` (`672` cycles). -/
+theorem correct_naive16x8x12 : CorrectGEMM 16 2 3 naive16x8x12 := by
+  intro A B C r0
+  have htiles : ∀ (idxs : List Nat) (s : State),
+      idxs.Nodup → (∀ idx ∈ idxs, idx &lt; 48) →
+      (∀ i &lt; 16, ∀ kb &lt; 2, s.vram (slotA 16 2 3 i kb) = fun l =&gt; A i (4 * kb + l.val)) →
+      (∀ k &lt; 8, ∀ nb &lt; 3, s.vram (slotB 16 2 3 k nb) = fun l =&gt; B k (4 * nb + l.val)) →
+      (∀ idx ∈ idxs, s.vram (slotC 16 2 3 (idx / 3) (idx % 3)) =
+        fun l =&gt; C (idx / 3) (4 * (idx % 3) + l.val)) →
+      ∀ idx ∈ idxs, ∀ l : Fin 4,
+        (exec (idxs.flatMap fun id =&gt; naiveTile (id / 3) (id % 3)) s).vram
+          (slotC 16 2 3 (idx / 3) (idx % 3)) l =
+          C (idx / 3) (4 * (idx % 3) + l.val) + dotRowCol A B (idx / 3) (4 * (idx % 3) + l.val) 8 := by
+    intro idxs s hnd hlt hA hB hC
+    induction idxs generalizing s with
+    | nil =&gt; intro _ h; cases h
+    | cons idx rest ih =&gt;
+      have ⟨hnot, hrnd⟩ := List.nodup_cons.mp hnd
+      have hidx_lt : idx &lt; 48 := hlt idx (List.mem_cons_self ..)
+      let i := idx / 3
+      let nb := idx % 3
+      have hi : i &lt; 16 := by dsimp only [i]; omega
+      have hnb : nb &lt; 3 := by dsimp only [nb]; omega
+      let s1 := exec (naiveTile i nb) s
+      have hv_other : ∀ a, a ≠ slotC 16 2 3 i nb → s1.vram a = s.vram a := by
+        intro a ha
+        simp [s1, naiveTile, step, setFn, ha]
+      have hv_self : ∀ l : Fin 4, s1.vram (slotC 16 2 3 i nb) l =
+          C i (4 * nb + l.val) + dotRowCol A B i (4 * nb + l.val) 8 := by
+        intro l
+        simp only [s1, naiveTile, exec_cons, exec_nil, step, setFn_same, setFn_ne _ _ (by omega : (0 : Nat) ≠ 1),
+          setFn_ne _ _ (by omega : (0 : Nat) ≠ 2), setFn_ne _ _ (by omega : (0 : Nat) ≠ 3),
+          setFn_ne _ _ (by omega : (0 : Nat) ≠ 4), setFn_ne _ _ (by omega : (0 : Nat) ≠ 5),
+          setFn_ne _ _ (by omega : (1 : Nat) ≠ 2), setFn_ne _ _ (by omega : (1 : Nat) ≠ 3),
+          setFn_ne _ _ (by omega : (1 : Nat) ≠ 4), setFn_ne _ _ (by omega : (1 : Nat) ≠ 5),
+          setFn_ne _ _ (by omega : (2 : Nat) ≠ 3), setFn_ne _ _ (by omega : (2 : Nat) ≠ 4),
+          setFn_ne _ _ (by omega : (2 : Nat) ≠ 5), setFn_ne _ _ (by omega : (3 : Nat) ≠ 4),
+          setFn_ne _ _ (by omega : (3 : Nat) ≠ 5), setFn_ne _ _ (by omega : (4 : Nat) ≠ 5)]
+        rw [hC idx (List.mem_cons_self ..), hA i hi 0 (by omega), hA i hi 1 (by omega),
+            hB 0 (by omega) nb hnb, hB 1 (by omega) nb hnb, hB 2 (by omega) nb hnb, hB 3 (by omega) nb hnb,
+            hB 4 (by omega) nb hnb, hB 5 (by omega) nb hnb, hB 6 (by omega) nb hnb, hB 7 (by omega) nb hnb]
+        simp only [dotRowCol, Nat.zero_add, i, nb,
+          show (4 * 0 + 0 : Nat) = 0 by rfl, show (4 * 0 + 1 : Nat) = 1 by rfl,
+          show (4 * 0 + 2 : Nat) = 2 by rfl, show (4 * 0 + 3 : Nat) = 3 by rfl,
+          show (4 * 1 + 0 : Nat) = 4 by rfl, show (4 * 1 + 1 : Nat) = 5 by rfl,
+          show (4 * 1 + 2 : Nat) = 6 by rfl, show (4 * 1 + 3 : Nat) = 7 by rfl]
+        omega
+      have hpres_rest : ∀ (rs : List Nat) (st : State),
+          (∀ r ∈ rs, r &lt; 48) → (∀ r ∈ rs, r ≠ idx) →
+          (exec (rs.flatMap fun id =&gt; naiveTile (id / 3) (id % 3)) st).vram (slotC 16 2 3 i nb) =
+            st.vram (slotC 16 2 3 i nb) := by
+        intro rs st hrs hne
+        induction rs generalizing st with
+        | nil =&gt; rfl
+        | cons r rs&#x27; ihr =&gt;
+          simp only [List.flatMap_cons, exec_append]
+          rw [ihr _ (fun x hx =&gt; hrs x (List.mem_cons_of_mem _ hx)) (fun x hx =&gt; hne x (List.mem_cons_of_mem _ hx))]
+          have hr_lt := hrs r (List.mem_cons_self ..)
+          have hr_ne := hne r (List.mem_cons_self ..)
+          have hslot_ne : slotC 16 2 3 i nb ≠ slotC 16 2 3 (r / 3) (r % 3) := fun h =&gt; by
+            have ⟨he1, he2⟩ := slotC_inj hnb (by omega) h
+            exact hr_ne (by dsimp only [i, nb] at he1 he2; omega)
+          simp [naiveTile, step, setFn, hslot_ne]
+      intro idx&#x27; hmem l
+      simp only [List.flatMap_cons, exec_append]
+      cases hmem with
+      | head =&gt;
+        rw [hpres_rest rest s1 (fun r hr =&gt; hlt r (List.mem_cons_of_mem _ hr))
+              (fun r hr heq =&gt; hnot (heq ▸ hr))]
+        exact hv_self l
+      | tail _ hr =&gt;
+        refine ih s1 hrnd (fun r hr&#x27; =&gt; hlt r (List.mem_cons_of_mem _ hr&#x27;))
+          (fun i&#x27; hi&#x27; kb&#x27; hkb&#x27; =&gt; by rw [hv_other _ (slotA_ne_slotC hi&#x27; hkb&#x27; hi hnb), hA i&#x27; hi&#x27; kb&#x27; hkb&#x27;])
+          (fun k&#x27; hk&#x27; nb&#x27; hnb&#x27; =&gt; by rw [hv_other _ (slotB_ne_slotC hk&#x27; hnb&#x27; hi hnb), hB k&#x27; hk&#x27; nb&#x27; hnb&#x27;])
+          (fun r hr&#x27; =&gt; by
+            have hr_lt := hlt r (List.mem_cons_of_mem _ hr&#x27;)
+            have hr_ne : r ≠ idx := fun heq =&gt; hnot (heq ▸ hr&#x27;)
+            have hslot_ne : slotC 16 2 3 (r / 3) (r % 3) ≠ slotC 16 2 3 i nb := fun h =&gt; by
+              have ⟨he1, he2⟩ := slotC_inj (by omega) hnb h
+              exact hr_ne (by dsimp only [i, nb] at he1 he2; omega)
+            rw [hv_other _ hslot_ne, hC r (List.mem_cons_of_mem _ hr&#x27;)])
+          idx&#x27; hr l
+  change ∀ i &lt; 16, ∀ nb &lt; 3, ∀ l : Fin 4, _
+  intro i hi nb hnb l
+  have hm : i * 3 + nb ∈ rangeFrom 0 48 := mem_rangeFrom.mpr ⟨Nat.zero_le _, by omega⟩
+  have hres := htiles (rangeFrom 0 48) ⟨r0, initVram 16 2 3 A B C⟩ (rangeFrom_nodup _ _)
+    (fun r hr =&gt; by have := mem_rangeFrom.mp hr; omega)
+    (fun i&#x27; hi&#x27; kb&#x27; hkb&#x27; =&gt; initVram_slotA A B C hi&#x27; hkb&#x27;)
+    (fun k&#x27; hk&#x27; nb&#x27; hnb&#x27; =&gt; initVram_slotB A B C hk&#x27; hnb&#x27;)
+    (fun r hr =&gt; initVram_slotC A B C (by have := mem_rangeFrom.mp hr; omega) (by have := mem_rangeFrom.mp hr; omega))
+    (i * 3 + nb) hm l
+  have hq : (i * 3 + nb) / 3 = i := by omega
+  have hrm : (i * 3 + nb) % 3 = nb := by omega
+  rw [hq, hrm] at hres
+  dsimp only [naive16x8x12]
+  exact hres
+
+/-! ### Complete Theoric Hierarchy Theorem (`248 &lt; 344 &lt; 672`) -/
+
+/-- All three Y1-SIMT kernels compute the exact same `16 × 8 × 12` matrix multiplication,
+    and B-stationary (`248` cycles) is provably globally optimal across ALL valid programs. -/
+theorem theoric_hierarchy_theorem :
+    CorrectGEMM 16 2 3 bStationary16x8x12 ∧
+    CorrectGEMM 16 2 3 splitK16x8x12 ∧
+    CorrectGEMM 16 2 3 naive16x8x12 ∧
+    cycles bStationary16x8x12 = 248 ∧
+    cycles splitK16x8x12 = 344 ∧
+    cycles naive16x8x12 = 672 ∧
+    regsWithin 64 bStationary16x8x12 ∧
+    regsWithin 64 splitK16x8x12 ∧
+    regsWithin 64 naive16x8x12 ∧
+    (∀ P : List Instr, CorrectGEMM 16 2 3 P → cycles bStationary16x8x12 ≤ cycles P) :=
+  ⟨correct_bStationaryProg (by omega) (by omega),
+   correct_splitK16x8x12,
+   correct_naive16x8x12,
+   cycles_bStationary16x8x12,
+   cycles_splitK16x8x12,
+   cycles_naive16x8x12,
+   regsWithin64_bStationary16x8x12,
+   regsWithin64_splitK16x8x12,
+   regsWithin64_naive16x8x12,
+   bStationary_16x8x12_globally_optimal.2.2.2⟩
+
+end Y1SIMT
+</code></pre></div>
+<div class="code-panel" id="panel-main_lean"><div class="code-head"><code>Main.lean</code><span class="muted">Axiom audit &amp; executable matrix cross-check &middot; 47 lines</span></div><pre class="lean-code"><code>/-
+  Main.lean
+  Axiom audit + executable silicon-free cross-check for Theoric&#x27;s Y1-SIMT
+  16 × 8 × 12 global kernel optimality proof.
+-/
+import Y1SIMT
+
+open Y1SIMT
+
+#print axioms write_lower_bound
+#print axioms load_lower_bound
+#print axioms fdot_lower_bound
+#print axioms gemm_cycle_lower_bound
+#print axioms theoric_16x8x12_cycle_lb
+#print axioms bStationary_general_optimal
+#print axioms bStationary_16x8x12_globally_optimal
+#print axioms correct_splitK16x8x12
+#print axioms correct_naive16x8x12
+#print axioms theoric_hierarchy_theorem
+
+def testA (i k : Nat) : Nat := (i * 7 + k * 3 + 1) % 13
+def testB (k j : Nat) : Nat := (k * 5 + j * 2 + 3) % 11
+def testC (i j : Nat) : Nat := (i + j) % 5
+
+def checkProg (name : String) (P : List Instr) : IO Unit := do
+  let s0 : State := ⟨fun _ =&gt; zeroVec, initVram 16 2 3 testA testB testC⟩
+  let s&#x27; := exec P s0
+  let mut mismatches := 0
+  for i in List.range 16 do
+    for nb in List.range 3 do
+      let v := s&#x27;.vram (slotC 16 2 3 i nb)
+      for l in ([⟨0, by omega⟩, ⟨1, by omega⟩, ⟨2, by omega⟩, ⟨3, by omega⟩] : List (Fin 4)) do
+        let j := 4 * nb + l.val
+        let expected := testC i j + dotRowCol testA testB i j 8
+        let got := v l
+        if got ≠ expected then
+          mismatches := mismatches + 1
+  if mismatches ≠ 0 then
+    throw &lt;| IO.userError s!&quot;{name}: {mismatches} mismatches!&quot;
+  IO.println s!&quot;OK  {name}: cycles={cycles P}, maxRegs={maxRegUsed P}/64, mismatches={mismatches}&quot;
+
+def main : IO Unit := do
+  IO.println &quot;=== Y1-SIMT 16x8x12 Kernel Optimality Executable Cross-Check ===&quot;
+  checkProg &quot;B-stationary&quot; bStationary16x8x12
+  checkProg &quot;Split-K     &quot; splitK16x8x12
+  checkProg &quot;Naive       &quot; naive16x8x12
+  IO.println &quot;ALL CHECKS PASSED!&quot;
+</code></pre></div>
+    </section>
+
+    <section id="scaling">
+      <h2>6. Scaling Beyond the Toy GPU (Tiers 1&ndash;3)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Tier</th><th>Regime</th><th>Proof Technique</th><th>Scope &amp; Difficulty</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Tier 1</strong></td>
+              <td class="wrap">Zero-reload fits in fast memory (this page: 16&times;8&times;12 in 29/64 regs)</td>
+              <td class="wrap">Direct counting + adversary perturbation + polynomial/symbolic tracker from ISA semantics</td>
+              <td class="wrap">Exact cycle-tight global optimality (<code>248 = 248</code>).</td>
+            </tr>
+            <tr>
+              <td><strong>Tier 2</strong></td>
+              <td class="wrap">Matrices exceed registers/SMEM (4<i>K</i><sub>b</sub><i>N</i><sub>b</sub> + <i>K</i><sub>b</sub> + <i>N</i><sub>b</sub> &gt; 64)</td>
+              <td class="wrap">Hong&ndash;Kung red-blue pebble game / Loomis&ndash;Whitney 3D projection I/O bound &Omega;(<i>MNK</i>/&radic;<i>S</i>) + LP/SAT UNSAT certificates</td>
+              <td class="wrap">Reloads are unavoidable; asymptotic bounds are provable, 1-cycle discrete tightness needs solver certificates.</td>
+            </tr>
+            <tr>
+              <td><strong>Tier 3</strong></td>
+              <td class="wrap">Real Blackwell B300 silicon (<code>sm_103a</code>, async TMA + <code>tcgen05</code> + L2/HBM)</td>
+              <td class="wrap">Makespan lower bounds + simulator fidelity transfer (see <a href="../neon-virtual-b300/">Neon-VB300</a>)</td>
+              <td class="wrap">Lean proves optimality on the <em>virtual</em> GPU; linking to real silicon requires microbenchmark calibration &amp; error bounds.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  const SCHED = {"bstat":{"name":"B-stationary","cycles":248,"regs":29,"summary":"Loads all 24 chunks of B once into r0\u2013r23, streams each row of A (r24\u2013r25) and C (r26\u2013r28), runs 6 fdot4s, and writes C once. Hits the exact global lower bound.","parts":[{"label":"load4 B","n":24,"color":"#58a6ff"},{"label":"load4 A","n":32,"color":"#39c5cf"},{"label":"load4 C","n":48,"color":"#bc8cff"},{"label":"fdot4","n":96,"color":"#3fb950"},{"label":"write4 C","n":48,"color":"#d29922"}]},"splitk":{"name":"Split-K","cycles":344,"regs":16,"summary":"Processes K in 2 halves (kb = 0, 1). Halves B register pressure (12 regs vs 24), but reloads and rewrites every chunk of C twice (+48 load4 C, +48 write4 C = +96 cycles).","parts":[{"label":"load4 B","n":24,"color":"#58a6ff"},{"label":"load4 A","n":32,"color":"#39c5cf"},{"label":"load4 C","n":96,"color":"#bc8cff"},{"label":"fdot4","n":96,"color":"#3fb950"},{"label":"write4 C","n":96,"color":"#d29922"}]},"naive":{"name":"Naive","cycles":672,"regs":6,"summary":"Uses only 6 registers, but recomputes each of 48 output chunks independently\u2014reloading A 3\u00d7 (+64 load4 A) and B 16\u00d7 (+360 load4 B) = +424 wasted load cycles.","parts":[{"label":"load4 B","n":384,"color":"#58a6ff"},{"label":"load4 A","n":96,"color":"#39c5cf"},{"label":"load4 C","n":48,"color":"#bc8cff"},{"label":"fdot4","n":96,"color":"#3fb950"},{"label":"write4 C","n":48,"color":"#d29922"}]}};
+  const svg = document.getElementById("sched-svg");
+  const summary = document.getElementById("sched-summary");
+  const NS = "http://www.w3.org/2000/svg";
+
+  function el(tag, attrs, text) {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, String(v));
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function renderChart(selectedKey) {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    svg.appendChild(el("rect", { x: 0, y: 0, width: 820, height: 185, rx: 10, fill: "#11161f" }));
+    const maxCyc = 672;
+    const x0 = 132, wMax = 610, barH = 30;
+    const keys = ["bstat", "splitk", "naive"];
+    keys.forEach((k, idx) => {
+      const d = SCHED[k];
+      const y = 26 + idx * 48;
+      const isSel = k === selectedKey;
+      if (isSel) {
+        svg.appendChild(el("rect", {
+          x: 8, y: y - 7, width: 804, height: barH + 14, rx: 7,
+          fill: "rgba(88,166,255,0.09)", stroke: "rgba(88,166,255,0.45)"
+        }));
+      }
+      svg.appendChild(el("text", {
+        x: x0 - 12, y: y + 19, "text-anchor": "end",
+        fill: isSel ? "#e6edf3" : "#8b949e", "font-size": 13, "font-weight": isSel ? 700 : 500
+      }, d.name));
+      let curX = x0;
+      d.parts.forEach((p) => {
+        const w = (p.n / maxCyc) * wMax;
+        const r = el("rect", {
+          x: curX, y, width: Math.max(1.5, w - 1), height: barH, rx: 3,
+          fill: p.color, opacity: isSel ? 0.95 : 0.45
+        });
+        r.appendChild(el("title", {}, d.name + " · " + p.label + ": " + p.n + " cycles"));
+        svg.appendChild(r);
+        if (w >= 26) {
+          svg.appendChild(el("text", {
+            x: curX + w / 2, y: y + 19, "text-anchor": "middle",
+            fill: "#0d1117", "font-size": 11, "font-weight": 700
+          }, String(p.n)));
+        }
+        curX += w;
+      });
+      svg.appendChild(el("text", {
+        x: curX + 8, y: y + 19, fill: isSel ? "#e6edf3" : "#8b949e",
+        "font-size": 12.5, "font-weight": isSel ? 700 : 500
+      }, d.cycles + " cyc"));
+    });
+    // Global floor dashed line at 248
+    const fx = x0 + (248 / maxCyc) * wMax;
+    svg.appendChild(el("line", {
+      x1: fx, y1: 14, x2: fx, y2: 162,
+      stroke: "#3fb950", "stroke-width": 1.5, "stroke-dasharray": "4,3"
+    }));
+    svg.appendChild(el("text", {
+      x: fx, y: 176, "text-anchor": "middle", fill: "#3fb950", "font-size": 11, "font-weight": 600
+    }, "Proven floor: 248 cycles"));
+    summary.textContent = SCHED[selectedKey].name + " (" + SCHED[selectedKey].cycles + " cycles, " +
+      SCHED[selectedKey].regs + "/64 regs): " + SCHED[selectedKey].summary;
+  }
+
+  document.querySelectorAll("#sched-btns button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#sched-btns button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderChart(btn.dataset.sched);
+    });
+  });
+  renderChart("bstat");
+
+  // Parameterized optimality explorer
+  const slM = document.getElementById("sl-m");
+  const slKb = document.getElementById("sl-kb");
+  const slNb = document.getElementById("sl-nb");
+  function updateExplorer() {
+    const M = Number(slM.value);
+    const Kb = Number(slKb.value);
+    const Nb = Number(slNb.value);
+    const K = 4 * Kb;
+    const N = 4 * Nb;
+    const loads = M * Kb + 4 * Kb * Nb + M * Nb;
+    const fdots = M * Kb * Nb;
+    const writes = M * Nb;
+    const total = loads + fdots + writes;
+    const regs = 4 * Kb * Nb + Kb + Nb;
+    document.getElementById("val-m").textContent = String(M);
+    document.getElementById("val-kb").textContent = Kb + " (K=" + K + ")";
+    document.getElementById("val-nb").textContent = Nb + " (N=" + N + ")";
+    document.getElementById("out-shape").textContent = M + "×" + K + "×" + N;
+    document.getElementById("out-cyc").textContent = total.toLocaleString();
+    document.getElementById("out-lcw").textContent = loads + " / " + fdots + " / " + writes;
+    const regEl = document.getElementById("out-regs");
+    regEl.textContent = regs + " / 64";
+    regEl.className = "v " + (regs <= 64 ? "regime-ok" : "regime-warn");
+    const regime = document.getElementById("out-regime");
+    if (regs <= 64) {
+      regime.className = "regime-ok";
+      regime.textContent = "Tier 1 (fits in 64 regs): bStationary_general_optimal guarantees exact zero-reload optimality at " + total.toLocaleString() + " cycles.";
+    } else {
+      regime.className = "regime-warn";
+      regime.textContent = "Tier 2 (exceeds 64 regs by " + (regs - 64) + "): " + total.toLocaleString() + " cycles remains a valid lower bound, but B no longer fits in registers—reloads become unavoidable (Hong–Kung / Loomis–Whitney regime).";
+    }
+  }
+  [slM, slKb, slNb].forEach((s) => s.addEventListener("input", updateExplorer));
+  updateExplorer();
+
+  // Lean source tabs
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.tab;
+      document.querySelectorAll(".tab-btn").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+        b.setAttribute("aria-selected", b === btn ? "true" : "false");
+      });
+      document.querySelectorAll(".code-panel").forEach((p) => {
+        p.classList.toggle("active", p.id === "panel-" + id);
+      });
+    });
+  });
+})();
+</script>
+  <script defer src="../assets/maas-annotator.js" data-maas-annotator data-page-key="/y1-simt-lean-optimality/"></script>
+</body>
+</html>
