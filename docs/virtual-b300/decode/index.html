@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · How much can a decode time hide?</title>
+<meta name="description" content="Run the cache model for 16 sequences of 8,192 tokens. Compare evictions, memory completions and kernel runtime across all cache capacities. Reproduce the experiment in Lean, C++ and JavaScript.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="decode.css">
+<script type="module" src="decode.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to results</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">At a glance</a>
+<a href="#replay">Change the cache</a>
+<a href="#trace">Inspect a memory grant</a>
+<a href="#answers">Three different questions</a>
+<a href="#full">Rerun the kernel</a>
+<a href="#bounds">Every byte capacity</a>
+<a href="#model">Inside the model</a>
+<a href="#proofs">Code and proofs</a>
+<div class="aside"><a href="../benchmarks/">Kernel timings ↗</a><a href="../memory/">FP8 memory ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../#rules">The step rule ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Decode attention</div>
+<h1>Virtual B300 <span>·</span> How much can a decode time hide?</h1>
+<p>Take one byte from the virtual cache. The kernel evicts an extra packet. Later, a load finishes one tick late. The last warp still finishes at the same tick. Try the experiment on a vLLM decode with 16 sequences of 8,192 tokens each.</p>
+<div class="badges"><span class="badge teal">No timing fit</span><span class="badge blue">600,023 packet requests</span><span class="badge purple">Lean 4.37.1</span></div>
+</header>
+<div class="kpis">
+<a href="#answers"><span>Same eviction at every request</span><b class="teal">64 settings</b><small>132,644,864 to 132,644,927 bytes</small></a>
+<a href="#bounds"><span>Same memory completion times</span><b class="blue">512 settings</b><small>132,644,864 to 132,645,375 bytes</small></a>
+<a href="#full"><span>Reference simulation</span><b class="purple">217.579 <i>µs</i></b><small>442,119 ticks at 2.032 GHz</small></a>
+</div>
+<section id="replay">
+<h2>Change the cache</h2>
+<p>Every setting here is a virtual experiment. The reference capacity comes from the B300’s reported L2 size. The replacement rule and the grouping of requests are assumptions. Real hardware may behave differently.</p>
+<div class="card lab">
+<div id="loading" role="status">Checking the packet stream and eviction sequence…</div>
+<div id="live" hidden>
+<form class="controls" id="choose">
+<label>Cache capacity in bytes<input id="budget" type="number" min="512" max="8589934592" step="1" required value="132644863"></label>
+<button id="run" type="submit">Replay requests</button>
+<div class="exampleRow">
+<button type="button" data-cap="67108864">64 MiB</button>
+<button type="button" data-cap="132644863">−1 byte</button>
+<button type="button" data-cap="132644864">Reference</button>
+<button type="button" data-cap="132644928">+64 bytes</button>
+<button type="button" data-cap="132645375">+511 bytes</button>
+<button type="button" data-cap="132645376">+512 bytes</button>
+<button type="button" data-cap="134217728">128 MiB</button>
+</div>
+</form>
+<div id="strip">
+<div class="rule"><span class="edge"></span><span class="same"></span><span class="hiddenChange"></span><span class="edge"></span><i id="needle"></i></div>
+<div class="scale"><span>−512 B</span><span>Reference</span><span>+512 B</span><span>+1,024 B</span></div>
+</div>
+<div class="legend"><span><i class="teal"></i>Same evictions</span><span><i class="blue"></i>Different evictions, same completions</span><span><i class="orange"></i>At least one completion moves</span></div>
+<div id="reply" role="status" aria-live="polite">
+<div id="selection"></div>
+<div id="cards" class="steps window"></div>
+<p id="verdict"></p>
+</div>
+<p class="muted" id="comment"></p>
+</div>
+</div>
+</section>
+<section id="trace">
+<h2>Inspect a memory grant</h2>
+<p>A grant is permission for a warp to issue an instruction. The plot follows the occupied bytes in the reference cache across 37,601 memory grants. A single grant can request several packets. Move the cursor to inspect each grant, or jump to the first difference for your selected capacity.</p>
+<div id="inspect" class="card" hidden>
+<div class="plotarea">
+<div class="plotcell">
+<div id="drawing"></div>
+<label class="slide">Memory grant number<input id="cursor" type="range" min="1" max="37601" step="1" value="31972"></label>
+<div class="exampleRow jumps">
+<button type="button" id="evict">First different eviction</button>
+<button type="button" id="move">First different completion</button>
+<button type="button" id="last">Last memory grant</button>
+</div>
+</div>
+<div class="detail"><h3 id="grantName"></h3><dl id="grant"></dl><p id="changeNote" class="muted"></p></div>
+</div>
+<div class="scroll" id="showPackets">
+<table><thead><tr><th>Packet index</th><th>Source</th><th>Operation</th><th>Bytes</th><th>Victims at reference</th><th>At selection</th></tr></thead><tbody id="packets"></tbody></table>
+</div>
+<div class="muted">Grant numbers on the slider start at 1. Packet indices and instruction indices in the trace start at 0. A dash means the first different completion has already invalidated the original order.</div>
+</div>
+</section>
+<section id="answers">
+<h2>Three different questions</h2>
+<div class="two">
+<div class="card"><h3>Which packets leave?</h3><p>At the reference capacity, the model evicts 45,722 packets and writes back 274,432 bytes. Give it 64 extra bytes and it can keep an old stack packet at index 484,050. The eviction order changes, yet the complete instruction log still matches.</p></div>
+<div class="card"><h3>When do memory instructions finish?</h3><p>With one byte less, request 484,106 needs two victims instead of one. The first different completion comes later at instruction 963,705. A load finishes at tick 381,471 instead of 381,470. Its scheduled release remains at tick 381,470.</p></div>
+</div>
+<div class="note"><b>When does the kernel end?</b> The answer can stay fixed even when earlier completions move. A single matching duration cannot identify these cache settings. Seeing every memory completion still leaves eight times as many possibilities as seeing every eviction. All comparisons refer to this one program and its fixed initial conditions.</div>
+</section>
+<section id="full">
+<h2>Rerun the kernel</h2>
+<p>The browser replays memory requests until a completion changes. A changed completion could alter the next warp, address or barrier. For the settings below, the Lean interpreter also ran the complete instruction program from the beginning. Its schedule could change after any request.</p>
+<div class="scroll"><table><thead><tr><th>Cache bytes</th><th>Evictions</th><th>Written bytes</th><th>First change in finish</th><th>Changed instruction records</th><th>Kernel ticks</th><th>Time</th></tr></thead><tbody id="reruns"></tbody></table></div>
+<p class="muted">Click a size to replay it. Changed records count unequal positions in the ordered warp log, including any difference in operands or clocks. The final time excludes an optional writeback of data still resident. All times in this table are simulated.</p>
+</section>
+<section id="bounds">
+<h2>How can we check every byte capacity?</h2>
+<p>Suppose the resident packets plus the incoming one require <b>u</b> bytes. All budgets of at least <b>u</b> fit. Smaller budgets evict the oldest packet and try again. Until a decision splits the budgets, the simulator can run them together. Every later request may depend on the answers so far.</p>
+<div class="eq">To keep a given number of evictions, capacity must cover the bytes left after the last eviction. If a packet had to leave, capacity must also be smaller than the bytes needed immediately before that eviction.</div>
+<p>Intersect these conditions over the trace to obtain the 64-byte range. To preserve only the completions we have to follow other eviction orders too. The Lean proof shows that each split covers both sides, including the upper interval with no finite bound. The executable rejects exhausted fuel, incomplete writes and invalid outcomes.</p>
+<p>A separate C++ traversal found <b>259,620 intervals</b> after 14,855,133 packet evaluations. Three adjacent intervals preserve every completion. The other 259,617 have an explicit first disagreement. The first request needs 512 bytes, so smaller budgets cannot run this packet model.</p>
+<p class="warning">The full set of capacities with the same kernel time is still unknown. Matching an entire memory timeline is sufficient here, but one tick of delay can be hidden by other work. No test in this section proves an optimal kernel or a physical cache policy.</p>
+</section>
+<section id="model">
+<h2>Inside the model</h2>
+<p>The <a href="https://github.com/vllm-project/vllm/blob/5443de9e975463966b139b7d0432f074b3f0cfc2/csrc/attention/mla/sm100_cutlass_mla_kernel.cu">vLLM CUTLASS decode program</a> uses multi-head latent attention. It reads 128 heads of width 576 and produces a 512-wide result. The virtual program executes one pair of 256-thread blocks, tracks all 16 warps and assumes the other 15 pairs issue in sync.</p>
+<div class="two">
+<div class="card"><h3>Requests and victims</h3><p>Within an instruction, lanes touching the same 32-byte sector share a request. Equivalent data sectors across the 16 pairs form a 512-byte packet. The page table uses 256-byte packets and sequence lengths share a 64-byte packet. The whole packet moves together in a fully associative cache. The least recently used packet leaves first.</p></div>
+<div class="card"><h3>Writes and timing</h3><p>Stores can allocate without a read. The simulator tracks the eight words in a sector and rejects a read or eviction of a partial write. Dirty victims use the same link as fills. The model uses 7,680 bus bits and a 3,996 MHz double-data-rate memory clock. This gives 7,672.32 bytes/ns before contention or protocol loss.</p></div>
+</div>
+<p>The cold run fetches 153,634,880 bytes, including stack reads. Another 2,142,208 dirty bytes remain at the end. Forcing those out after the kernel would add 568 modeled ticks. The reference includes no measured latency or fitted correction. It assumes aligned arrays, contiguous pages, a single split, uniform lengths and a fixed issue policy.</p>
+</section>
+<section id="proofs">
+<h2>Code and proofs</h2>
+<div class="downloads">
+<div><a href="decode-replay.zip" download>Replay and proofs ↓</a><p>Reconstruct the packet log, enumerate every interval and rerun the full Lean instruction program. Python 3, Node.js 22, C++17 and Lean 4.37.1.</p><code>python3 -BS verify.py --lean --all</code></div>
+<div><a href="packets.bin" download>Compressed packet stream ↓</a><p>37,601 groups and 600,023 packet requests. Each issue and service time comes from the reference simulation. Expected completions are checked after each group.</p><a href="margins.json" download>Full rerun records ↓</a></div>
+</div>
+<p class="muted">Theorems cover the threshold algorithm and its stated premises. Numerical certificates use the compiled interpreter. We checked the independent C++ traversal and browser engine against the same input. Equivalence to B300 silicon remains open.</p>
+</section>
+</main>
+</div>
+<script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/decode/"></script>
+</body>
+</html>

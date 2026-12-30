@@ -190,10 +190,24 @@ function registerOperators(frozen,o){
     sets['operators'+key]=group
   }
   const bar=v=>'<div class="bar"><span><i style="width:'+v.toFixed(4)+'%"></i></span><b>'+pct(v)+'</b></div>'
-  $('operatorSizes').innerHTML=o.scores.B.sizes.map(v=>{
-    const q=sets.operatorsB.filter(x=>x.t===v.t&&x.d===v.d)
-    check(q.length===v.n&&Math.abs(mean(q.map(x=>abs(x)))-v.mape)<1e-7,'Operator size accounting')
-    return '<tr><th><a href="#scatter" data-operatorgrid="'+esc(shape(v))+'">'+count(v.t*v.d/1024)+'</a></th>'+td([bar(v.mape),v.within10+' / '+v.n,v.short+' / '+v.n])+'</tr>'
+  check(ids.join('')==='AB','Missing operator replication')
+  const paired=sets.operatorsA.map((x,i)=>[x,sets.operatorsB[i]])
+  check(paired.length===560&&paired.every(([x,y])=>x.key===y.key&&x.stream===y.stream),'Operator pair mismatch')
+  const early=paired.filter(([x,y])=>x.stream<Math.min(...x.samples,...y.samples)).length
+  const late=paired.filter(([x,y])=>x.stream>Math.max(...x.samples,...y.samples)).length
+  const close=paired.filter(([x,y])=>Math.max(abs(x),abs(y))<=10).length
+  const gap=median(paired.map(([x,y])=>Math.abs(x.measured-y.measured)*100/y.measured))
+  const sided=paired.filter(([x,y])=>(x.stream-x.measured)*(y.stream-y.measured)>0)
+  check(early===541&&late===14&&close===31&&sided.length===560&&pct(gap)==='0.57%','Cross-board comparison failed')
+  $('pairedSummary').innerHTML=stats([[early,'faster than all 42 trials'],[late,'slower than all 42'],[close,'within 10% on both'],[pct(gap),'median gap between cards']])
+  $('operatorSizes').innerHTML=o.scores.A.sizes.map((v,i)=>{
+    const cells=ids.map(b=>{
+      const a=o.scores[b].sizes[i],q=sets['operators'+b].filter(x=>x.t===v.t&&x.d===v.d)
+      check(a.t===v.t&&a.d===v.d&&q.length===a.n&&Math.abs(mean(q.map(x=>abs(x)))-a.mape)<1e-7,'Operator size accounting')
+      return '<a href="#scatter" data-board="'+b+'" data-operatorgrid="'+esc(shape(a))+'" aria-label="Board '+b+' at '+count(a.t*a.d/1024)+' blocks, '+pct(a.mape)+' mean error">'+bar(a.mape)+'</a>'
+    })
+    const y=o.scores.B.sizes[i]
+    return '<tr><th>'+count(v.t*v.d/1024)+'</th>'+td([...cells,v.within10+' / '+y.within10,v.short+' / '+y.short])+'</tr>'
   }).join('')
   return ids
 }
@@ -271,7 +285,7 @@ async function init(){
     if(!u)return
     const a=u.dataset
     if(a.set)show(a.set,'','',a.mode||'stream')
-    if(a.operatorgrid)show('operatorsB','',a.operatorgrid)
+    if(a.operatorgrid)show('operators'+a.board,'',a.operatorgrid)
     if(a.operatorpoint)show('operators'+a.operatorpoint[3],a.operatorpoint)
     if(a.archive)show(sets.tile.some(x=>x.op===a.archive)?'tile':'warp','',a.archive)
     if(a.case)show('all',a.case)

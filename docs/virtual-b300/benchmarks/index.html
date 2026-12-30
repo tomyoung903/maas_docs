@@ -26,7 +26,7 @@
 <a href="#challenge">Unseen operators</a>
 <a href="#lean">Lean proofs and limits</a>
 <a href="#reproduce">Data and replay</a>
-<div class="aside"><a href="../#chip">Open simulator ↗</a><a href="../#rules">Read the step rule ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../memory/">Matrix memory ↗</a><a href="../../neon-virtual-b300/">Neon’s results ↗</a></div>
+<div class="aside"><a href="../#chip">Open simulator ↗</a><a href="../#rules">Read the step rule ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../memory/">Matrix memory ↗</a><a href="../decode/">Decode cache ↗</a><a href="../../neon-virtual-b300/">Neon’s results ↗</a></div>
 </nav>
 <main>
 <header class="hero" id="overview">
@@ -41,9 +41,9 @@
 <a href="#scatter" data-set="primary"><span>Primary suite · MAPE</span><b class="orange">55.80%</b><small>30 operators · 53 inputs</small></a>
 <a href="#scatter" data-set="all"><span>Expanded suite · MAPE</span><b class="orange">54.41%</b><small>44 operators · 82 inputs</small></a>
 <a href="#scatter" data-set="strict"><span>Held-out grids · MAPE</span><b class="purple">44.60%</b><small>4 known operators · 76 new grids</small></a>
-<a href="#archive"><span>Board A · distinct inputs</span><b>3,229</b><small>81,879 trials after deduplication</small></a>
+<a href="#archive"><span>Board A · earlier panels</span><b>3,229</b><small>81,879 trials after deduplication</small></a>
 <a href="#heldout"><span>Within 10% on new grids</span><b>7 <i>/ 76</i></b><small>69 predictions finish early</small></a>
-<a href="#challenge"><span>Unseen operators · board B</span><b class="purple">53.61%</b><small id="freshStatus">35 operators · 560 inputs</small></a>
+<a href="#challenge"><span>Unseen operators · board A</span><b class="purple">53.89%</b><small id="freshStatus">35 operators · 560 inputs</small></a>
 </div>
 <p class="lead"><strong>The simulator usually finishes too early.</strong> On the expanded suite, 76 of 82 predictions fall below the measured median. For <a href="#scatter" data-case="m15">PyTorch add at 32 × 4,096</a>, it predicts 127 ns. The B300 took 1,248 ns.</p>
 <p class="note"><strong>Which score tests generalization?</strong> The 44.60% result uses unseen launch grids for programs we already knew. For new code, the separate <a href="#challenge">35-operator test</a> uses predictions published before measurement. Board A is the main device. Board B is a separate replication. We never pool the two. <a href="#heldout">See how the split works ↓</a></p>
@@ -103,7 +103,7 @@
 <p class="muted">We require a matching dispatch, supported geometry and a single kernel per launch. The replay excludes unsupported paths and does not infer a score for an omitted input. Select an operation with coverage to see its measurements.</p>
 <div class="scroll"><table><thead><tr><th>Operation</th><th>Library</th><th>Eligible</th><th>Archived</th><th>Coverage</th></tr></thead><tbody id="archiveRows"></tbody></table></div>
 </details>
-<p class="muted">463 inputs also appear in the earlier panels. We reuse their trials and count each input once in the total of 3,229. Nine of those inputs have both an original and a tile-level prediction. Filter by replay to keep those predictions separate. <a href="sweep.zip" download>Reproduce the archive results ↓</a></p>
+<p class="muted">463 inputs also appear in the earlier panels. We reuse their trials and count each input once in the earlier total of 3,229. The 560 inputs in the new operator test are separate. Nine of those inputs have both an original and a tile-level prediction. Filter by replay to keep those predictions separate. <a href="sweep.zip" download>Reproduce the archive results ↓</a></p>
 </section>
 <section id="scatter">
 <h2>4. Predicted vs measured</h2>
@@ -111,7 +111,7 @@
 <div class="card explorer">
 <div class="controls">
 <label>Evaluation set<select id="cohort">
-<option value="all">Expanded · 82</option><option value="operatorsB">Unseen operators · B · 560</option><option value="primary">Primary · 53</option><option value="strict">Unseen grids · 76</option><option value="fresh">Precommitted shapes · 108</option><option value="repeat">Reused grids · 32</option><option value="grid">Earlier grid study · 289</option>
+<option value="all">Expanded · 82</option><option value="operatorsA">Unseen operators · A · 560</option><option value="operatorsB">Unseen operators · B · 560</option><option value="primary">Primary · 53</option><option value="strict">Unseen grids · 76</option><option value="fresh">Precommitted shapes · 108</option><option value="repeat">Reused grids · 32</option><option value="grid">Earlier grid study · 289</option>
 <optgroup label="Archived launches"><option value="warp">Instruction · 2,673</option><option value="tile">FP8 tiles · 546</option><option value="union">All eligible · 3,219</option><option value="unionExtra">Additional inputs · 2,756</option><option value="warpExtra">Additional instruction · 2,219</option><option value="tileExtra">Additional tiles · 537</option></optgroup></select></label>
 <label>Memory rule<select id="mode"><option value="stream">Stream</option><option value="local">Local</option><option value="cold" disabled>Share panels</option></select></label>
 <label>Library<select id="library"><option>All</option><option>PyTorch</option><option>FlashInfer</option><option>vLLM</option></select></label>
@@ -154,20 +154,22 @@
 </section>
 <section id="challenge">
 <h2>7. Unseen operators</h2>
-<div class="warning" id="challengeStatus"><strong>Board B completed all 560 inputs.</strong> The <a href="https://github.com/tomyoung903/maas_docs/tree/f438cebf56f828aace122c10989266008c9ce8c1/docs/virtual-b300/benchmarks">public prediction files</a> were committed at 17:50 Singapore time on 30 December 2026. The board B run started at 18:36. The result for board A is still pending.</div>
+<div class="warning" id="challengeStatus"><strong>Both boards completed all 560 inputs.</strong> The <a href="https://github.com/tomyoung903/maas_docs/tree/f438cebf56f828aace122c10989266008c9ce8c1/docs/virtual-b300/benchmarks">public prediction files</a> were committed at 17:50 Singapore time on 30 December 2026. Board B started at 18:36 and board A at 21:39. Both used the same predictions.</div>
 <p>We screened 63 more PyTorch operators using compiler output alone. Thirty-five have an eligible full-tile path. Their binary symbols are absent from our 73 earlier kernel symbols. Some different operators generate the same modeled work, leaving <strong>30 distinct instruction lists</strong>.</p>
 <div class="steps"><div><b>63</b> candidates</div><div><b>35</b> supported</div><div><b>16</b> shapes each</div><div><b>560</b> forecasts</div></div>
 <div class="scroll"><table id="forwardScores">
 <thead><tr><th>Board</th><th>Matched</th><th>Trials</th><th>MAPE</th><th>By program</th><th>Within 10%</th><th>Early</th></tr></thead>
 <tbody>
-<tr><th>A · primary</th><td colspan="6" class="muted">Waiting for the assigned board</td></tr>
+<tr><th><a href="#scatter" data-set="operatorsA">A · primary</a></th><td>560 / 560</td><td>11,760</td><td>53.89%</td><td>53.71%</td><td>31</td><td>542</td></tr>
 <tr><th><a href="#scatter" data-set="operatorsB">B · replication</a></th><td>560 / 560</td><td>11,760</td><td>53.61%</td><td>53.42%</td><td>32</td><td>542</td></tr>
 </tbody></table></div>
-<p>On board B the simulator finishes before the fastest of 21 trials for 541 inputs and after the slowest for 15. The local control has 66.46% mean error. All 560 of its predictions are early.</p>
+<div class="stats" id="pairedSummary"></div>
+<p>For each input, the forecast falls on the same side of both board medians. It is early on 542 inputs and late on 18. For 541 inputs it predicts less time than the fastest of all 42 trials. The median difference between boards is 0.57% of board B’s time. The result points to a gap in the shared model or measurement assumptions. It does not identify the missing hardware rule.</p>
+<p>The local rule ignores the global memory link. Its mean error is 66.68% on A and 66.46% on B. All 560 of its predictions are early on each board.</p>
 <div class="card">
 <h3>Error by launch size</h3>
-<p>Each row covers the same 35 operators. Choose a size to inspect the individual launches. The percentages use the stream rule.</p>
-<div class="scroll"><table class="gridErrors"><thead><tr><th>Blocks</th><th>Board B · MAPE</th><th>Within 10%</th><th>Early</th></tr></thead><tbody id="operatorSizes"></tbody></table></div>
+<p>Each row covers 35 operators. Select a percentage to inspect that board’s launches. The last two columns give counts for board A and board B. The percentages use the stream rule.</p>
+<div class="scroll"><table class="gridErrors"><thead><tr><th>Blocks</th><th>Board A · MAPE</th><th>Board B · MAPE</th><th>Within 10% · A / B</th><th>Early · A / B</th></tr></thead><tbody id="operatorSizes"></tbody></table></div>
 </div>
 <div class="card">
 <div class="controls"><label>New operator<select id="newOp"></select></label><label>Input shape<select id="newShape"></select></label><a href="forecasts.json" download>All predictions ↓</a></div>
