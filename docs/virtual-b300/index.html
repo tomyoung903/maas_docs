@@ -32,6 +32,8 @@
   <link rel="stylesheet" href="state.css">
   <script type="module" src="state-ui.mjs"></script>
   <script type="module" src="schedule-ui.mjs"></script>
+  <link rel="stylesheet" href="placement.css">
+  <script type="module" src="placement-ui.mjs"></script>
   <link rel="stylesheet" href="admission.css">
   <script type="module" src="admission-ui.mjs"></script>
   <link rel="stylesheet" href="flow.css">
@@ -82,6 +84,7 @@
     <a href="#radix">One bit changes the work</a>
     <a href="#grid">When waves fail</a>
     <a href="#admission">Overlapping blocks</a>
+    <a href="#placement">Where do 16 SMs go?</a>
     <a href="#refill">Reusing a block slot</a>
     <a href="#history">Address history</a>
     <a href="#tiles">Choosing an FP8 kernel</a>
@@ -101,7 +104,7 @@
         <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 30 December 2026</div>
         <h1>Building a <em>virtual</em> B300</h1>
         <p class="deck">If two programs multiply the same matrices, can we tell which one will finish first by executing their instructions in Lean?</p>
-        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. Try <a href="#writes">grouping eight stores</a> and see which errors a fixed launch delay cannot explain. The <a href="#chip">whole-chip test</a> is harder. Across all <a href="#chip">82 inputs</a> the mean absolute percentage error is <b>54.41%</b>. In <a href="#split">two-stage attention</a>, one kernel can run too fast while the other runs too slowly. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair. Try <a href="#tiles">choosing an FP8 kernel</a> at 32 sizes. Five of them defeat all three memory rules.</p>
+        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. Try <a href="#placement">packing four-block clusters</a>. The occupancy API reports 33 clusters where simple division predicts 37. The <a href="#chip">whole-chip test</a> is harder. Across all <a href="#chip">82 inputs</a> the mean absolute percentage error is <b>54.41%</b>. In <a href="#split">two-stage attention</a>, one kernel can run too fast while the other runs too slowly. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair. Try <a href="#tiles">choosing an FP8 kernel</a> at 32 sizes. Five of them defeat all three memory rules.</p>
       </div>
       <p class="warning" id="failure" role="alert" hidden></p>
       <noscript><p class="warning">Enable JavaScript to step through the instructions. The proofs and measurements are available below without it.</p></noscript>
@@ -920,6 +923,66 @@
           <p>The original binary was unavailable. In a rebuild of the same source, summing the proposed issue gaps gives 48 cycles plus 67 per iteration. Even if this rebuild matches the original, a single fixed offset leaves a worst error of at least <b>384 cycles</b> across these depths. That leaves a cost that changes with the work. It does not locate its cause.</p>
         </details>
         <p class="foot"><a href="admission-replay.zip" download>Download the CPU replay and Lean proofs</a> · <a href="admission-data.json">9,178 block records</a> · <a href="admission.mjs">Interval calculation</a></p>
+        <h3 id="placement" class="chip-sub">Why can’t 148 SMs host 37 four-block clusters?</h3>
+        <p>Give each block 180 KiB of shared memory, so only one fits on an SM. If every SM could join every other SM, we could make 37 clusters. On this B300 the occupancy call reported <strong>33</strong>. Where did 16 slots go?</p>
+        <p>Look at which SMs ran together. Take a two-block cluster, then an eight-block cluster that shares an SM with it. If each cluster must stay in one fixed group, all those SMs belong together. Applying that rule to 800 clusters gives 11 groups. Pack each group separately and the 16 spare slots appear.</p>
+        <div class="lab place-lab" aria-labelledby="placeTitle">
+          <div class="labhead"><h3 id="placeTitle">Place a cluster</h3><span class="live" id="placeStatus" role="status">Reading SM labels…</span></div>
+          <div id="placeBody" hidden>
+            <div class="place-options">
+              <label>Grouping<select id="placeModel">
+                <option value="minimum">11 groups · finest partition</option>
+                <option value="merged">8 groups · three mergers</option>
+                <option value="test">9 groups · two mergers</option>
+              </select></label>
+              <label>Blocks per cluster<select id="placeWidth">
+                <option value="1">1 · explicit</option><option value="2">2 · explicit</option>
+                <option value="3">3 · hypothetical</option><option value="4" selected>4 · explicit</option>
+                <option value="5">5 · hypothetical</option><option value="6">6 · hypothetical</option>
+                <option value="7">7 · hypothetical</option><option value="8">8 · explicit</option>
+                <option value="0">1 · ordinary launch</option>
+              </select></label>
+            </div>
+            <div class="place-metrics">
+              <div><span>Clusters in one pass</span><b id="placePass"></b></div>
+              <div><span>Spare SMs</span><b id="placeSpare"></b></div>
+              <div><span>Device estimate</span><b id="placeActual"></b></div>
+            </div>
+            <div class="place-key"><span>Assigned</span><span>Selected</span><span>Too few to group</span></div>
+            <div class="place-map" id="placeMap" role="group" aria-label="Groups of SMs and their planned clusters"></div>
+            <div class="place-action">
+              <button type="button" id="placeBack" aria-label="Previous cluster">−</button>
+              <label>Cluster <output id="placeNow" for="placeStep"></output><input id="placeStep" aria-label="Selected cluster" type="range" min="1" max="33" value="33"></label>
+              <button type="button" id="placeNext" aria-label="Next cluster">+</button>
+            </div>
+            <p class="place-summary" id="placeWhat" aria-live="polite"></p>
+            <p class="place-caption" id="placeMatch"></p>
+            <div class="place-test">
+              <h4>Which query would distinguish the layouts?</h4>
+              <p>Start with the four reported capacities. Add hypothetical readings from the selected layout. Only the sizes of the groups matter for this test.</p>
+              <div class="place-queries" id="placeQueries" role="group" aria-label="Add or remove a hypothetical occupancy reading"></div>
+              <p class="place-summary" id="placeCount" aria-live="polite"></p>
+            </div>
+          </div>
+        </div>
+        <p>Try <b>eight groups</b>. It gives the same four measured capacities. Switch back to eleven, then add a width-seven reading. If exact packing applies and the driver supports it, a result of 15 would exclude every merger. Lean proves that <strong>three more readings</strong> at widths three, six and seven suffice to recover the group sizes in every case. Even an adaptive policy needs all three in the worst case. The readings alone cannot identify which SM belongs where.</p>
+        <h3 class="chip-sub">When do the groups break up?</h3>
+        <p>Walk around the groups, assigning one cluster at a time. In 24 recorded explicit-cluster launches, this predicts all <b>1,620 initial assignments</b>, down to the order of the SMs. Repeat the same pattern after that first pass and only <b>32 of 1,868</b> are right.</p>
+        <div class="place-evidence">
+          <div><span>Cluster 14</span><b>42</b><b>43</b><i>58</i><i>59</i></div>
+          <div><span>Cluster 21</span><em>74</em><em>75</em><i>88</i><i>89</i></div>
+          <div><span>Cluster 39</span><b>42</b><b>43</b><em>74</em><em>75</em></div>
+          <p>SM IDs on one 640-block launch. The numbers count from one, as in the slider. The 39th request combines two different pairs.</p>
+        </div>
+        <p>Suppose each cluster returns all four slots together, and we always take the lowest available slots in the group. Lean proves that <a href="SlotReuse.lean">this combination cannot mix the original bundles</a>, no matter who finishes first. Cluster 39 rules it out. Either policy could still work on its own.</p>
+        <details>
+          <summary>What we measured and what the proof assumes</summary>
+          <p>The input contains the SM IDs from four 640-block launches of two probe variants at widths two and eight. The roster follows the first occurrence of each SM in the first width-two record. No times or occupancy estimates enter placement. The rule was developed after inspecting the traces. These are retrospective checks, including the 1,086 initial clusters at widths one and four. An initial assignment refers to block-index order, without assuming simultaneous execution.</p>
+          <p>For 7 ordinary pulse launches, rotating the groups matches only 14 of 1,036 initial placements. Filling each group in turn matches all 1,036. That second hypothesis came from the pulse data. The two kernels differ, so we cannot attribute the change to a launch flag alone.</p>
+          <p>In the four-block example, if SM pairs can return separately and lower-numbered pairs always go first, one global admission order needs at least 128 ns of variation between a cluster’s last interior mark and a pair’s release. Independent group orders permit zero variation. Both assume exact marks. The proof checks feasibility, and the predictor never uses these timing bounds.</p>
+          <p>The <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-host-programming.html">CUDA guide</a> describes cluster co-scheduling. The <a href="https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__OCCUPANCY.html">occupancy estimate</a> depends on the launch. The <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#special-registers-smid">SM ID register</a> can change under preemption. We assume stable IDs and free packing within each group. The groups have no verified mapping to physical GPCs.</p>
+        </details>
+        <p class="foot"><a href="placement-replay.zip" download>CPU replay and Lean proofs</a> · <a href="Placement.lean">Placement step</a> · <a href="QueryTest.lean">Three-query proof</a> · <a href="placement-input.json">Input SM labels</a> · <a href="placement-checks.json">Validation</a></p>
         <h3 id="refill">What happens if we let each SM keep going?</h3>
         <p>Give each simulated SM its own issue queue. A block holds a slot until all its warps have exited and all its memory operations have completed. The next block can use that slot immediately. The control run has the same queues, program and memory rules, but waits for every SM to finish a wave.</p>
         <div class="lab admission" aria-labelledby="refTitle">
@@ -1344,6 +1407,10 @@ python3 -BS blocks_replay.py --lean</code></pre>
       </section>
       <section id="evidence">
         <h2><span class="chapter">20</span> Code and evidence</h2>
+        <div class="files"><a href="placement-replay.zip" download><span><strong>Cluster placement</strong><small>800 membership records · 529 partitions · 50 release checks</small></span><b>↓</b></a>
+          <a href="placement.mjs"><span><strong>From SM labels to slots</strong><small>Group construction and first-pass allocation</small></span><b>↗</b></a></div>
+        <p>Rebuild the placement predictions using only the four SM vectors. Omit the flag to check all the other placements and the interior timing evidence.</p>
+        <pre><code>python3 -BS replay_domains.py --predict-only</code></pre>
         <div class="files"><a href="state-replay.zip" download><span><strong>Launch history and LRU</strong><small>State requirements · 3 sharp thresholds · ordinary Lean proofs</small></span><b>↓</b></a>
           <a href="state.mjs"><span><strong>Bounds in the browser</strong><small>Separation and interval tests for 31 input sizes</small></span><b>↗</b></a></div>
         <pre><code>python3 -BS state_replay.py</code></pre>
