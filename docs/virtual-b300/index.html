@@ -21,6 +21,8 @@
   <link rel="stylesheet" href="delay.css">
   <link rel="stylesheet" href="routing.css">
   <script type="module" src="routing-ui.mjs"></script>
+  <link rel="stylesheet" href="spread.css">
+  <script type="module" src="spread-ui.mjs"></script>
   <script type="module" src="delay-ui.mjs"></script>
   <script type="module" src="writes-ui.mjs"></script>
   <link rel="stylesheet" href="history.css">
@@ -93,6 +95,7 @@
     <a href="#writes">Eight stores, one sector</a>
     <a href="#together">One clock, four launches</a>
     <a href="#routing">An exact optimum</a>
+    <a href="#shared-read">Every issue order</a>
     <a href="#tickets">Six remaining tiles</a>
     <a href="#progress">Who is still waiting?</a>
     <a href="#phases">Transfer completion</a>
@@ -452,7 +455,7 @@
           <div id="returnFail" role="alert" hidden></div>
         </div>
         <p>Try 512 ticks. In the two full waves the link is still serving earlier requests when the next writes arrive. The delay changes when those writes are ready without changing when the waves end. In the short wave at the tail, the link runs out of work.</p>
-        <p><strong>Even the smallest increase is too large.</strong> In the checked range the simulated time rises by at least 6,629 ticks, or 3.262 µs. A common startup cost cancels when we subtract the times. Even allowing one for free, the best possible worst error across the two medians is <strong>21.02%</strong>. This is a test of a scheduling rule on one pair of inputs.</p>
+        <p><strong>Even the smallest increase is too large.</strong> In the checked range the simulated time rises by at least 6,629 ticks, or 3.262 µs. A common startup cost cancels when we subtract the times. Even allowing one for free, the best possible worst error across the two medians is <strong>21.02%</strong>. We test one scheduling rule here. <a href="#shared-read">What happens when each input can choose its own order?</a></p>
         <details>
           <summary>What the Lean proof covers</summary>
           <p>One tick lasts 125/254 ns at the assumed 2.032 GHz. The link serves 7.67232 TB/s. Each warp sends two 512-byte reads and one 512-byte store to this link. In the small launch there are 1,024 warps. In the large one the three waves contain 7,104, 7,104 and 2,176 warps.</p>
@@ -617,6 +620,43 @@
           <p>The browser recomputes every decision from <a href="five-code.json">the instruction streams</a>. A separate file contains <a href="five-gpu.json">the measured medians</a>. The Lean kernel checks the proofs and explicit witnesses without trusting a compiled simulation. It does not establish that the instruction extraction, launch grouping or transition rules describe silicon exactly.</p>
         </details>
         <p class="foot"><a href="routing-replay.zip" download>CPU replay with Lean proofs</a> · <a href="Supply.lean">Required bytes</a> · <a href="Chain.lean">Release times</a> · <a href="Mul.lean">Multiply lower bound</a> · <a href="LeadOpt.lean">Attaining schedule</a> · <a href="Ceilings.lean">Two upper bounds</a> · <a href="Exclusion.lean">Common delay proof</a></p>
+        <h3 class="chip-sub" id="shared-read">Could a different order rescue a fixed read delay?</h3>
+        <p>Give both multiply launches the same 58 instructions. Let the small launch choose <em>any</em> warp that can issue at the earliest tick. Give the large launch even more freedom. It can leave a ready warp waiting. Add any fixed delay to every read and any shared startup cost. Can both times come within 10% of the B300?</p>
+        <p><strong>No, for these wave and memory rules.</strong> On the chip, going from 64 to 1,024 rows adds 2,240 ns at the medians. The simulator must add at least 2,856 ns, even after rounding. That extra 616 ns has to show up as an underestimate of the small run, an overestimate of the large one, or both.</p>
+        <div class="lab rt-lab sp-lab" aria-labelledby="spTitle">
+          <div class="labhead"><h3 id="spTitle">How far apart must the two times be?</h3><span class="live" id="spInfo" role="status">Checking both programs…</span></div>
+          <div id="spBody" hidden>
+            <div class="rt-controls">
+              <label>Compare with<select id="spSample"><option value="median">The two medians</option><option value="all">All 961 pairs of trials</option></select></label>
+              <label>Report time in<select id="spClock"><option value="round">Whole ns, rounded up per launch</option><option value="raw">Exact fractions of a nanosecond</option></select></label>
+            </div>
+            <div class="rt-summary" aria-live="polite">
+              <div>Measured increase<strong id="spObserved"></strong><span id="spReadings"></span></div>
+              <div>Model must add<strong id="spMinimum"></strong><span>at least</span></div>
+              <div>One error exceeds<strong id="spMiss"></strong><span>of that run’s time</span></div>
+            </div>
+            <div class="rt-plot">
+              <div class="rt-plottitle"><h4>Lower bound on the increase</h4><span>Large minus small, in ns</span></div>
+              <svg id="spPlot" role="img" aria-labelledby="spDesc"></svg>
+              <p class="sp-axis">Extra wait after each read, in SM ticks</p>
+              <p id="spDesc"></p>
+            </div>
+            <p id="spHow"></p>
+            <div class="sp-ask"><label>Allow each run an error of<select id="spTarget"><option value="10">10%</option><option value="5">5%</option><option value="3">3%</option><option value="0">0%</option></select></label><p id="spWidth" aria-live="polite"></p></div>
+            <details class="rt-details"><summary>Where does the bound come from?</summary>
+              <div id="spExplain"></div>
+            </details>
+          </div>
+        </div>
+        <p><b>The small run has just one round of reads.</b> Each warp requests both inputs before it waits for either result. A fixed extra delay of <i>L</i> ticks can therefore enter the time bound once. Lean checks all six scoreboard slots through the actual instruction sequence, including reuse of a slot before the loads.</p>
+        <p>We can also tighten the earlier ceiling. Each port pays for the instructions it issues. Other ports pay only for resources they share, such as the memory link. This gives a ceiling of <b>716 + L ticks</b> for the small multiply. At zero delay the ceiling falls from 1,052 ns to 353 ns. The same argument bounds add at 177 ns and concatenate at 572 ns.</p>
+        <p><b>The large run must finish three waves.</b> Each wave must move all its bytes and receive its last read. Those obligations can overlap. Take the larger of their two times, then add the three wave bounds. The result is at least <b>6,521 + L ticks</b>. Subtract the small ceiling. Both the read delay and a common startup cost drop out.</p>
+        <p>The <a href="#response">earlier 21.02% result</a> used one scheduling rule. Here each launch gets to choose its own order. That freedom weakens the numerical bound, but every pair of recorded trials still rules out 12% accuracy on both launches. The proof covers even a startup cost that grows with input size.</p>
+        <details class="rt-more"><summary>Can we be sure these runs finish?</summary>
+          <p>Lean checks the executable search. If no warp can issue at any future tick, all warps are done. Otherwise the search returns a legal choice, and each grant removes exactly one grouped instruction. The small multiply finishes in 696 such grants. The large one takes 2,784 + 2,784 + 1,624. These counts describe work, so simultaneous grants can share a tick.</p>
+          <p>This progress proof applies to ordinary instructions without barriers in all five examples above. It even allows a separate finite delay for every read. It says nothing about fairness on a physical GPU. The error bound depends on the fixed clock, the full traffic, the groups of SMs advancing together and the requirement to finish one wave before starting the next. Changing any of these calls for a fresh proof.</p>
+        </details>
+        <p class="foot"><a href="spread-replay.zip" download>Replay the proof on a CPU</a> · <a href="multiply-observations.json">All 62 readings</a> · <a href="LiveRun.lean">Progress</a> · <a href="LagUpper.lean">Small run</a> · <a href="BigLag.lean">Large run</a> · <a href="LagMismatch.lean">Error and spread</a></p>
         <h3 class="chip-sub" id="tickets">Who gets the six remaining tiles?</h3>
         <p>In a vLLM block-scaled FP8 multiplication with 2,432 rows, 80 pairs of blocks have work to do. The model starts 74 pairs, one block on each of 148 SMs. Each pair can ask for another tile. The first six requests get one. Lower cluster IDs win ties.</p>
         <div class="lab matrix-lab" aria-labelledby="ticketTitle">
