@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d1117">
 <title>Virtual B300 · Which attention kernel finishes first?</title>
-<meta name="description" content="Compare 255 simulated PyTorch attention shapes with 5,975 B300 timings. Inspect the errors and reproduce a Lean proof of what two simulated clock totals cannot predict.">
+<meta name="description" content="Compare 108 held-out PyTorch attention shapes and 255 earlier shapes with B300 timings. Inspect the predictions and replay the Lean proofs.">
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="attention.css">
@@ -20,7 +20,7 @@
 <a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
 <div class="toc">Virtual B300</div>
 <a href="#overview">At a glance</a>
-<a href="#frontier">Held-out predictions</a>
+<a href="#frontier">Held-out results</a>
 <a href="#charts">Timing error</a>
 <a href="#order">Reversed predictions</a>
 <a href="#limit">The proof</a>
@@ -36,7 +36,7 @@
 <div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; PyTorch causal attention</div>
 <h1>Virtual B300 <span>·</span> Which attention kernel finishes first?</h1>
 <p>The simulator says attention over 1,024 tokens with 32 heads should finish before attention over 528 tokens with 64 heads. The B300 ran them in the opposite order in every trial. This one reversal <a href="#order">rules out a whole class of timing corrections</a>.</p>
-<div class="badges"><span class="badge teal">No timing fit</span><span class="badge blue">5,975 recorded runs</span><span class="badge purple">Lean 4.37.1</span></div>
+<div class="badges"><span class="badge teal">No timing fit</span><span class="badge blue">108 new shapes · 255 earlier</span><span class="badge purple">Lean 4.37.1</span></div>
 </header>
 <div class="kpis">
 <a href="#charts"><span>Mean absolute percentage error</span><b class="teal">23.09%</b><small>255 shapes, each weighted equally</small></a>
@@ -45,30 +45,49 @@
 </div>
 <p class="note"><b>Retrospective comparison.</b> The benchmark timings already existed when we built these clocks. The <a href="#frontier">108 new attention inputs</a> and the <a href="../benchmarks/#challenge">held-out operator test</a> are scored separately.</p>
 <section id="frontier">
-<h2>What happens when four more tokens exceed a full grid?</h2>
-<p>At 18 heads, 2,048 tokens take 288 blocks. Four more tokens need an extra query tile per head, bringing the grid to 306 blocks. With room for 296 blocks at once, ten have to wait. If each slot can accept new work independently, the simulator predicts <b>76.660 µs</b>. Waiting for every block in the first wave gives <b>129.838 µs</b>.</p>
-<p class="note"><b>Held out by head count.</b> We fixed the programs, predictions and scoring rules before collecting new GPU timings. These 12 head counts do not occur among the 255 earlier shapes. We used the same library and kernel family. The initial placement rule uses <a href="../scheduling/#dimensions">two untimed placement vectors</a>. No measured kernel duration enters either calculation.</p>
+<h2>Refill predicts the change better than the runtime</h2>
+<p>The primary model assigns the next block to a slot as soon as it becomes free. On B300 B, it finished too early on <b>all 108 held-out shapes</b>. Waiting for a whole wave gave smaller average runtime errors. Yet that rule predicted an unusually large slowdown each time a grid grew beyond a full wave.</p>
+<p class="note"><b>One crossing.</b> At 18 heads, going from 2,044 to 2,052 tokens adds 18 blocks. The grid grows from 288 to 306, leaving ten blocks waiting for one of 296 slots. Whole waves predict a 76% slowdown. The two measured medians differed by just 0.3% and their sample ranges overlap.</p>
 <div class="card">
-<div id="f-wait" role="status">Checking 1,080 timing predictions…</div>
+<div id="f-wait" role="status">Checking 1,080 forecasts and both sets of timings…</div>
 <div id="f-ready" hidden>
-<div class="controls">
-<label>Heads<select id="f-head"></select></label>
-<label>Where to test<select id="f-group"><option value="one">First boundary · 296 blocks</option><option value="inside">Control · inside wave two</option><option value="two">Second boundary · 592 blocks</option></select></label>
+<div class="controls fc-summary">
+<label>Device<select id="f-board"></select></label>
+<label>Measured kernel<select id="f-condition"><option value="repeat">Immediate repeat</option><option value="first">First after scratch update</option></select></label>
 <label class="wide">Compare slot refill with<select id="f-rule"></select></label>
 </div>
+<div id="f-score" aria-live="polite"></div>
+<p class="muted">The timing ratio divides the longer sequence’s runtime by the shorter sequence’s runtime. Each crossing adds eight tokens and moves the grid past 296 or 592 blocks. Both endpoints use the same compiled specialization.</p>
+<details>
+<summary>Compare all ten predictions</summary>
+<p>Early counts shapes whose predicted time was below the measured median. Direction counts the 24 crossings whose speedup, slowdown or tie the model called correctly. The last column shows the median predicted change across those crossings.</p>
+<div class="scroll"><table><thead><tr><th>Timing rule</th><th>Time error</th><th>Early</th><th>Ratio error</th><th>Direction</th><th>Change</th></tr></thead><tbody id="f-table"></tbody></table></div>
+<p id="f-counts"></p>
+</details>
+<div class="controls fc-select">
+<label>Heads<select id="f-head"></select></label>
+<label class="wide">Where to test<select id="f-group"><option value="one">First boundary · 296 blocks</option><option value="inside">Control · inside wave two</option><option value="two">Second boundary · 592 blocks</option></select></label>
+</div>
 <div id="f-display" aria-live="polite" aria-atomic="true"></div>
-<p class="muted">Each comparison uses three sequence lengths with a shared input prefix. The outer two use the same compiled specialization. The middle input is a multiple of 128 and can dispatch different code. The control adds the same number of blocks within one wave.</p>
+<p class="muted">All three inputs share a prefix. Only the middle length is divisible by 128, so it uses a different specialization. The control adds the same number of blocks while remaining in the second wave.</p>
+<details open id="f-proof-panel">
+<summary>Could a different choice of measured time reverse the result?</summary>
+<div id="f-proof"></div>
+<p>This additional test came after timing. Lean checks the bounds over every rational choice in each observed range. It allows each pair to vary independently, even in the direction least favorable to the conclusion. The observed ranges give no guarantee about future runs.</p>
+</details>
 </div>
 </div>
 <details>
-<summary>What is fixed before timing?</summary>
+<summary>What did we fix before timing?</summary>
+<p><b>Holdout.</b> These 12 head counts were absent from the 255 earlier shapes. This tests new shapes within one kernel family. The initial placement rule uses <a href="../scheduling/#dimensions">two untimed placement vectors</a>. None of the clocks uses a measured kernel duration.</p>
 <p><b>Primary prediction.</b> Start the first blocks in the inferred SM order, apply all memory requests to the nominal shared link, and reuse a slot as soon as its four warps exit and outstanding requests finish. This is SWR in the download. Changing to SWB holds placement and link service fixed while inserting a barrier between waves. Six more schedules vary initial order, link sharing and refill. The two grouped clocks from the archival comparison are included as controls.</p>
 <p><b>Measurement.</b> Use causal PyTorch FlashAttention with BF16 inputs and head width 128. Check every result against an FP32 reference with TF32 off. Run a separate pass over 256 MiB before each pair of timed replays. This disturbs the cache without guaranteeing an empty cache. Discard three pairs and retain 21. The model gives both replays the same prediction.</p>
-<p><b>Score.</b> For each board, compare the median immediate repeat with each model. Average absolute percentage error with equal weight per accepted shape. Also report the first replay, whether each change was faster or slower, and all exclusions. A separate CPU exercise of the reference checker covered 682,131,456 outputs. It supplies no B300 timing evidence.</p>
+<p><b>Score.</b> For each board, compare the median immediate repeat with each model. Average absolute percentage error with equal weight per accepted shape. Also report the first replay, whether each change was faster or slower, and all exclusions. On B300 B the reference check covered 682,131,456 output values. All 108 shapes passed the launch and numerical checks.</p>
 <p>Prediction SHA-256</p><code class="hash" id="f-hash"></code>
 <p>Archive SHA-256</p><code class="hash" id="f-archive"></code>
 </details>
-<div class="actions"><a class="primary" href="frontier-predictions.zip" download>Predictions, scorer and CPU replay ↓</a><a href="frontier.json">108 inputs and all ten clocks ↗</a><code>python3 -BSu verify.py --run 300 301 302</code></div>
+<div class="actions"><a class="primary" href="frontier-results.zip" download>Measurements, scorer and Lean checks ↓</a><a href="frontier-results.json">All observations ↗</a><code>python3 -BSu results.py --lean</code></div>
+<div class="actions"><a href="frontier-predictions.zip" download>Predictions, scorer and CPU replay ↓</a><a href="frontier.json">108 inputs and all ten clocks ↗</a><code>python3 -BSu verify.py --run 300 301 302</code></div>
 </section>
 <section id="charts">
 <h2>The model is early on short inputs and often late on long ones</h2>

@@ -1,7 +1,7 @@
 import {strict as assert} from "node:assert"
 import {readFileSync} from "node:fs"
 import {createHash} from "node:crypto"
-import {validate,alternatives,triple,view,groups,heads} from "../../docs/virtual-b300/attention/frontier.mjs"
+import {results,measured,outcome,validate,alternatives,triple,view,groups,heads} from "../../docs/virtual-b300/attention/frontier.mjs"
 const source=p=>readFileSync(new URL("../../docs/virtual-b300/attention/"+p,import.meta.url))
 const data=JSON.parse(source("frontier.json"))
 const rows=validate(data).rows
@@ -34,3 +34,36 @@ for(const key of Object.keys(rows[0].ns)){
 }
 assert.equal(count,324)
 console.log("Verified",rows.length,"new inputs,",count,"comparisons and all 1,080 predictions")
+const z=results(data,JSON.parse(source('frontier-results.json')))
+const boards=Object.keys(z.boards)
+let checks=0
+for(const board of boards) {
+ const info=z.boards[board]
+ for(const c of ['first','repeat'])for(const alt of Object.keys(alternatives)){
+   const {score,table,proof}=outcome(data,info,c,alt)
+   assert(!/NaN|undefined|Infinity/.test(score+table+proof))
+   assert.equal((table.match(/<tr/g)||[]).length,10)
+   for(const h of heads)for(const g of groups){
+     const s=measured(data,info,c,h,g,alt)
+     const widths=Array.from(s.matchAll(/width:([0-9.]+)%/g),m=>Number(m[1]))
+     const times=Array.from(s.matchAll(/>([0-9]+\.[0-9]+) µs</g),m=>Math.round(Number(m[1])*1000))
+     assert(!/NaN|undefined|Infinity/.test(s))
+     assert.equal(widths.length,12)
+     assert(Math.max(...widths)<=100&&Math.min(...widths)>=0)
+     const mid=r=>[...info.rows[r.id-300][c]].sort((x,y)=>x-y)[10]
+     assert.deepEqual(times,triple(rows,h,g).flatMap(r=>[r.ns.SWR,r.ns[alt],mid(r)]))
+     checks++
+   }
+ }
+ for(const mut of [
+   z=>z.rows[0].repeat.shift(),z=>z.rows[10].repeat.fill(1),z=>z.rows[24].first[10]=0,
+   z=>z.rows[0].key='bad',z=>z.proof.rows[1].ppm++,z=>z.proof.summary.RatiosRepeat.sumPPM++,
+   z=>z.score.conditions.repeat.SWB.absolute.mape+=1e-6,z=>z.score.conditions.first.SWR.transitions['edge-across'].correct++
+ ]){
+   const copy=structuredClone(z)
+   mut(copy.boards[board])
+   assert.throws(()=>results(data,copy))
+ }
+}
+assert.equal(checks,boards.length*648)
+console.log('Verified',checks,'measured comparisons and both bounds for each condition and card')
