@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="attention.css">
 <script type="module" src="attention.mjs"></script>
 <script type="module" src="frontier.mjs"></script>
+<script type="module" src="clock.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#overview">Skip to results</a>
@@ -23,6 +24,7 @@
 <a href="#charts">Timing error</a>
 <a href="#order">Reversed predictions</a>
 <a href="#limit">The proof</a>
+<a href="#shared-clock">Clock speed and start cost</a>
 <a href="#combine">The second kernel</a>
 <a href="#engine">Inside the clock</a>
 <a href="#cases">Every shape</a>
@@ -123,6 +125,28 @@
 <p>Every predecessor’s lower end has to fit under the current upper end. This condition also suffices. The largest predecessor lower end, including the current input itself, always fits and cannot decrease along the order. Lean checks this argument and all 65,025 ordered pairs at both exact thresholds. The range result allows any real target between the extreme trials. Choosing among the discrete trials can only be more restrictive.</p>
 </details>
 <p class="warning">This is a bound on the worst error of a function of two totals. A simulator that tracks more information can change the ordering. None of these corrections is used in the predictions on this page.</p>
+</section>
+<section id="shared-clock">
+<h2>Would a different clock speed and start cost fix it?</h2>
+<p>Give each virtual tick any nonnegative duration. Add any nonnegative start cost. Can the same two numbers work everywhere? At <b>30% error</b>, every pair of shapes can pass individually. Three shapes together rule it out. This example uses the clock with a memory link and allows any time in the recorded range.</p>
+<div class="card" id="cl-box">
+<p id="cl-waiting" role="status">Loading the clock bounds…</p>
+<div id="cl-ready" hidden>
+<div class="controls">
+<label>Inputs<select id="cl-group"><option value="All">All 255 shapes</option><option value="Width">One kernel and run · 48 shapes</option><option value="Edge">One kernel and run · 81 shapes</option></select></label>
+<label>Model<select id="cl-clock"><option value="Stream">With link</option><option value="Local">Local</option></select></label>
+<label>Target<select id="cl-target"><option value="Range">Any time in range</option><option value="Median">Median only</option></select></label>
+<div class="slider"><label for="cl-tol">Allowed error</label><output id="cl-tolval" for="cl-tol">30%</output><input type="range" min="0" max="50" step="0.1" value="30" id="cl-tol"></div>
+</div>
+<div id="cl-out" aria-live="polite"></div>
+</div>
+</div>
+<details><summary>How do we know three is the minimum?</summary>
+<p>For the clock with a memory link, every pair admits a line at 26.8563% error when targets can move within the recorded ranges. No pair can force the full roughly 31.07% limit. The three displayed inputs force it. Lean also verifies that a single line reaches all 255 intervals at the exact limit. These are bounds on the <b>worst</b> error. They leave the original predictions and their mean error unchanged.</p>
+<p>The 48 and 81 input checks each use one measurement run and one recorded kernel entry. We chose these groups after collecting the data to test whether mixing different kernels explained the result. The range option admits unobserved values between trials. Neither option establishes a universal hardware law.</p>
+<p>The proof uses rational arithmetic. The weighted inequalities also hold for real values. The archive contains the 5,975 timings, the original tick counts and a verifier for all twelve combinations of input group, clock and target.</p>
+</details>
+<div class="actions"><a class="primary" href="clock-bounds.zip" download>Download the proof · 45 KB ↓</a><a href="bounds.json" download>All twelve bounds ↓</a><code>python3 -BSu verify.py --lean</code></div>
 </section>
 <section id="combine">
 <h2>Does the gap between kernels explain the miss?</h2>
