@@ -38,7 +38,9 @@
   <link rel="stylesheet" href="packing.css">
   <link rel="stylesheet" href="issue-lab.css">
   <link rel="stylesheet" href="progress.css">
-  <script type="module" src="placement-ui.mjs"></script>
+  <script type="module" src="placement-ui.mjs?v=card"></script>
+  <link rel="stylesheet" href="owners.css">
+  <script type="module" src="owners-ui.mjs"></script>
   <script type="module" src="packing-ui.mjs"></script>
   <script type="module" src="issue-ui.mjs"></script>
   <script type="module" src="progress-ui.mjs"></script>
@@ -103,6 +105,7 @@
     <a href="#tiles">Choosing an FP8 kernel</a>
     <a href="#packing">33 clusters or 37?</a>
     <a href="#visibility">One tick or two?</a>
+    <a href="#owners">Which warps share a port?</a>
     <a href="#gap">Testing a common delay</a>
     <a href="#duels">vLLM or FlashInfer?</a>
     <a href="#four">A four-block optimum</a>
@@ -1121,16 +1124,16 @@
               </select></label>
               <label>Blocks per cluster<select id="placeWidth">
                 <option value="1">1 · explicit</option><option value="2">2 · explicit</option>
-                <option value="3">3 · hypothetical</option><option value="4" selected>4 · explicit</option>
-                <option value="5">5 · hypothetical</option><option value="6">6 · hypothetical</option>
-                <option value="7">7 · hypothetical</option><option value="8">8 · explicit</option>
+                <option value="3">3 · capacity only</option><option value="4" selected>4 · explicit</option>
+                <option value="5">5 · capacity only</option><option value="6">6 · capacity only</option>
+                <option value="7">7 · capacity only</option><option value="8">8 · explicit</option>
                 <option value="0">1 · ordinary launch</option>
               </select></label>
             </div>
             <div class="place-metrics">
               <div><span>Clusters in one pass</span><b id="placePass"></b></div>
               <div><span>Spare SMs</span><b id="placeSpare"></b></div>
-              <div><span>Device estimate</span><b id="placeActual"></b></div>
+              <div><span>CUDA estimate</span><b id="placeActual"></b></div>
             </div>
             <div class="place-key"><span>Assigned</span><span>Selected</span><span>Too few to group</span></div>
             <div class="place-map" id="placeMap" role="group" aria-label="Groups of SMs and their planned clusters"></div>
@@ -1143,13 +1146,13 @@
             <p class="place-caption" id="placeMatch"></p>
             <div class="place-test">
               <h4>Which query would distinguish the layouts?</h4>
-              <p>Start with the four reported capacities. Add hypothetical readings from the selected layout. Only the sizes of the groups matter for this test.</p>
+              <p>Start with the four original capacities. Add the values predicted by the selected layout. The <a href="#oncard">new measurements</a> give a separate check.</p>
               <div class="place-queries" id="placeQueries" role="group" aria-label="Add or remove a hypothetical occupancy reading"></div>
               <p class="place-summary" id="placeCount" aria-live="polite"></p>
             </div>
           </div>
         </div>
-        <p>Try <b>eight groups</b>. It gives the same four measured capacities. Switch back to eleven, then add a width-seven reading. If exact packing applies and the driver supports it, a result of 15 would exclude every merger. Lean proves that <strong>three more readings</strong> at widths three, six and seven suffice to recover the group sizes in every case. Even an adaptive policy needs all three in the worst case. The readings alone cannot identify which SM belongs where.</p>
+        <p>Try <b>eight groups</b>. It gives the same four original capacities. Switch back to eleven, then add the width-seven reading. The new driver result of <b>15</b> excludes every merger under exact packing. Lean proves that <strong>three more readings</strong> at widths three, six and seven suffice to recover the group sizes in every case. Even an adaptive policy needs all three in the worst case. The readings alone cannot identify which SM belongs where.</p>
         <h3 class="chip-sub">When do the groups break up?</h3>
         <p>Walk around the groups, assigning one cluster at a time. In 24 recorded explicit-cluster launches, this predicts all <b>1,620 initial assignments</b>, down to the order of the SMs. Repeat the same pattern after that first pass and only <b>32 of 1,868</b> are right.</p>
         <div class="place-evidence">
@@ -1167,6 +1170,31 @@
           <p>The <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-host-programming.html">CUDA guide</a> describes cluster co-scheduling. The <a href="https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__OCCUPANCY.html">occupancy estimate</a> depends on the launch. The <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#special-registers-smid">SM ID register</a> can change under preemption. We assume stable IDs and free packing within each group. The groups have no verified mapping to physical GPCs.</p>
         </details>
         <p class="foot"><a href="placement-replay.zip" download>CPU replay and Lean proofs</a> · <a href="Placement.lean">Placement step</a> · <a href="QueryTest.lean">Three-query proof</a> · <a href="placement-input.json">Input SM labels</a> · <a href="placement-checks.json">Validation</a></p>
+        <h3 class="chip-sub" id="oncard">Does the layout predict a new launch?</h3>
+        <p>We froze the order of all 148 SMs before running a second experiment. We asked the driver about widths 1 through 8, including four widths we had left out. Then we launched the same function with and without an explicit cluster shape.</p>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Blocks per cluster</th><th>Predicted slots</th><th>CUDA estimate</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>148</td><td>148</td></tr>
+            <tr><td>2</td><td>74</td><td>74</td></tr>
+            <tr><td>3</td><td>45</td><td>45</td></tr>
+            <tr><td>4</td><td>33</td><td>33</td></tr>
+            <tr><td>5</td><td>26</td><td>26</td></tr>
+            <tr><td>6</td><td>22</td><td>22</td></tr>
+            <tr><td>7</td><td>15</td><td>15</td></tr>
+            <tr><td>8</td><td>15</td><td>15</td></tr>
+          </tbody>
+        </table></div>
+        <p>All <b>38 explicit capacity queries</b> matched. The 144 launches covered ordinary blocks and explicit clusters of one, two, four or eight blocks. We predicted <b>19,920 of 19,920</b> initial block locations. A 2 × 2 cluster and a 4 × 1 cluster had the same capacity and the same initial order of SMs by cluster rank. Widths 3, 5, 6 and 7 were capacity queries only.</p>
+        <p>On the actual <a href="#packing">axis-scaled CUTLASS kernel</a>, the estimate was <b>33</b> at all ten tested sizes, including 2,032 and 2,064 rows. Three other two-block launches returned 74. An occupancy query tells us how many clusters the configuration can accommodate. It does not tell us how many run at once or when the next cluster starts.</p>
+        <p>A separate loop experiment exposed a limit. On 74-block grids the first 26 ordinary block locations were correct, then the rest differed. Across ten repeats that accounts for all 480 mistakes among 33,390 initial locations. A fixed roster that simply stops after 74 entries cannot describe both grid sizes.</p>
+        <details>
+          <summary>Does adding up the instruction gaps predict the clock?</summary>
+          <p>Give each block the same dependent chain of fused multiply-adds and read the SM clock on either side. We varied the number of operations in each loop and the number of times through it. The compiled instruction gaps predicted <b>180 of 180 differences</b> between chains with the same loop structure and trip count.</p>
+          <p>The absolute prediction missed <b>all 239,770 blocks</b> that followed a previous block on their SM. The measured interval always exceeded the static sum by 4 ticks per loop iteration plus another 36 ticks. We found that pattern after inspecting the data. No charge was added to the simulator. These tests cannot say which instructions, waits or clock effects account for the difference.</p>
+          <p>Entry and exit SM IDs agreed for all 273,160 blocks. A perfectly balanced distribution would assign each SM either the floor or the ceiling of the average. Only 192 of 250 grids passed that test. Across five 4,736-block launches, the sums of 30 consecutive gaps differed between SMs by 3,360 to 3,680 ns. Allowing 32 ns error on every gap would account for at most 1,920 ns of spread. Another five launches had too few intervals on at least one SM for that test.</p>
+        </details>
+        <p class="foot"><a href="clocks-replay.zip" download>Block records and CPU checks</a> · <a href="active.json">13 library queries</a> · <a href="https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__OCCUPANCY.html">CUDA driver occupancy API</a></p>
         <h3 id="refill">What happens if we let each SM keep going?</h3>
         <p>Give each simulated SM its own issue queue. A block holds a slot until all its warps have exited and all its memory operations have completed. The next block can use that slot immediately. The control run has the same queues, program and memory rules, but waits for every SM to finish a wave.</p>
         <div class="lab admission" aria-labelledby="refTitle">
@@ -1364,7 +1392,7 @@ python3 -BS blocks_replay.py --lean</code></pre>
         <p class="foot"><a href="blocks-replay.zip" download>Blockwise replay and Lean proof</a> · <a href="blocks.mjs">Bound calculation</a> · <a href="blocks-results.json">Nine grids and 369 timings</a></p>
         <h3 class="chip-sub" id="packing">Can 16 idle SMs change the winner?</h3>
         <p>Try two sizes on either side of 2,048 rows. At 2,032 rows the axis-scaled kernel needs 64 tasks. At <strong>2,064 rows</strong> it needs 72. If 37 clusters can run together, no cluster needs more than two tasks. Give the same work to 33 clusters and at least one must take a third. In the simulated schedule, six do.</p>
-        <p>The clock schedules individual warp instructions for the two cluster kernels. We change one input for the four-block kernel, from 37 concurrent clusters to 33. Both runs use all 148 SMs to compute the nominal rate per SM. The <a href="#placement">placement test</a> found 33 for a 4 × 1 probe. Applying it to a 2 × 2 library launch is a hypothesis.</p>
+        <p>The clock schedules individual warp instructions for the two cluster kernels. We change one input for the four-block kernel, from 37 concurrent clusters to 33. Both runs use all 148 SMs to compute the nominal rate per SM. The <a href="#oncard">driver returned 33</a> for both the 4 × 1 probe and the actual 2 × 2 library configuration. Filling those 33 slots on every pass remains a scheduling assumption.</p>
         <div class="lab pack-lab" aria-labelledby="packName">
           <div class="labhead"><h3 id="packName">Follow the work tickets</h3><span class="live" id="packStatus" role="status">Loading the schedules</span></div>
           <form id="packForm">
@@ -1451,9 +1479,69 @@ python3 -BS blocks_replay.py --lean</code></pre>
           </div>
         </div>
         <p>Lean generated three test programs. After compilation for <code>sm_103</code>, only the intended 64, 192 or 320 paired multiplies lie between the two clock reads. The program reuses each accumulator every eight multiplies. Both rules predict 2<i>n</i> ticks for one warp at each port. For two warps the exact model predictions are 2<i>n</i> + 2 and 4<i>n</i> − 1 ticks, for every positive length <i>n</i>.</p>
-        <p>At an error bound of 128 ticks, readings of 384, 768 and 1,152 ticks are consistent with both rules. These are constructed numbers. The proof assumes a constant offset within each series, four independent issue ports, equal initial readiness, the decoded stalls and the stated arbitration rule. A physical test could reject both predictions.</p>
-        <p class="foot"><b>Hardware status.</b> The probes are compiled. We recorded the predictions before testing. They have no B300 result yet. A successful test would check several assumptions together.</p>
+        <p>At an error bound of 128 ticks, readings of 384, 768 and 1,152 ticks are consistent with both rules. These are constructed numbers. The proof assumes a constant offset within each series, four independent issue ports, equal initial readiness, the decoded stalls and the stated arbitration rule. The <a href="#owners">hardware test below</a> checks both predictions.</p>
         <p class="foot"><a href="issue-replay.zip" download>Check the proofs and replay the experiment</a> · <a href="IssueSlack.lean">When a change is invisible</a> · <a href="MXSlack.lean">Multiply controls</a> · <a href="PairIssuer.lean">Two-warp proof</a> · <a href="PairProbe.lean">PTX generator</a> · <a href="pair-probe.json">Predictions</a> · <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#floating-point-instructions-mul">PTX specification</a></p>
+        <h3 class="chip-sub" id="owners">Which warps share an issue port?</h3>
+        <p>Run the same paired multiply 64 times, then 320 times. With four warps, the difference was <strong>512 ticks in every round</strong>. Both timing rules predict that. With eight warps, we expected a difference of 512 ticks or 1,024. The median was <strong>893</strong>.</p>
+        <p>We had chosen the first warp to finish as the stopping point. In all 123 eight-warp launches, the first finish fell strictly between the two predicted times. The chip also recorded when every other warp finished. Those readings let us ask a different question.</p>
+        <p>Suppose a unit can start a paired multiply every two ticks. Two warps with 320 multiplies each need room for 640 starts. Including the gaps to the clock reads, that takes <b>at least 1,280 ticks</b> from the earlier opening to the later closing. If two warps finish too soon to fit all that work, they cannot share this unit.</p>
+        <div class="lab wo-lab" aria-labelledby="woTitle">
+          <div class="labhead"><h3 id="woTitle">Rule out impossible pairs</h3><span class="live" id="woInfo" role="status">Reading device clocks…</span></div>
+          <div id="woBody" hidden>
+            <div class="wo-controls">
+              <label>Use these readings<select id="woEvidence">
+                <option value="all">All 123 launches</option>
+                <option value="five" selected>Five sufficient launches</option>
+                <option value="single">One launch · 320 multiplies</option>
+                <option value="64">64 multiplies only</option>
+                <option value="192">192 multiplies only</option>
+                <option value="320">320 multiplies only</option>
+              </select></label>
+              <label>Allowed error per clock <output id="woBound" for="woRadius"></output>
+                <input type="range" id="woRadius" min="0" max="106" step="1" value="15">
+              </label>
+            </div>
+            <div class="wo-options" id="woPresets" role="group" aria-label="Clock error presets">
+              <button type="button" data-e="0">Exact</button>
+              <button type="button" data-e="15">15 ticks</button>
+              <button type="button" data-e="16">16 ticks</button>
+              <button type="button" data-e="106">106 ticks</button>
+            </div>
+            <div class="wo-options" id="woFive" role="group" aria-label="Include or omit individual launches"></div>
+            <div class="wo-graph">
+              <div class="wo-summary"><span id="woCases"></span><b id="woHowMany"></b><span>of 105 pairings pass</span></div>
+              <svg id="woGraph" viewBox="0 0 625 192" role="img" aria-label="Warp pairs"></svg>
+            </div>
+            <p id="woPairing" class="wo-answer"></p>
+            <label id="woStrip" class="wo-strip">Show one pairing<select id="woCandidate"></select></label>
+            <p id="woStatus" class="wo-note" role="status"></p>
+            <div class="wo-read">
+              <h4>Inspect one launch</h4>
+              <div class="wo-pick">
+                <button type="button" id="woPrev" aria-label="Previous launch">‹</button>
+                <select id="woRow" aria-label="Launch to inspect"></select>
+                <button type="button" id="woNext" aria-label="Next launch">›</button>
+              </div>
+              <div class="wo-block wo-header"><span>ID</span><span>Time in ticks</span><span>Open – close</span><span>Span</span></div>
+              <div id="woBars"></div>
+              <p id="woDetail" class="wo-note" aria-live="polite"></p>
+            </div>
+          </div>
+        </div>
+        <p>Allow <b>15 ticks</b> of error on each clock. Try removing any of the five launches. A second assignment becomes possible. Lean proves that no four launches from this recording suffice. The proof gives five rival assignments and checks that each launch rules out at most one of those five. With all 123 launches and <b>16 ticks</b> of error, six assignments survive.</p>
+        <p>The original equal-start timing model failed. This weaker test leaves the issue order open and allows arbitrary pauses. With exact clocks, one multiply every two ticks leaves only <b>0 with 4, 1 with 5, 2 with 6 and 3 with 7</b>. One multiply every tick admits five pairings, including this one. Both service widths can explain the same markers if we allow pauses.</p>
+        <details>
+          <summary>Why the first and last finish give different answers</summary>
+          <p>We ran four warmup rounds followed by 41 randomized rounds on one B300. Each round used three lengths with both four and eight warps. Every block reported SM 142. The first opening defines tick zero. The first closing defines the recorded test. For eight warps, the paired difference from length 64 to 320 ranged from 821 to 1,030 ticks. Using the <em>last</em> closing instead gives 994 to 1,062, with a median of 1,024. That second comparison came after viewing the results.</p>
+          <p>Even allowing an arbitrary constant shift across three lengths in each round, the one-tick rule needs at least 155 ticks of extra error on an individual reading in the most favorable round. The two-tick rule needs at least 21. These are exclusion limits. We have no independent bound on clock-read error.</p>
+        </details>
+        <details>
+          <summary>What did the proof cover?</summary>
+          <p>Assume four units with a fixed assignment, timestamp reads at issue, and the same interpretation throughout. At two ticks per multiply, three warps would need 6n ticks. Even with 16 ticks of uncertainty per read, every launch is too short. Eight warps must therefore split into four pairs. There are 7 × 5 × 3 ways to pair them.</p>
+          <p>The chart tests interval capacity. A passing interval alone need not give an instruction schedule. Lean separately checked actual schedules for all 492 pairs in the exact assignment, and for every passing pair at 15 and 16 ticks. The schedules include the four clock reads, issue conflicts, each warp’s instruction gaps and every multiply. Other slider positions show the capacity test alone.</p>
+          <p>This is a retrospective inference on one SM. The five examples were chosen from the measured launches. They establish the minimum for this collection under these assumptions. They do not guarantee that repeating just those five experiments would identify the pairing again. <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#special-registers-clock64">NVIDIA specifies a cycle counter</a>. Its value alone does not establish when an instruction issues.</p>
+        </details>
+        <p class="foot"><a href="clocks-replay.zip" download>Measurements and Lean checks</a> · <a href="PortClock.lean">Pairing proof</a> · <a href="PortResult.lean">Five-launch certificate</a> · <a href="PortGrant.lean">Schedule checker</a> · <a href="PortTiming.lean">Timing tests</a> · <a href="warp-clocks.json">All 270 launches</a></p>
       </section>
       <section id="duels">
         <h2><span class="chapter">16</span> Right winner, wrong time</h2>
@@ -1688,7 +1776,7 @@ python3 -BS blocks_replay.py --lean</code></pre>
         <pre><code>python3 -BSu verify.py --proof --execute --web</code></pre>
         <div class="files"><a href="issue-replay.zip" download><span><strong>One tick or two?</strong><small>1,524 schedule comparisons · clock probes · Lean proofs</small></span><b>↓</b></a>
           <a href="packing-replay.zip" download><span><strong>FP8 input simulator</strong><small>508 row counts · 381 Lean trace hashes · 32 measured sizes</small></span><b>↓</b></a></div>
-        <p>In the first package, compare instruction traces and check the two-warp proof. In the second, simulate the three library programs at a new size.</p>
+        <p>In the first package, compare instruction traces and check the two-warp proof. In the second, simulate the three library programs at a new size. The <a href="clocks-replay.zip" download>hardware replay</a> adds 270 paired-multiply launches, a five-launch proof and the full placement and marker records.</p>
         <pre><code>node run.mjs 224 cold
 python3 -BS verify.py --proof</code></pre>
         <pre><code>node run.mjs 1280 stream --trace</code></pre>

@@ -88,9 +88,9 @@ async function start(){
   function validate(){
     if(!tests)return
     const t=verifyPass(offers,w,plain,tests)
-    el('Actual').textContent=plain?'N/A':t.reported??'Untested'
+    el('Actual').textContent=plain?'N/A':t.reported??({3:45,5:26,6:22,7:15})[w]??'Untested'
     if(!t.n){
-      el('Match').textContent='Hypothetical width. No device response or placement records at this width are used here.'
+      el('Match').textContent='CUDA reported capacity for this width. No blocks were launched at this width.'
       return
     }
     el('Match').textContent='On '+t.n+(plain?' ordinary':' explicit-cluster')+' launches, '+fmt(t.correct)+' of '+fmt(t.initial)+
