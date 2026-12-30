@@ -5,10 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d1117">
 <title>Virtual B300 · Which FP8 kernel should run?</title>
-<meta name="description" content="Explore 189 precommitted FP8 forecasts, 3,969 B300 timings and a Lean proof of why changing two shared rates cannot fix three predictions.">
+<meta name="description" content="Compare FP8 predictions with B300 measurements on 63 new widths and 126 new matrix shapes. Explore a Lean proof of the error forced by aggregate work and traffic.">
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="widths.css">
+<link rel="stylesheet" href="rectangle.css">
+<script type="module" src="rectangle-view.mjs"></script>
 <script type="module" src="view.mjs"></script>
 </head>
 <body>
@@ -24,8 +26,10 @@
 <a href="#ceiling">A hard time ceiling</a>
 <a href="#conflict">Three incompatible times</a>
 <a href="#protocol">Measurement method</a>
+<a href="#rectangle">Vary N and K</a>
+<a href="#total-work">Equal work</a>
 <a href="#replay">Data and proofs</a>
-<div class="aside"><a href="../benchmarks/#rectangle">Vary N and K ↗</a><a href="../memory/">Memory simulator ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../#rules">The step rule ↗</a><a href="../benchmarks/">All benchmarks ↗</a></div>
+<div class="aside"><a href="../benchmarks/#rectangle">Original forecasts ↗</a><a href="../memory/">Memory simulator ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../#rules">The step rule ↗</a><a href="../benchmarks/">All benchmarks ↗</a></div>
 </nav>
 <main>
 <header class="hero" id="overview">
@@ -118,10 +122,73 @@
 <h2>What the measurements mean</h2>
 <p>Each shape uses the same synthetic FP8 integer matrices and unit scales across FlashInfer MX, vLLM axis scaling and vLLM block scaling. We verified all <b>5,272,043,520</b> BF16 values against FP32 computation rounded once to BF16 on board A. The three scale layouts can represent different functions with other inputs.</p>
 <p>Every accepted graph contained exactly one kernel matching the launch plan. We discarded three warmups and kept 21 activity durations per call. The times exclude preparation and host dispatch. We published the scores we would use and the predicted durations before testing board A. The choice comparison covers three implementations. It cannot certify global kernel optimality.</p>
-<p>In the next test we vary N and K separately and compare a first call after a 256 MiB update with an immediate repeat. <a href="../benchmarks/#rectangle">See the 126 new shapes and five controls ↗</a></p>
+<p><a href="#rectangle">Explore a second test with 126 new shapes ↘</a> We varied N and K separately and compared a first call after a 256 MiB update with an immediate repeat.</p>
+</section>
+<section id="rectangle">
+<h2>What changes when we vary one dimension?</h2>
+<p>Keep 128 rows and the same block-scaled vLLM kernel. Increasing the reduction depth <b>K</b> gives each block more work. Increasing the output width <b>N</b> launches more blocks. All 68 to 100 blocks can fit at once on 148 SMs under the model.</p>
+<p>On board A the primary predictor missed by <b class="orange">64.97%</b> on average. Simulating individual instructions reduced that error to <b>49.02%</b>. Both predicted a time below the fastest of 21 trials on every new measurement. The <a href="#total-work">equal-work comparison</a> shows why even a much better match to total traffic can miss the effect of block depth.</p>
+<p id="rc-status" class="muted" role="status">Checking the timing records…</p>
+<div id="rc-loaded" hidden>
+<div class="card">
+<div class="controls">
+<label>Device<select id="rc-board"></select></label>
+<label>Vary<select id="rc-axis"><option value="n">Output width N</option><option value="k">Depth K</option></select></label>
+<label>Hold fixed<select id="rc-fixed"></select></label>
+<label>Model<select id="rc-method"></select></label>
+<label>Order<select id="rc-pass"><option value="0">Pass 1</option><option value="1">Pass 2</option></select></label>
+<label>Inspect<select id="rc-slot"></select></label>
+</div>
+<div class="rc-traces"><span>First call</span><span>Repeat</span><span id="rc-pred0">Model · first</span><span id="rc-pred1" hidden>Model · repeat</span></div>
+<div id="rc-plot"></div>
+<p class="muted"><span id="rc-condition"></span> Vertical lines span the 21 observations. Select a point or use Inspect to see its timings.</p>
+<div id="rc-cases"><h3 id="rc-name" aria-live="polite"></h3><span class="muted">Times in µs</span></div>
+<div class="scroll"><table><thead><tr><th>Call</th><th>Median</th><th>Range</th><th>Prediction</th><th>Signed error</th><th>FLOPs</th></tr></thead><tbody id="rc-readout"></tbody></table></div>
+<details><summary>All 21 observations in nanoseconds</summary><div id="rc-data"></div></details>
+</div>
+<h3>Which forecasts held up?</h3>
+<p>For each shape, time the first call after writing a separate 256 MiB buffer and then time an immediate repeat. On board A, in both shuffled passes, every repeat trial was faster than every first call for its shape on all 126 new inputs. We did not measure cache contents.</p>
+<p id="rc-caption" class="muted"></p>
+<div id="rc-scorecard" class="scroll"><table><thead><tr><th>Forecast</th><th>Role</th><th>Mean abs. error</th><th>Within 10%</th><th>Below range</th><th>Above range</th></tr></thead><tbody id="rc-methods"></tbody></table></div>
+<p class="muted">Average the absolute percentage errors of the medians. Each shape, pass and call has equal weight. Counts below and above the observed range use all 21 trials for each median. Five control shapes are excluded from the scores.</p>
+<div class="warning"><b>Why does charging every request get so close?</b> This diagnostic treats every modeled request as external traffic. It averaged 8.14% error on board A, yet it predicts identical times for the two calls. Its aggregate score conceals the consistent speedup on reuse. We fixed the predictions in advance and kept the original scoring rule.</div>
+<details><summary>How the seven forecasts work</summary>
+<p>The primary model prices a tile and its memory transfers. The separate instruction test runs 12 warps from the compiled program. It charges shared inputs once and charges stack accesses on the first call. On the repeat, only the output is charged externally.</p>
+<p>The five diagnostics each use the same memory assumption on both calls. They charge every request, none, shared inputs and stacks, shared inputs with stacks kept local, or output writes alone. All cases that charge reads also charge the output. The archive contains all timings and the exact rules.</p></details>
+<h3>Can the model predict the direction of a change?</h3>
+<p>Start from the 129 block-scaled inputs, including three controls. Increase just K or N by one step between tested values. Count a rise or a fall only when the medians agree on that direction in both passes. A clear rise also requires the 21-trial ranges to be disjoint in each pass.</p>
+<div class="scroll"><table><thead><tr><th>Increase</th><th>Steps</th><th>Rise</th><th>Fall</th><th>Clear rise</th><th>Instruction right</th><th>Tile right</th></tr></thead><tbody id="rc-directions"></tbody></table></div>
+<p class="muted">The last two columns count directions matched in both passes. The instruction test predicted 52 first-call speedups when N grew. On board A no such speedup appeared in both sets of medians. Their predicted sizes were at most 0.147 µs, and none faced a clear rise in both passes.</p>
+<div id="total-work">
+<h2>Same arithmetic, different running times</h2>
+<p>We found two shapes that both need <b>14,092,861,440 FLOPs</b>. The 70-block shape has fewer modeled bytes and warp instructions in total, yet each block runs a longer loop. On board A that shape took longer on all 42 repeats.</p>
+<div class="card">
+<div class="controls">
+<label>Work in the first shape<select id="rc-comparison"><option value="equal">Equal FLOPs</option><option value="less">Fewer FLOPs</option></select></label>
+<label>Call<select id="rc-arm"><option value="1">Repeat</option><option value="0">First call</option></select></label>
+<label>Give the model its best case<select id="rc-criterion"><option value="median">Among both medians</option><option value="all">Among all 42 trials</option></select></label>
+</div>
+<div class="scroll"><table><thead><tr><th>Quantity</th><th>Longer loop</th><th>More blocks</th></tr></thead><tbody id="rc-witness"></tbody></table></div>
+<h3 id="rc-floor" class="orange" aria-live="polite"></h3><div id="rc-formula"></div>
+<p class="muted">Take the shortest time on the left and the longest on the right. The per-block time illustrates the longer loop. It is excluded from the totals used in the proof.</p>
+</div>
+<p>A predictor that can only increase or stay flat as any of the totals increases must predict the left shape is at least as fast. Suppose the observed times are <i>a &gt; b</i>. To stay within a fraction <i>e</i> on both, it needs <code>a(1 − e) ≤ b(1 + e)</code>. For the repeats on board A this forces <b>e ≥ 9/77</b> using medians, or about <b>10.57%</b> even using the most favorable raw trials.</p>
+<details><summary>Exactly which predictors does the proof cover?</summary>
+<p>The twelve totals are FLOPs, number of blocks, bytes in five classes and warp instructions in five memory scenarios. The bytes are data reads, scale reads, output writes, stack stores and stack reads. The chart shows their sum and one instruction count. The replay checks all twelve comparisons. These counts come from simulation, with the representative block scaled to the grid.</p>
+<p>Lean checks the numerical implication for this pair and proves a general result. Given an ordering of the cases that predictions must respect, satisfying the pairwise inequalities is necessary and sufficient for some such predictor to meet the target error, allowing a common denominator. The result permits different rules on the first call and repeat.</p>
+<p>We chose the pair after inspecting board A. The proof allows models with more state, including work per block, to escape this bound. The measurements alone cannot establish the physical cause of the slowdown.</p></details>
+<p class="note"><a href="rectangle-results.zip" download>Download the results and Lean proofs ↓</a> &nbsp; <a href="rectangle-results.json" download>Chart data ↓</a> &nbsp; <a href="../benchmarks/#rectangle">See the original predictions ↗</a></p>
+</div>
+</div>
 </section>
 <section id="replay">
 <h2>Data and proofs</h2>
+<h3>Vary N and K</h3>
+<div class="downloads">
+<div><a href="rectangle-results.zip" download>Measurements and independent checks ↓</a><p>Rebuild the tables for both passes. With Lean 4.37.1, add <code>--lean</code> to check the general bound and the numerical witness.</p><code>python3 -BSu check.py</code></div>
+<div><a href="../benchmarks/#rectangle">Both prediction archives ↗</a><p>With Lean and a C toolchain, run the following command in the results archive to compare the first and last blocks for the 70-block case.</p><code>python3 -BSu check.py --events 107 stream all</code></div>
+</div>
+<h3>Three implementations</h3>
 <div class="downloads">
 <div><a href="width-results.zip" download>All observations, simulators and proofs ↓</a><p>Use Python 3.10+ and Lean 4.37.1. Omit the two flags for a quick score check. No device is needed.</p><code>python3 -BS width_checks.py --lean --retime</code></div>
 <div><a href="../benchmarks/width-predictions.zip" download>Original forecasts ↓</a><p><a href="https://github.com/tomyoung903/maas_docs/tree/4d9c5fab4bf2281210ea8c688a5298a5c21b36e0/docs/virtual-b300/benchmarks">Public record before measurement</a>. Recompile the Lean machine and compare independently regenerated schedules.</p><code>python3 -BS verify.py --lean --cross</code></div>
