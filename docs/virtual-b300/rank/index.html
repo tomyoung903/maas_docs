@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · What do two more rows cost in top-k?</title>
+<meta name="description" content="Compare simulated FlashInfer top-k schedules on 148 B300 SMs. Inspect 42,624 block visits, 249 shapes, and a prediction test with 48 new shapes.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="rank.css">
+<script type="module" src="rank.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to predictions</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">At a glance</a>
+<a href="#boundary">Two extra rows</a>
+<a href="#slots">Follow a block</a>
+<a href="#change">All 24 crossings</a>
+<a href="#inputs">Why values matter</a>
+<a href="#clocks">The clock rules</a>
+<a href="#cases">All 249 shapes</a>
+<a href="#protocol">How to score</a>
+<a href="#code">Reproduce</a>
+<div class="aside"><a href="../#radix">One-bit experiment ↗</a><a href="../attention/#frontier">Attention results ↗</a><a href="../scheduling/#release">Block refill ↗</a><a href="../benchmarks/">All benchmarks ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; FlashInfer top-k</div>
+<h1>Virtual B300 <span>·</span> What do two extra rows cost?</h1>
+<p>The kernel finds the eight largest scores in every row. At 4,096 scores per row, going from 147 to 149 rows adds just 1.4% more simulated instructions. One model predicts a 92% slowdown. Another predicts 59%. They disagree about when the last block can start.</p>
+<div class="badges"><span class="badge teal">No timing fit</span><span class="badge blue">48 new shapes</span><span class="badge purple">Lean 4.37.1</span></div>
+</header>
+<p class="note" id="rk-status"><b>Predictions fixed before measurement.</b> All times and block assignments on this page come from the simulator. We will use the same input bytes on the B300. The <a href="#protocol">score and exclusion rules</a> are in the forecast archive.</p>
+<div class="kpis">
+<a href="#inputs"><span>Distinct input rows</span><b class="teal">60,857</b><small>318,937,600 FP32 scores</small></a>
+<a href="#cases"><span>Ten forecasts per shape</span><b class="blue">2,490</b><small>201 familiar and 48 new shapes</small></a>
+<a href="#slots"><span>Simulated block visits shown</span><b class="purple">42,624</b><small>Four schedules per new shape</small></a>
+</div>
+<div id="rk-wait" role="status">Checking all schedules and forecasts…</div>
+<div id="rk-interactive" hidden>
+<section id="boundary">
+<h2>When does a new wave start?</h2>
+<p>Each row gets one block of 512 threads. The launch metadata allows one resident block per streaming multiprocessor (SM). There are 148 SMs. The 149th block has to wait, but for how long?</p>
+<div class="card">
+<div class="controls">
+<label>Scores per row<select id="rk-width"></select></label>
+<label>Compare rows<select id="rk-cut"><option value="148">147 → 149</option><option value="296">295 → 297</option></select></label>
+<label>External traffic<select id="rk-link"><option value="stream">Shared link</option><option value="local">Local service only</option></select></label>
+</div>
+<div id="rk-example" aria-live="polite"></div>
+<p class="muted">In the first model all blocks in a wave must finish before another can start. In the second each SM accepts its next block as soon as its current block and pending transfers finish. Both run the same warp instructions.</p>
+</div>
+</section>
+<section id="slots">
+<h2>Follow one block on the two schedules</h2>
+<p>Each horizontal line is an SM, with time increasing to the right. Dark space shows idle time. The colors show how many passes it took to identify the eight winning values. Compare the highlighted block’s start time on the two schedules.</p>
+<div class="card">
+<div class="controls">
+<label>Grid size<select id="rk-end"><option value="after">After crossing</option><option value="before">Before crossing</option></select></label>
+<label class="rk-slider">Block number <output id="rk-number" for="rk-block"></output><input id="rk-block" type="range" min="0" max="148" step="1" value="148"></label>
+<button id="rk-last" type="button">Last block</button>
+</div>
+<div class="rk-key"><b id="rk-count"></b><span class="rk-p1">One pass</span><span class="rk-p2">Two</span><span class="rk-p3">Three</span><span class="rk-focus">Selected</span></div>
+<div class="rk-charts" id="rk-charts"></div>
+<p id="rk-description" class="eq" aria-live="polite"></p>
+<p class="muted">Click a bar or use the slider. The first block is #0. These are simulated SM assignments. Idle share divides unoccupied SM ticks by 148 times the total tick count. A resident block stalled on a dependency still occupies an SM.</p>
+</div>
+</section>
+<section id="change">
+<h2>Predictions across 12 row widths</h2>
+<p>Each cell shows the median predicted change over the 12 widths. Below it is the full range. The primary prediction uses whole waves and the shared link.</p>
+<div class="scroll"><table><thead><tr><th>Rows</th><th>Waves · link</th><th>Refill · link</th><th>Waves · local</th><th>Refill · local</th></tr></thead><tbody id="rk-distribution"></tbody></table></div>
+</section>
+<section id="inputs">
+<h2>The gap between eighth and ninth matters</h2>
+<p>This kernel selects by groups of bits. When the eighth and ninth values still share the same leading group, it has to examine more bits to separate them. The <a href="../#radix">one-bit experiment</a> lets you move that first distinguishing bit. Here the interpreter runs every row on its actual generated values.</p>
+<p>We generated one array per width with NumPy’s PCG64. Each shorter grid uses a prefix of the same array, so these are paired comparisons. A separate full sort checks the eight keys and the distinct indices in every row. In one row at width 4,096, the eighth and ninth values tie. Four shapes include that row. Either tied index is valid.</p>
+<p class="note"><b>What is new?</b> The 48 crossing shapes were absent from the earlier benchmark. The remaining 201 shapes use familiar dimensions with fresh inputs. We did not retain the original random keys. None of these tests measures generalization to a different top-k implementation.</p>
+</section>
+<section id="clocks">
+<h2>What changes between the ten clocks?</h2>
+<p>Each simulated SM schedules 16 warps across four issue ports. A warp waits for its dependencies, issue delay, execution resource and any required barrier or copy phase. Local memory work includes coalesced requests and shared-memory bank service. A shared-link clock also queues external requests against the same nominal 7,672.32 GB/s limit. All clocks convert the final ticks at 2,032 MHz and round up once to nanoseconds.</p>
+<details open>
+<summary>Four timing rules and six sensitivity checks</summary>
+<p>Whole waves and independent refill each run with and without the shared link. The other six runs use whole waves with alternate pointer layouts, reverse warp traversal in the value interpreter, or both. The scheduler keeps the same priority rule throughout.</p>
+<p>Across 1,115,713,561 warp instructions for distinct rows, moving the virtual arrays changed no service request. Reversing the traversal changed the byte count on 1,564 stores, each from 32 to 64 bytes or vice versa. Total traffic changed in 217 shapes. All 249 launch times stayed identical across those changes for each link setting. These checks do not cover all possible execution orders.</p>
+</details>
+<details>
+<summary>Can an extra constraint ever finish earlier?</summary>
+<p>In six of the 249 cases the whole-wave model finishes earlier with the shared link. A wait can change which ready warp wins a resource next. This is a property of the scheduling rule. Lean checks a nine-SM example in <code>LinkOrder.lean</code> where adding the queue changes the finish from 11 ticks to seven. This says nothing about whether adding a physical bottleneck makes a GPU faster.</p>
+</details>
+</section>
+<section id="cases">
+<h2>Inspect every prediction</h2>
+<div class="card">
+<div class="controls">
+<label>Scores per row<select id="rk-filter"><option value="0">All widths</option></select></label>
+<label>Input shape<select id="rk-subset"><option value="all">All shapes</option><option value="new">New shapes</option><option value="archive">Familiar shapes</option></select></label>
+<span id="rk-shown" aria-live="polite"></span>
+</div>
+<p class="muted">Pass counts give the numbers of one-, two- and three-pass rows. The table shows four timing rules. The six sensitivity checks and all ticks are available in the download.</p>
+<div class="scroll"><table><thead><tr><th>Width</th><th>Rows</th><th>Shape</th><th>Pass counts</th><th>Warp instructions</th><th>Waves · link</th><th>Waves · local</th><th>Refill · link</th><th>Refill · local</th></tr></thead><tbody id="rk-table"></tbody></table></div>
+</div>
+</section>
+</div>
+<section id="protocol">
+<h2>How the hardware test is scored</h2>
+<p>Verify the input hash, kernel launch and three outputs for each job. Time 24 isolated CUDA Graph replays. Discard the first three and compare against the median of the remaining 21 device activities. The main score is the mean absolute percentage error of the whole-wave, shared-link clock. Give each accepted shape equal weight and report familiar and new shapes separately on each board. Keep exclusions visible.</p>
+<p>We also compare the timing ratios across the 24 crossings and record whether the two sample ranges overlap. The GPU experiment receives the input generator and launch plan. It receives no predicted time. A finite comparison can reject a timing rule. It cannot establish universal optimality or hardware equivalence.</p>
+</section>
+<section id="code">
+<h2>Reproduce the forecasts</h2>
+<div class="downloads">
+<div><a href="rank-predictions.zip" download>Programs, predictions, scorer and Lean checks ↓</a><p>The quick audit uses Python 3.11 or newer. Add Lean 4.37.1 for the proofs.</p><code>python3 -BSu rank_replay.py --lean</code><p>For a full example, use NumPy, Node.js and a C++20 compiler on Linux.</p><code>python3 -Bu rank_replay.py --width 2560</code></div>
+<div><a href="rank.json" download>249 shapes and ten forecasts ↓</a><p>Includes ticks, service counts, input hashes and timing floors.</p><a href="slots.json" download>All 192 schedules in the chart ↓</a><p>Times are in SM ticks. Each row contains the SM number, start and completion.</p></div>
+</div>
+<details><summary>SHA-256 digests</summary><p>Prediction and scoring manifest</p><code class="hash" id="rk-lock"></code><p>Download</p><code class="hash" id="rk-archive"></code></details>
+</section>
+</main>
+</div>
+<script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/rank/"></script>
+</body>
+</html>
