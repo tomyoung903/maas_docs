@@ -202,12 +202,15 @@
 <p><b>445 blocks are necessary in total.</b> Up through 296 blocks the stride is invisible. For any launch of 297–443 blocks, (6, 7, 8) agrees with the candidate. At 444, (6, 7, 7) agrees. A budget of 444 leaves at most 147 other blocks after a large test, so those launches each see only the first wave. Even choosing the next test from earlier answers cannot resolve the ambiguity.</p>
 <p class="note"><b>Scope of the proof.</b> These are minima for identifying (6, 8, 7) inside the stated family. The 155-block exception shows why a rule that only sees grid size cannot recover all launches. The measured overlap concerns the intervals between two timer reads in each block. It does not prove simultaneous instruction issue.</p>
 <div class="actions"><a class="primary" href="order-results.zip" download>Full recordings, model and Lean proofs ↓</a><a href="study.json">Score summary ↗</a><code>python3 -BSu order_check.py --lean</code></div>
-<h3 id="primer">What could bring back the first launch?</h3>
-<p>The <a href="primer-predictions.zip" download>launch history test</a> holds each target grid fixed and changes what ran just before it. Eight histories include the original one-block warm-up, a full 2,368-block grid and a control with no additional marker. Three submission patterns range from immediate enqueueing to a synchronized 3 ms host pause. The 1,172 targets include 12 consecutive 155-block controls at the start. The proposed exception changes the insertion point only on launch one.</p>
+<h3 id="primer">Did any launch history bring back the first pattern?</h3>
+<p><b>No. Both B300s repeated the same exception once.</b> On each card the first recorded 155-block target used a different insertion point. The following 11 controls all returned to the usual order. All 1,152 subsequent test launches per card matched the usual rule. In 1,056 of those tests the two rules made distinct predictions. The other 96 used a full 296-block grid, where they agree.</p>
+<p>The <a href="primer-predictions.zip" download>original test plan</a> held each target grid fixed while changing what ran before it. Eight histories included a one-block warm-up, a full 2,368-block grid and a control with no extra marker. Three submission patterns ranged from immediate enqueueing to a synchronized 3 ms host pause. Each of the 24 combinations covered 12 grids four times. Eight more controls finished the test.</p>
+<p>Treating the first recorded target separately predicted all <b>236,956 labels across 1,172 targets</b> on each card. The two boards agreed on every label. A separate run for the axis tests below reproduced the same first and later vectors. “First” refers to the recorded sequence after initialization. The physical trigger remains open.</p>
+<p class="note"><b>Why a fixed answer must miss at least 33 labels.</b> The first and next launches differed on 66 blocks, numbered 88 through 153. At each of those blocks a single prediction must miss at least once. Lean checks a vector that splits the errors 33 and 33 while preserving the exact number of blocks assigned to each SM. That proves the best possible worst-case error for a fixed vector on this pair.</p>
 </section>
 <section id="dimensions">
 <h2>Does the same rule work in three dimensions?</h2>
-<p>A real attention kernel can launch a grid such as 12 × 3 × 16. The earlier tests used a single axis. We now predict that x varies fastest, followed by y and z, before applying the same interleaving rule to the resulting block indices.</p>
+<p>A real attention kernel can launch a grid such as 12 × 3 × 16. The earlier tests used a single axis. The proposed rule counts along x first, then y, then z. It applies the same interleaving rule to the resulting block indices.</p>
 <p>There are six possible axis orders. Combining them with the 609 insertion rules gives <b>3,654</b> candidates. Lean checks the following tests for the proposed candidate. Each reads a small number of SM labels, and each requires every answer to be <b>142</b>. Indices start at zero, counting x first.</p>
 <div class="scroll"><table>
 <thead><tr><th>Question</th><th>Grid dimensions</th><th>Read these indices</th><th>Total blocks</th></tr></thead>
@@ -217,7 +220,17 @@
 <tr><th scope="row">Two readings suffice</th><td>2 × 23 × 29</td><td>1,022, 1,190</td><td>1,334</td></tr>
 </tbody></table></div>
 <p><b>Why two different minima?</b> Each of 445, 446 and 447 factors into just two primes. A single grid of any of those sizes must have a unit axis, so two permutations give the same order. Spending 149 blocks on the partial wave and 297 on a true 3D grid separates the two questions. This works with 446 blocks in total. The last row gives one way to save a reading, with no claim of minimum cost for that row.</p>
-<p class="note"><b>Test fixed before measurement.</b> The earlier library sweep contained 409 distinct multi-axis grids small enough for the probe, drawn from eight operators. The <a href="axis-predictions.zip" download>prediction archive and Lean proofs</a> include them all. The primary comparison has 547,924 block assignments across two rounds. Including rotations and controls gives 2,546 launches. Only the dimensions come from the library kernels. A synthetic marker records the assignments.</p>
+<p class="note"><b>Both cards matched all 547,924 primary labels.</b> The <a href="axis-predictions.zip" download>prediction archive and Lean proofs</a> fixed 409 distinct multi-axis grids drawn from eight library operators, each run twice per card. The test copies the dimensions into a synthetic marker with room for 16 blocks per SM. It measures initial placement under that limit. Real kernels can differ in residency, duration and refill behavior.</p>
+<p>The closest competing axis order, x then z then y, missed 15,740 labels on 44 of the 818 primary launches. Across all 2,534 test launches, including rotations and flat grids, that alternative missed 536,034 labels. Every test in the table returned SM 142 at every requested position in both rounds on both boards. Each test left one of 3,654 candidates.</p>
+<div class="scroll"><table aria-label="Placement results per B300">
+<thead><tr><th>Test per card</th><th>Launches</th><th>Block labels</th><th>Errors with x, y, z order</th></tr></thead>
+<tbody>
+<tr><th scope="row">Library grid dimensions</th><td>818</td><td>547,924</td><td>0</td></tr>
+<tr><th scope="row">All 16-slot tests, including those above</th><td>2,534</td><td>1,683,856</td><td>0</td></tr>
+<tr><th scope="row">Two-slot controls, usual rule</th><td>12</td><td>1,860</td><td>66 on the first launch</td></tr>
+</tbody></table></div>
+<p>Across the two experiments each card recorded 1,922,672 target labels. The boards agreed at every position, including the first-launch exception. This is evidence for these inputs and initial conditions. It leaves the behavior of a partially drained grid unresolved.</p>
+<div class="actions"><a class="primary" href="axis-results.zip" download>Both tests, recordings and Lean proofs ↓</a><a href="axis.json">Scores and control results ↗</a><code>python3 -BSu verify.py --lean</code></div>
 </section>
 <section id="release">
 <h2>Can a free SM take another block immediately?</h2>
