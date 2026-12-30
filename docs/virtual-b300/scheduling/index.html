@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d1117">
 <title>Virtual B300 scheduling · Where do the blocks go?</title>
-<meta name="description" content="Recover an ordered B300 placement rule from two GPU launches. Compare all 61,612 block assignments with measurements, check the Lean proofs and try another policy.">
+<meta name="description" content="Recover an ordered B300 placement rule from two GPU launches. Compare 123,224 block assignments across two chips, check the Lean proofs and try another policy.">
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="schedule.css">
@@ -31,13 +31,13 @@
 <header class="hero" id="overview">
 <div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Scheduling</div>
 <h1>Virtual B300 <span>·</span> Where do the blocks go?</h1>
-<p>Launch 74 blocks on a B300 with 148 streaming multiprocessors. Block 26 went to SM 4. Taking the first 74 entries of the full launch would have put it on SM 80. Allocating in pairs before assigning block indices recovers every recorded label.</p>
+<p>Launch 74 blocks on a B300 with 148 streaming multiprocessors. On two different chips, block 26 went to SM 4. Taking the first 74 entries of the full launch would have put it on SM 80. Allocating in pairs before assigning block indices recovers every recorded label.</p>
 <div class="badges"><span class="badge green">No time inputs</span><span class="badge blue">One block per SM</span><span class="badge purple">Lean 4.37.1</span></div>
 </header>
 <div class="kpis">
 <a href="#recover"><span>Minimum launch vectors</span><b class="blue">2</b><small>Proved under the placement rules</small></a>
-<a href="#record"><span>First-pass grids · board A</span><b class="green">836 / 836</b><small>All 61,612 assignments match</small></a>
-<a href="#record"><span>New ordinary grid sizes</span><b class="teal">144 / 144</b><small>Each repeated twice</small></a>
+<a href="#record"><span>First-pass grids · per chip</span><b class="green">836 / 836</b><small>61,612 matches on each B300</small></a>
+<a href="#record"><span>New ordinary grid sizes</span><b class="teal">144 / 144</b><small>Two trials on each B300</small></a>
 </div>
 <section id="try">
 <h2>Place a grid</h2>
@@ -89,8 +89,8 @@
 </div>
 </section>
 <section id="record">
-<h2>What the B300 returned</h2>
-<p>The sweep covered each cluster-aligned size through the predicted first-pass capacity for each of five launch modes. Its 418 configurations ran in shuffled order. Each was measured twice in succession. Every row counts both trials on board A.</p>
+<h2>Did the rule transfer to a second B300?</h2>
+<p>The sweep covered each cluster-aligned size through the predicted first-pass capacity for each of five launch modes. Its 418 configurations ran in shuffled order. We used the two launch vectors from board A to predict the results on both boards. <b>Every label matched on both.</b> Each row gives counts per board, including both trials of each configuration.</p>
 <div class="scroll"><table><thead><tr><th>Test</th><th>Grids</th><th>Blocks</th><th>Matching blocks</th><th>Exact grids</th></tr></thead>
 <tbody id="gridStats">
 <tr><td>Ordinary · 4 earlier sizes</td><td>8</td><td>462</td><td>462</td><td>8</td></tr>
@@ -102,7 +102,7 @@
 </tbody></table></div>
 <h3>The choice of order matters</h3>
 <p>The earlier ordinary sizes were 1, 8, 74 and 148. On the 288 launches at the other sizes, compact order matched only <b>16</b> full grids. Taking one slot per turn and then ordering the selected labels matched <b>56</b>. Taking two matched <b class="green">all 288</b>.</p>
-<p class="muted">The original plan fixed the predictions and both alternatives before the sweep. It used an earlier cluster study and a discrepancy at 74 blocks. Replaying those 250 earlier loop trials changed the first-pass count from 32,910 to 33,390 correct out of 33,390. We derived the two-launch reconstruction later. It recovers the same ordered roster. The repeats test consistency on one device.</p>
+<p class="muted">The original plan fixed the predictions and both alternatives before the sweep. It used an earlier cluster study and a discrepancy at 74 blocks. Replaying those 250 earlier loop trials changed the first-pass count from 32,910 to 33,390 correct out of 33,390. We derived the two-launch reconstruction later. It recovers the same ordered roster. These launches test consistency across two chips with the same configuration. A chip with a different set of enabled SMs could need a different roster.</p>
 <p id="verification" class="note" role="status">The downloaded label arrays can be checked in the browser or offline.</p>
 </section>
 <section id="residence">
@@ -126,7 +126,7 @@
 </section>
 <section id="warps">
 <h2>Inside one SM</h2>
-<p>Now select one or two active warps and time a block of packed multiplies. The first test suggested that IDs with the same remainder modulo four share a resource. A separate prediction record covers 496 pairs, 4,960 triples and larger groups. All 496 pair majorities matched on board A. The point forecast was early for every pair block. <a href="../warps/">Inspect the measured pairs and the proof</a> or <a href="warp-predictions.zip" download>download the original forecasts</a>.</p>
+<p>Now select one or two active warps and time a block of packed multiplies. The first test suggested that IDs with the same remainder modulo four share a resource. A separate prediction record covers 496 pairs, 4,960 triples and larger groups. All 496 pair majorities matched on both boards. The point forecast was early for every pair block. <a href="../warps/">Inspect the measured pairs and the proof</a> or <a href="warp-predictions.zip" download>download the original forecasts</a>.</p>
 </section>
 <section id="limits">
 <h2>Where the rule stops</h2>
@@ -139,7 +139,7 @@
 <div><a href="placement.zip" download>Placement replay and proofs ↓</a><p>Input vectors, raw records, CUDA probe, Python model and Lean files</p><code>python3 -BS replay.py --lean</code></div>
 <div><a href="grids.json" download>All observed label arrays ↓</a><p>Use the first two vectors to run the model. The separate observation arrays are only used for scoring.</p><code>python3 -BS replay.py --predict 0 74</code></div>
 </div>
-<p class="muted">Run the commands in the extracted archive. Lean 4.37.1 verifies the inverse, the one-launch counterexamples and every recorded SM label on board A. The direct equality theorem for the 836 grids requires no axioms. The device and the recording code remain outside that theorem.</p>
+<p class="muted">Run the commands in the extracted archive. Lean 4.37.1 verifies the inverse, the one-launch counterexamples and the predictions for 836 grids. The replay reconstructs the same literal Lean input separately from each board’s measurements. The equality theorem for these inputs requires no axioms. The device and the recording code remain outside that theorem.</p>
 </section>
 </main>
 </div>

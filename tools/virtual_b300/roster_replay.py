@@ -80,8 +80,8 @@ def verify(q,expected,board):
             stats[part,mode].update(grids=1,exact=int(hits==n),blocks=n,hits=hits)
     assert len(seen)==836
     for k,v in sorted(stats.items()):print(board,*k,dict(v))
-    if board=='A':
-        assert read('validation/GridReadings.lean')==certificate(rows).encode()
+    assert read('validation/GridReadings.lean')==certificate(rows).encode()
+    print(board,'all 61,612 labels reproduce the literal Lean certificate')
     return stats
 def proof(with_data):
     names=['Placement','Roster','TwoProbe','RosterFacts']+(['GridReadings']if with_data else [])

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d1117">
 <title>Virtual B300 · What waits at a warp barrier?</title>
-<meta name="description" content="Inspect 454,656 paired-warp timing records from a B300. Compare four models of deferred synchronization and verify the effect of clock offsets in Lean.">
+<meta name="description" content="Inspect 909,312 paired-warp timing records from two B300s. Compare four models of deferred synchronization and verify the effect of clock offsets in Lean.">
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="barrier.css">
@@ -30,17 +30,17 @@
 <header class="hero" id="overview">
 <div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Warp synchronization</div>
 <h1>What waits at a warp barrier?</h1>
-<p>Delay one warp before a barrier. Give its peer 192 packed multiplies after the barrier. On board A, the peer read its closing clock before the delayed warp even read its pre-barrier clock. Adding one more barrier, a CTA memory fence or a checked shared load eliminated that ordering in the delayed tests.</p>
+<p>Delay one warp before a barrier. Give its peer 192 packed multiplies after the barrier. On both B300s, the peer read its closing clock before the delayed warp even read its pre-barrier clock. Adding one more barrier, a CTA memory fence or a checked shared load eliminated that ordering in the delayed tests.</p>
 <div class="badges"><span class="badge green">B300 measurements</span><span class="badge blue">Four predictions fixed in advance</span><span class="badge purple">Lean 4.37.1</span></div>
 </header>
 <div class="kpis">
-<a href="#counts"><span>First close before last arrival read</span><b class="orange">75,776 / 75,776</b><small>Board A · delayed warp · clock immediately</small></a>
-<a href="#counts"><span>Same ordering with extra work</span><b class="teal">0 / 227,328</b><small>Other three delayed tests on board A</small></a>
-<a href="#offsets"><span>Minimum error to permit a strict wait</span><b class="purple">950 <i>ticks</i></b><small>Board A · after arbitrary fixed warp offsets</small></a>
+<a href="#counts"><span>First close before last arrival read</span><b class="orange">75,776 / 75,776</b><small>Per chip · delayed warp · clock immediately</small></a>
+<a href="#counts"><span>Same ordering with extra work</span><b class="teal">0 / 227,328</b><small>Per chip · other three delayed tests</small></a>
+<a href="#offsets"><span>Minimum error to permit a strict wait</span><b class="purple">950 / 953</b><small>Ticks on A / B · fixed offsets allowed</small></a>
 </div>
 <section id="replay">
 <h2>Inspect a block</h2>
-<p>Each row follows one active warp in a 1,024-thread block. Both execute the same compiled program. One can do 512 extra multiplies before the barrier. Switch which warp takes that path, or change what comes immediately after the barrier.</p>
+<p>Each row follows one active warp in a 1,024-thread block. Both execute the same compiled program. One can do 512 extra multiplies before the barrier. Switch which warp takes that path, or change what comes immediately after the barrier. Switch devices to compare the same warp pair and SM label.</p>
 <div class="card" id="lab">
 <div id="loading" role="status">Checking 3,072 grids, the clock records and the proof witnesses…</div>
 <div id="ready" hidden>
@@ -72,14 +72,14 @@
 <div class="scroll" id="totals"></div>
 <p class="muted">An early opening or close precedes the last arrival read. The gap is the first opening minus the last arrival read, in ticks. A negative value means an early opening. The unit split assumes warp IDs with the same remainder modulo four share a unit.</p>
 <p id="overall" aria-live="polite"></p></div>
-<p>Equal work does not force simultaneous arrival. In those controls, board A recorded <strong>10,065 early openings</strong> and no early closes. The early openings all occurred in the thread-ID program with an immediate clock read.</p>
+<p>Equal work does not force simultaneous arrival. In those controls, we saw <strong>10,065 early openings on A</strong> and <strong>10,051 on B</strong>. Neither board recorded an early close. The early openings all occurred in the thread-ID program with an immediate clock read.</p>
 </section>
 <section id="models">
 <h2>Four predictions, three endpoints</h2>
 <p>Before measurement, we froze four rules for deciding when an opening read becomes eligible. All use the same encoded instruction gaps, 384 ticks for a body on an idle unit and the same issue order for two warps sharing a unit.</p>
 <div class="scroll" id="plan"></div>
 <p class="muted">Mean absolute error in ticks, relative to the first arrival read. The path and unit selections above apply to this table too. Lower is better.</p>
-<div class="note"><b>Direction and duration give different answers.</b> On board A, waiting only when an extra instruction intervenes predicted the early-opening decision in every delayed block. Its error on the last close averaged 196.73 ticks. Always waiting had a smaller error of 149.47 ticks on that endpoint, despite missing 75,776 early openings.</div>
+<div class="note"><b>Direction and duration give different answers.</b> Waiting only when an extra instruction intervenes predicted the early-opening decision in every delayed block on both chips. Its error on the last close averaged 196.73 ticks on A and 193.81 on B. Always waiting missed 75,776 early openings on each chip yet gave smaller errors on that endpoint, 149.47 and 146.69 ticks.</div>
 <p>The virtual model starts both warps together. The encoded path difference is 1,029 ticks. This is an assumption about progress through the instructions. The first and last closing forecasts for two simultaneously ready warps sharing an idle multiply unit are 767 and 769 ticks after the first opening. The comparisons keep all four models and every recorded block.</p>
 </section>
 <section id="offsets">
@@ -96,7 +96,7 @@
 <p class="muted">Select a warp pair to inspect that comparison. Grid and block indices start at zero. The comparison follows an arrival reading in the source warp to the target reading in the other warp.</p>
 </div>
 <p>For a recorded lead <i>d</i>, the target’s offset minus the source’s offset must be at least <i>d</i> − 2<i>e</i>. Follow a loop back to the first warp and every constant offset cancels. A loop of <i>k</i> comparisons with total lead <i>D</i> requires <b>2<i>ke</i> ≥ <i>D</i></b>. At the threshold, the replay checks an explicit set of offsets against every comparison.</p>
-<p>The bound is sharp for this set of readings, the chosen endpoint and these allowed clock changes. It does not estimate the physical clock’s error. We added the clock-offset analysis after collecting the data. None of these offsets enters any timing prediction.</p>
+<p>Requiring all arrivals before both openings takes at least <b>950 ticks on A and 953 ticks on B</b> per timestamp. Relaxing the requirement to both closing reads still requires <b>555 and 549 ticks</b>, respectively. The bound is sharp for this set of readings, the chosen endpoint and these allowed clock changes. It does not estimate the physical clock’s error. We added the clock-offset analysis after collecting the data. None of these offsets enters any timing prediction.</p>
 </section>
 <section id="design">
 <h2>Inside the experiment</h2>
@@ -104,7 +104,7 @@
 <div class="card"><h3>What the peer sees</h3><p>One program exchanges thread IDs. The assembler placed that write before the optional delay. In the second program, each lane sends the low 31 bits of its arrival time XOR its thread ID. That write depends on the reading. Every lane received its expected word. Only the checked-load variant reads it before the timed body.</p></div>
 <div class="card"><h3>What the clocks record</h3><p>A 32-bit clock marks the stage after an initial barrier and fence. Each warp then makes three 64-bit reads, before the main barrier, immediately before the arithmetic body and immediately after it. All lanes agreed within each warp. The stage clock is shown for context. It does not enter the ordering tests.</p></div>
 </div>
-<p>The study uses 128 warp pairs. Each of the 32 IDs appears in eight pairs. Half the pairs share a proposed multiply unit. Two programs, four choices after the barrier and three delay assignments give 3,072 shuffled grids. Each has 148 blocks. One block fits per SM under the reported occupancy limit. Every grid visited each of the 148 SM labels once.</p>
+<p>The study uses 128 warp pairs. Each of the 32 IDs appears in eight pairs. Half the pairs share a proposed multiply unit. Two programs, four choices after the barrier and three delay assignments give 3,072 shuffled grids per board. Each has 148 blocks. One block fits per SM under the reported occupancy limit. Every grid visited each of the 148 SM labels once.</p>
 <p><a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#parallel-synchronization-and-communication-instructions-bar">NVIDIA’s PTX barrier specification</a> describes thread synchronization and memory ordering. <a href="https://arxiv.org/abs/2611.24437">Wang and colleagues</a> studied deferred blocking in machine instructions on H20. The B300 tests here use ordinary compiled instructions. The timestamps support an explanation involving deferred blocking. They do not demonstrate a memory-order violation, determine instruction retirement or establish which other instructions can pass a pending barrier.</p>
 </section>
 <section id="proofs">

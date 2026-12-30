@@ -68,6 +68,7 @@ async function init(){
    go(w[1],w[2])
  }
  function totals(){
+   if(!meta)return
    const path=$('subset').value,side=$('ownership').value
    const current=[],rows=[]
    for(let g=0;g<2;g++)for(let v=0;v<4;v++){
@@ -84,6 +85,7 @@ async function init(){
    put('plan',table(['Assumed rule','First opening','First close','Last close'],t.map(r=>r.map((x,i)=>i?(x===best[i]?'<b class="teal">'+x.toFixed(2)+'</b>':x.toFixed(2)):x))))
  }
  function limits(){
+   if(!meta)return
    const key=$('target').value,rec=meta.bias[key],index=rec.first,r=rec.bySM[index],path=r.cycle,d=path.reduce((s,x)=>s+x[2],0)
    const e=val('noise')
    if(!$('noise').checkValidity()||$('noise').value===''){put('test','Enter an integer from 0 to 10,000.');return}
@@ -105,10 +107,13 @@ async function init(){
    }
  }
  function threshold(d=0){
+   if(!meta)return
    $('noise').value=String(Math.max(0,meta.bias[$('target').value].radius+d));limits()
  }
  async function setup(){
-   const k=names[val('board')]
+   const k=names[val('board')],current=study?val('pair'):null
+   for(const id of ['totals','plan','test','circuit','basis','witness'])put(id,'')
+   for(const id of ['subset','ownership','noise','target','below','enough'])$(id).disabled=true
    $('loading').hidden=false;$('ready').hidden=true
    if(!cache[k]){
      const r=await fetch('clocks-'+k+'.bin')
@@ -118,7 +123,10 @@ async function init(){
    selected=k;study=cache[k];meta=boards[k]
    put('pair',opt(study.pairs,k=>pairs(k).join(' & '),k=>k))
    const q=meta.bias.open.bySM[meta.bias.open.first].cycle[0]
-   go(q[3],q[4]);totals();threshold(-1)
+   if(current===null)go(q[3],q[4])
+   else {$('pair').value=String(current);display()}
+   totals();threshold(-1)
+   for(const id of ['subset','ownership','noise','target','below','enough'])$(id).disabled=false
    $('ready').hidden=false;$('loading').hidden=true
  }
  $('pair').onchange=()=>{delay(val('late'));display()}
