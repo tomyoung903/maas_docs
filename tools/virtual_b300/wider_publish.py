@@ -26,6 +26,7 @@ files['retime.json']=(home/'validation/wider1analysis/retime.json').read_bytes()
 files['width_checks.py']=(home/'width_checks.py').read_bytes()
 files['RESULTS.md']=(tools/'wider_result_notes.md').read_bytes()
 assert sys.argv[1:]in (['A'],['A','B'])
+if len(sys.argv)==3:files['WidthShared.lean']=(home/'step/WidthShared.lean').read_bytes()
 for b in sys.argv[1:]:
     path=home/'validation'/('wider1'if b=='A'else'wider1b')
     raw=(path/'observed.json').read_bytes()

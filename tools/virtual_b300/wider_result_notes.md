@@ -10,7 +10,7 @@ Run `python3 -BS verify.py --lean --cross` to regenerate the original prediction
 
 ## Decisions under independent variation
 
-For each of 63 shapes there are three estimates and three sets of 21 observations. The primary score uses medians. The additional interval test allows each of the three times to vary independently from its minimum to its maximum. The hardest case for a choice is its own maximum against both rivals at their minima. The easiest is the reverse. WidthChoice proves these endpoints suffice, including ties, for arbitrary nonnegative relative tolerances expressed in percent. WidthResultsA checks how many shapes meet 0% and 3% for all, median and some times. All 189 medians and observed endpoints are supplied by the Python parser. These are deterministic comparisons on the observed ranges. They give no statistical confidence level about future runs.
+For each of 63 shapes there are three estimates and three sets of 21 observations. The primary score uses medians. The additional interval test allows each of the three times to vary independently from its minimum to its maximum. The hardest case for a choice is its own maximum against both rivals at their minima. The easiest is the reverse. WidthChoice proves these endpoints suffice, including ties, for arbitrary nonnegative relative tolerances expressed in percent. WidthResultsA and WidthResultsB check how many shapes meet 0% and 3% for all, median and some times. All 189 medians and observed endpoints are supplied by the Python parser. These are deterministic comparisons on the observed ranges. They give no statistical confidence level about future runs.
 
 ## A ceiling that survives cache changes
 
@@ -31,3 +31,11 @@ This rules out a specific class of model repairs. The recorded kernels may start
 ## Why some extra reads shorten a forecast
 
 On three inputs the finite model finishes earlier than the unlimited model. pressure_retime.py freezes worker assignments and transfer priority from the finite run, then removes repeated transfers. With those decisions fixed, all three relaxed runs finish earlier still. This diagnostic does not rerun the ordinary first-come-first-served policy or predict a physical benefit from misses. Full details appear in retime.json.
+
+## The best shared decision in hindsight
+
+Keep the choice for a given shape fixed across boards. For any proposed action on either board, take its relative cost against each rival and zero, keeping the largest. Take the larger of these costs across the two boards. The player picks the cheapest such action for each shape. The hardest shape sets the smallest tolerance at which one action per shape can cover every observation on both boards.
+
+WidthShared checks the best attainable result for the measured medians and under independent variation within each separate board's observed ranges. In both settings shape index 18, M = 1,024, K = 9,216 and N = 4,608, forces the largest loss. On A the medians in ns for MX, axis and block are 39,552, 41,504 and 45,281. On B they are 40,160, 39,136 and 43,104. MX is the best common choice. It loses 1,024 / 39,136 = 32 / 1,223 on B. At the adverse endpoints its upper time of 40,993 faces the axis lower time of 38,368 on B. The loss is then 2,625 / 38,368. The checker proves no smaller rational tolerance can work in each setting and verifies the respective threshold for all 63 shapes. All synchronized inputs and profiles match across the two records by digest.
+
+The choice in this comparison can use both sets of measured times. This is an impossibility result and a limit achievable in hindsight. It never enters a prediction. A board effect, a power-state change, or other sources of variation cannot be separated by this experiment.

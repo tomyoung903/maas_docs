@@ -22,6 +22,7 @@
 <a href="#overview">At a glance</a>
 <a href="#decisions">Choose a kernel</a>
 <a href="#variation">Decision bounds</a>
+<a href="#shared">Across two boards</a>
 <a href="#timing">Timing error</a>
 <a href="#ceiling">A hard time ceiling</a>
 <a href="#conflict">Three incompatible times</a>
@@ -36,13 +37,13 @@
 <header class="hero" id="overview">
 <div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; FP8 matrix products</div>
 <h1>Which FP8 kernel should run?</h1>
-<p>For each matrix product, pick one of three implementations before timing it on a B300. The model selected the fastest on 51 of 63 new shapes. On board A all 189 predictions fell below the fastest trial for that input.</p>
+<p>For each matrix product, pick one of three implementations before timing it on a B300. The model selected the fastest on 51 of 63 new shapes on each of two B300s. All 189 predictions fell below the fastest trial for their input on both boards.</p>
 <div class="badges"><span class="badge green">No time calibration</span><span class="badge blue">New widths · known programs</span><span class="badge purple">Lean 4.37.1</span></div>
 </header>
 <div class="kpis">
-<a href="#decisions"><span>Fastest choice · board A</span><b class="green">51 / 63</b><small>56 within 3% of the fastest median</small></a>
-<a href="#variation"><span>Mean time lost to the choice</span><b class="teal">1.64%</b><small>Worst shape cost 20.33% extra time</small></a>
-<a href="#timing"><span>Mean absolute timing error</span><b class="orange">21.23%</b><small>Below all 3,969 individual timings</small></a>
+<a href="#decisions"><span>Fastest choice · each board</span><b class="green">51 / 63</b><small>Within 3% on 56 (A) and 55 (B)</small></a>
+<a href="#variation"><span>Mean loss · board A</span><b class="teal">1.64%</b><small>Worst shape cost 20.33% extra time</small></a>
+<a href="#timing"><span>Mean timing error · board A</span><b class="orange">21.23%</b><small>Below all 3,969 individual timings</small></a>
 </div>
 <section id="decisions">
 <h2>Choose a kernel for each shape</h2>
@@ -77,6 +78,41 @@
 </div>
 <p class="muted">Each entry gives the median result and the possible range across the observed intervals. A tie for fastest counts as a win. These are logical bounds on this sample. They provide no confidence level for a future experiment.</p>
 <p id="robustNote">On board A, the finite model stays within 3% on at least 52 shapes. On seven shapes it misses 3% even in the most favorable comparison.</p>
+</section>
+<section id="shared">
+<h2>Can one choice work on both boards?</h2>
+<p>We ran the same programs on a second B300. All 189 launch descriptions and input fingerprints matched. The fastest implementation changed on <b>8 of 63</b> shapes. These two runs cannot separate card differences from changes in operating conditions.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Model results by board"><table>
+<thead><tr><th>Model score</th><th>Board A</th><th>Board B</th></tr></thead>
+<tbody><tr><td>Fastest of three</td><td>51 / 63</td><td>51 / 63</td></tr>
+<tr><td>Within 3% of fastest</td><td>56 / 63</td><td>55 / 63</td></tr>
+<tr><td>Mean extra time</td><td>1.64%</td><td>2.18%</td></tr>
+<tr><td>Worst extra time</td><td>20.33%</td><td>35.79%</td></tr>
+<tr><td>Mean absolute timing error</td><td>21.23%</td><td>22.27%</td></tr></tbody></table></div>
+<details><summary>Inspect the eight changes of winner</summary>
+<p>Each link selects the shape for that board. Expand the timing details to see all 21 trials. K is twice N throughout this test.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Winners that differed"><table>
+<thead><tr><th>M</th><th>K</th><th>Fastest on A</th><th>Fastest on B</th></tr></thead>
+<tbody>
+<tr><td>128</td><td>24,576</td><td><a href="?board=A&amp;m=128&amp;k=24576#decisions">Axis</a></td><td><a href="?board=B&amp;m=128&amp;k=24576#decisions">Block</a></td></tr>
+<tr><td>512</td><td>10,240</td><td><a href="?board=A&amp;m=512&amp;k=10240#decisions">MX</a></td><td><a href="?board=B&amp;m=512&amp;k=10240#decisions">Axis</a></td></tr>
+<tr><td>1,024</td><td>9,216</td><td><a href="?board=A&amp;m=1024&amp;k=9216#decisions">MX</a></td><td><a href="?board=B&amp;m=1024&amp;k=9216#decisions">Axis</a></td></tr>
+<tr><td>2,048</td><td>14,336</td><td><a href="?board=A&amp;m=2048&amp;k=14336#decisions">MX</a></td><td><a href="?board=B&amp;m=2048&amp;k=14336#decisions">Axis</a></td></tr>
+<tr><td>4,096</td><td>10,240</td><td><a href="?board=A&amp;m=4096&amp;k=10240#decisions">MX</a></td><td><a href="?board=B&amp;m=4096&amp;k=10240#decisions">Axis</a></td></tr>
+<tr><td>4,096</td><td>12,288</td><td><a href="?board=A&amp;m=4096&amp;k=12288#decisions">MX</a></td><td><a href="?board=B&amp;m=4096&amp;k=12288#decisions">Axis</a></td></tr>
+<tr><td>6,144</td><td>10,240</td><td><a href="?board=A&amp;m=6144&amp;k=10240#decisions">Axis</a></td><td><a href="?board=B&amp;m=6144&amp;k=10240#decisions">MX</a></td></tr>
+<tr><td>8,192</td><td>10,240</td><td><a href="?board=A&amp;m=8192&amp;k=10240#decisions">MX</a></td><td><a href="?board=B&amp;m=8192&amp;k=10240#decisions">Axis</a></td></tr>
+</tbody></table></div></details>
+<h3>Best possible choice after seeing both runs</h3>
+<p>Allow a separate choice for every shape, but require it to work on both boards. Even with both sets of medians in hand, a selector must lose at least <b>2.62%</b> on one of them. The hardest shape multiplies 1,024 × 9,216 by 9,216 × 4,608.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Medians in microseconds for the limiting case"><table>
+<thead><tr><th>Implementation</th><th>Board A</th><th>Board B</th><th>Larger loss</th></tr></thead><tbody>
+<tr><td>FlashInfer MX</td><td class="green">39.552 µs</td><td>40.160 µs</td><td>2.62%</td></tr>
+<tr><td>vLLM axis</td><td>41.504 µs</td><td class="green">39.136 µs</td><td>4.94%</td></tr>
+<tr><td>vLLM block</td><td>45.281 µs</td><td>43.104 µs</td><td>14.48%</td></tr>
+</tbody></table></div>
+<p>MX wins on A and loses 1.024 µs on B. Dividing by 39.136 µs gives <b>32/1,223</b>. Every other shape admits a shared choice that does at least as well. <a href="?board=A&amp;m=1024&amp;k=9216#decisions">See the trials on A</a> or <a href="?board=B&amp;m=1024&amp;k=9216#decisions">inspect B</a>.</p>
+<p class="note"><b>What if times vary independently?</b> Across the observed ranges, the best attainable worst loss rises to <b>6.84%</b>. On B, MX can take 40.993 µs while the axis kernel takes 38.368 µs. Lean checks both limits and the choices available on all 63 shapes. This comparison uses measurements in hindsight. The simulator receives none of them.</p>
 </section>
 <section id="timing">
 <h2>How wrong were the individual clocks?</h2>
@@ -121,8 +157,8 @@
 </section>
 <section id="protocol">
 <h2>What the measurements mean</h2>
-<p>Each shape uses the same synthetic FP8 integer matrices and unit scales across FlashInfer MX, vLLM axis scaling and vLLM block scaling. We verified all <b>5,272,043,520</b> BF16 values against FP32 computation rounded once to BF16 on board A. The three scale layouts can represent different functions with other inputs.</p>
-<p>Every accepted graph contained exactly one kernel matching the launch plan. We discarded three warmups and kept 21 activity durations per call. The times exclude preparation and host dispatch. We published the scores we would use and the predicted durations before testing board A. The choice comparison covers three implementations. It cannot certify global kernel optimality.</p>
+<p>Each shape uses the same synthetic FP8 integer matrices and unit scales across FlashInfer MX, vLLM axis scaling and vLLM block scaling. We verified all <b>5,272,043,520</b> BF16 values against FP32 computation rounded once to BF16 on each board. The three scale layouts can represent different functions with other inputs.</p>
+<p>Every accepted graph contained exactly one kernel matching the launch plan. We discarded three warmups and kept 21 activity durations per call. The times exclude preparation and host dispatch. We published the scores we would use and the predicted durations before testing either board. The choice comparison covers three implementations. It cannot certify global kernel optimality.</p>
 <p><a href="#rectangle">Explore a second test with 126 new shapes ↘</a> We varied N and K separately and compared a first call after a 256 MiB update with an immediate repeat.</p>
 </section>
 <section id="rectangle">
