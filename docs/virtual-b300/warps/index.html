@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="matrix.css">
 <script type="module" src="pairs.mjs"></script>
+<script type="module" src="labels.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#overview">Skip to results</a>
@@ -30,13 +31,13 @@
 <header class="hero" id="overview">
 <div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Warp scheduling</div>
 <h1>Which warps share a multiply unit?</h1>
-<p>On board A, warps 0 and 1 each executed 320 packed multiplies in a combined span of 649 ticks. A shared unit serving one operation every two ticks would need at least 1,280. Now repeat the comparison for all 496 pairs in a block.</p>
+<p>On board A, warps 0 and 1 each executed 320 packed multiplies in a combined span of 649 ticks. A shared unit serving one operation every two ticks would need at least 1,280. We tested all 496 pairs on two B300s. The 496 majority votes agreed on both boards.</p>
 <div class="badges"><span class="badge green">B300 measurements</span><span class="badge blue">Predictions locked before testing</span><span class="badge purple">Conditional proof in Lean</span></div>
 </header>
 <div class="kpis">
 <a href="#deduce"><span>Minimum exclusions</span><b class="teal">90</b><small>Four units with unrestricted group sizes</small></a>
-<a href="#explore"><span>Board A · exact error limit</span><b class="blue">303 <i>ticks per endpoint</i></b><small>At 304 ticks a second grouping fits</small></a>
-<a href="#score"><span>Board A · unseen pair timings</span><b class="orange">27.04% <i>mean error</i></b><small>All 205,128 spans took longer than predicted</small></a>
+<a href="#explore"><span>Board A · common grouping</span><b class="blue">303 <i>ticks per endpoint</i></b><small>Board B tolerates 304 ticks</small></a>
+<a href="#score"><span>Board A · unseen pair timings</span><b class="orange">27.04% <i>mean error</i></b><small>Board B · 27.18% mean error</small></a>
 </div>
 <section id="explore">
 <h2>Read the evidence for each pair</h2>
@@ -97,19 +98,56 @@
 </section>
 <section id="score">
 <h2>Correct grouping still leaves a timing problem</h2>
-<p>The separate vote predicts a conflict if at least one warp takes more than 2<i>n</i> ticks between its own clock reads. For each pair we take the majority over 444 blocks. We also tested a point prediction for the whole block. With <i>m</i> warps on the busiest unit, immediate service in the assumed order predicts 2<i>nm</i> + <i>m</i> − 1 ticks.</p>
+<p>In a separate vote, we infer a conflict if at least one warp takes more than 2<i>n</i> ticks between its own clock reads. For each pair we take the majority over 444 blocks. We also tested a point prediction for the whole block. With <i>m</i> warps on the busiest unit, immediate service in the assumed order predicts 2<i>nm</i> + <i>m</i> − 1 ticks.</p>
 <div class="scroll" id="scoreboard"></div>
 <p id="voteDetail"></p>
-<p class="muted">A vote error is one wrong block classification. Mean error is the mean absolute percentage error of the point prediction against the measured outer span. The 34 earlier pairs informed the hypothesis. The other 462 pairs were new. Each triple ran at 192 multiplies per warp. Other masks used 64, 192 and 320.</p>
+<div id="labelReport"></div>
+<p class="muted">A vote error is one wrong block classification. Mean error is the mean absolute percentage error of the point prediction against the measured outer span. The 34 earlier pairs informed the hypothesis. We withheld the other 462 pairs from the original study. Both boards ran the same test plan. Each triple ran at 192 multiplies per warp. Other masks used 64, 192 and 320.</p>
 </section>
 <section id="scope">
-<h2>Does every SM give the same evidence?</h2>
-<div id="labelReport"></div>
-<p>This inference pools observations across SMs. It assumes the same assignment by warp ID for these blocks. The test covers 32-warp blocks of packed multiplies with all lanes active in each selected warp. Unknown start delays, issue spacing, warp assignment, preemption and clock semantics limit what transfers to other instructions. A fixed physical wiring diagram and a universal progress guarantee remain open.</p>
+<h2>Do the four groups appear on every SM?</h2>
+<p><b>Yes, under the stated issue rule.</b> We repeated the inference separately for each of 148 SMs on each B300. All 296 independent answers group warp IDs by their remainder modulo four. Each answer uses just that SM’s 1,488 pair measurements. The analysis allows the assignment to differ between SMs.</p>
+<p>With zero endpoint error, 118 SMs on A and 129 on B gave all 90 originally selected exclusions. Only 95 on A and 98 on B gave all 384 possible exclusions. No SM ruled out any pair inside a proposed group.</p>
+<p>Missing one of the original 90 comparisons need not prevent identification. The other pairs can still force the same answer. The proof can use different pairs on different SMs.</p>
+<div class="card">
+<div id="singleLoading" role="status">Checking each SM’s assignments and alternatives…</div>
+<div id="smDemo" hidden>
+<div class="controls">
+<label>Board<select id="smBoard"><option>A</option><option>B</option></select></label>
+<label>Warps per unit<select id="smSize"><option value="0">Any number</option><option value="1">Exactly eight</option></select></label>
+<label>Inspect<select id="smid"></select></label>
+</div>
+<h3 id="smCount" role="status"></h3>
+<p class="muted">Each bar shows the largest endpoint error in ticks that still forces one grouping on that SM. Select a bar or use the arrow keys.</p>
+<div class="smAxes">
+<div class="smGrid">
+<span class="smY" style="bottom:0%">0</span><span class="smY" style="bottom:25%">80</span><span class="smY" style="bottom:50%">160</span><span class="smY" style="bottom:75%">240</span><span class="smY" style="bottom:100%">320</span>
+<div id="evidence" role="group" aria-label="Select an SM by ID"></div>
+<div id="checkLine"></div>
+</div>
+<div class="smX"><span>SM 0</span><span>SM 49</span><span>SM 98</span><span>SM 147</span></div>
+</div>
+<div class="marks"><span><i class="deny"></i>Unique</span><span><i class="fade"></i>Ambiguous</span><span><i style="background:white"></i>Selected SM</span></div>
+<div class="knob"><label for="tolerance">Endpoint error</label><input id="tolerance" type="range" min="0" max="320" step="1" value="0"><output id="smTicks" for="tolerance"></output></div>
+<div id="smActions"><button id="goFirst"></button><button id="goLast"></button><button id="useLimit"></button><button id="relax"></button></div>
+<div id="singleResult" aria-live="polite"><p id="individual"></p><div id="alternate"></div></div>
+</div>
+</div>
+<p>Without a size constraint, the weakest SM still determines its grouping at <b>57 ticks on A</b> and <b>60 on B</b>. Assuming eight IDs per unit raises the two limits to 95 and 94. Our original board-wide calculation instead requires a common mapping across SMs. It can use a strong reading anywhere on the board and tolerates 303 or 304 ticks.</p>
+<p>For each SM, Lean checked a four-way search tree and a different valid assignment one tick beyond the limit. The browser checks the same thresholds by trying every allowed grouping up to unit names. The tolerance is hypothetical. The actual endpoint error remains unknown.</p>
+<h3>How many readings can we discard?</h3>
+<p>Return to a common grouping within each board. Delete any pair readings, allowing the choice of which ones to remove to depend on their values. The table shows the <b>fewest deletions that admit another grouping</b> out of 220,224 readings per board. At zero assumed error, even discarding 2,046 carefully chosen readings preserves the answer on both boards.</p>
+<div class="scroll"><table><thead><tr><th>Ticks per endpoint</th><th>A · any size</th><th>B · any size</th><th>A · eight IDs</th><th>B · eight IDs</th></tr></thead><tbody>
+<tr><td>0</td><td>2,084</td><td>2,047</td><td>3,583</td><td>3,527</td></tr>
+<tr><td>160</td><td>479</td><td>453</td><td>915</td><td>894</td></tr>
+</tbody></table></div>
+<p class="muted">The deletion calculation permits removing measurements. An undetected change to a measurement can introduce a false exclusion. The experiments cover full-warp packed multiplies in 32-warp blocks. Physical wiring, other instruction families and progress under arbitrary contention remain open.</p>
+<div class="downloads"><div><a href="warp-labels.zip" download>Individual SM records, proofs and replay ↓</a><p>Run one Lean check for SM 144 or replace <code>--one A 144</code> with <code>--lean</code> for all 296.</p><code>python3 -BS sm.py --one A 144</code></div>
+<div><a href="labels.json" download>All 592 thresholds and alternatives ↓</a><p>To verify the separate deletion counts, use the same extracted archive.</p><code>python3 -BS sm.py --deletions</code></div></div>
 </section>
 <section id="arrival">
 <h2>Can one warp finish before the other arrives?</h2>
-<p>In 398,973 of 976,060 multi-warp blocks on board A, one closing timestamp came before another opening timestamp. Those two readings alone cannot tell us whether the second warp arrived at the barrier late or waited a long time after it.</p>
+<p>One closing timestamp came before another opening timestamp in 398,973 multi-warp blocks on A and 404,242 on B, out of 976,060 per board. Those two readings alone cannot tell us whether the second warp arrived at the barrier late or waited a long time after it.</p>
 <div class="note"><b>The new test records both sides of the barrier.</b> Delay one of two active warps by 512 packed multiplies. Read the clock just before the barrier and at both ends of a 192-multiply body. Swap the delayed warp, then remove the delay. Keep every reading across 128 pairs.</div>
 <p>One program exchanges thread IDs. In its compiled instructions the write comes before the optional delay. A second program exchanges a word derived from the arrival clock. Its shared write must come after that reading. The two programs distinguish early data availability from the timing of the last arrival.</p>
 <div class="scroll"><table><thead><tr><th>After the barrier</th><th>Always wait</th><th>Never wait</th><th>Wait on an extra instruction</th><th>Wait only for a peer read</th></tr></thead><tbody>
