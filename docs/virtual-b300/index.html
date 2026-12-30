@@ -35,9 +35,11 @@
   <link rel="stylesheet" href="placement.css">
   <link rel="stylesheet" href="packing.css">
   <link rel="stylesheet" href="issue-lab.css">
+  <link rel="stylesheet" href="progress.css">
   <script type="module" src="placement-ui.mjs"></script>
   <script type="module" src="packing-ui.mjs"></script>
   <script type="module" src="issue-ui.mjs"></script>
+  <script type="module" src="progress-ui.mjs"></script>
   <link rel="stylesheet" href="admission.css">
   <script type="module" src="admission-ui.mjs"></script>
   <link rel="stylesheet" href="flow.css">
@@ -82,6 +84,7 @@
     <a href="#response">One delay, two sizes</a>
     <a href="#writes">Eight stores, one sector</a>
     <a href="#tickets">Six remaining tiles</a>
+    <a href="#progress">Who is still waiting?</a>
     <a href="#tensor">Waiting for FP8 tiles</a>
     <a href="#pair">Two blocks, one tile</a>
     <a href="#multicast">When reuse costs time</a>
@@ -601,6 +604,63 @@
           <p>The <a href="SoftRun.lean">address checker</a> compares every active lane in these two programs with the <a href="https://github.com/flashinfer-ai/flashinfer/blob/63fc08d161e2e1fc0627d95c28ddc8fcd6ff60bd/csrc/cake_blackwell_softmax_cached_cluster.cu#L600-L635">kernel’s exchange protocol</a>. In the last block of a 7,168-element row only four of eight warps transfer global data. All eight still join the barrier.</p>
           <p>The virtual chip reserves two independent groups of 16 receive banks per SM. A 64-byte message occupies one group for one tick. Messages queue in grant order. A first check can succeed or sleep until the next successful check. Further retries, transport timing and physical placement remain assumptions. Download the <a href="exchange-replay.zip" download>CPU replay</a> to check every issue time against a second implementation.</p>
         </details>
+        <h3 class="chip-sub" id="progress">Who is still waiting?</h3>
+        <p>In the four-block softmax, each block sends one packet to every destination. Block 0 can resume only after its own arrival and all four packets. Try making the last sender wait for block 0 to resume before delivering its packet. Now each side needs the other to go first.</p>
+        <div class="lab pg-lab" aria-labelledby="pgTitle">
+          <div class="labhead"><h3 id="pgTitle">Break one dependency</h3><span class="live" id="pgState" role="status">Reading the paths…</span></div>
+          <div class="pack-controls">
+            <label>Blocks in one cluster<select id="pgK"><option value="4">Four · 7,168 columns</option><option value="2">Two · 4,096 columns</option></select></label>
+            <label>Last sender’s packet<select id="pgHold"><option value="-1">Deliver normally</option><option value="0" selected>Hold for block 0</option><option value="1">Hold for block 1</option><option value="2">Hold for block 2</option><option value="3">Hold for block 3</option></select></label>
+            <label>Choose a ready event<select id="pgOrder"><option value="fifo">Oldest first</option><option value="lifo">Newest first</option><option value="random">Random</option></select></label>
+          </div>
+          <div class="pg-cycle" id="pgChain" aria-label="Order of prerequisites"></div>
+          <div class="pg-pair"><span>Events completed <output id="pgDone"></output></span><span>Still waiting <output id="pgLeft"></output></span></div>
+          <div id="pgRows" class="pg-rows"></div>
+          <p class="pg-key">Instructions issued per block. Stripes show instructions left waiting.</p>
+          <p class="pg-explain" id="pgNote" aria-live="polite"></p>
+          <div class="shortcut" id="pgButtons">
+            <button type="button" id="pgFree">Deliver normally</button>
+            <button type="button" id="pgFirst">Hold for block 0</button>
+            <button type="button" id="pgTail">Hold for last block</button>
+            <button type="button" id="pgNext">Shuffle the order</button>
+          </div>
+        </div>
+        <p>Lean proves exactly which events remain under every legal issue order for this test. One packet and one publication stay pending. In a four-block cluster, each of block 0’s eight warps leaves 67 instructions unfinished, for <b>538 events</b> in all. The last block has four shorter paths, so holding its packet leaves <b>470</b>. In a two-block cluster the count is <b>570</b>. Holding a packet this way is a deliberate fault in the simulation.</p>
+        <p>Restore normal delivery. Every admitted cluster now finishes under any ready-event order, even if several clusters share delivery queues. This result assumes the sends can enqueue without waiting for receipt and that queued work eventually runs.</p>
+        <div class="lab pg-lab" aria-labelledby="pgAdmission">
+          <div class="labhead"><h3 id="pgAdmission">Can every block get a slot?</h3><span class="live">Admission model</span></div>
+          <p class="pg-key">Suppose each block holds one slot until its whole cluster is present. Compare two ways of admitting blocks one at a time.</p>
+          <div class="pack-controls">
+            <label>Clusters<select id="pgGroups"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
+            <label>Blocks per cluster<select id="pgWidth"><option>2</option><option>3</option><option selected>4</option><option>8</option></select></label>
+            <label>Block slots · <output id="pgC">4</output><input id="pgSlots" type="range" min="1" max="8" value="4" step="1"></label>
+          </div>
+          <div id="pgGallery" class="pg-gallery"></div>
+          <p class="pg-key">Each row shows a cluster, just before the first release or when no block can move. A filled square occupies a slot.</p>
+          <p class="pg-explain" id="pgSpace" aria-live="polite"></p>
+          <div class="shortcut">
+            <button type="button" id="pgMin">One cluster fits</button>
+            <button type="button" id="pgBad">Last unsafe capacity</button>
+            <button type="button" id="pgGood">First safe capacity</button>
+          </div>
+        </div>
+        <p>With <i>m</i> clusters of <i>k</i> blocks, an individual admission policy can fill <i>m</i>(<i>k</i> − 1) slots while leaving every cluster one block short. <a href="ClusterAdmission.lean">Lean proves</a> that one additional slot guarantees completion under every admission order. Whole-cluster admission needs only <i>k</i> slots in this pool.</p>
+        <p><a href="https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-host-programming.html">CUDA guarantees</a> that the blocks of a cluster execute together on one GPU processing cluster (GPC). The individual admission experiment removes that guarantee. A slot here means room for one block. It has no fixed conversion to SMs.</p>
+        <details>
+          <summary>Which 76 of the 86 launches have progress proofs?</summary>
+          <div class="tablewrap"><table>
+            <thead><tr><th>Fixed paths</th><th>Launches</th><th>Instructions</th><th>Other events</th></tr></thead>
+            <tbody>
+              <tr><td>Independent blocks</td><td>73</td><td>83,509,888</td><td>41,524</td></tr>
+              <tr><td>Cluster softmax</td><td>2</td><td>551,552</td><td>1,888</td></tr>
+              <tr><td>Radix top-k</td><td>1</td><td>514,006</td><td>484</td></tr>
+            </tbody>
+          </table></div>
+          <p>The 73 launches have 37,992 blocks. Within each block, all warps owe the same number of full-block barrier rounds. That condition is necessary and sufficient when the only waits are these barriers. For top-k, one block has 19 rounds and 31 have 15 each. All 512 warps also wait on a copy published by warp 0 of their own block. In the two softmax programs we count releases, joins, packet deliveries and publications separately.</p>
+          <p>The 84,619,342 events describe untimed work. Many events can share one cycle. A finite dependency graph with conjunctive waits stalls exactly when a nonempty set of events each needs another member of that set. The proof assumes the projected paths and eventual service of ready work. It leaves ten tensor and cooperative launches outside this check. The extraction scripts are included for inspection.</p>
+          <p><a href="BarrierGrid.lean">The deadline proof</a> shows why the progress result cannot predict physical time. With no upper bound on the delay between events, any positive-length run can exceed any proposed deadline. A numerical bound on the delay gives a conditional deadline.</p>
+        </details>
+        <p class="foot"><a href="progress-replay.zip" download>Rebuild the certificates and replay 800 schedules</a> · <a href="WaitGraph.lean">Deadlock criterion</a> · <a href="Withheld.lean">Unfinished events</a> · <a href="PublishedClusters.lean">Softmax</a> · <a href="Publication.lean">Top-k</a> · <a href="BarrierOrder.lean">Full-block barriers</a></p>
         <h3 class="chip-sub" id="attention">How much work does a short attention tile waste?</h3>
         <p>Two PyTorch attention launches each issue <b>32,768 matrix instructions</b>. With 32 tokens, a head fills only a 32 × 32 corner of a 128 × 64 tile. With 128 tokens, a head fills two 128 × 64 tiles. The short launch has twice as many heads. That leaves the total issued matrix work equal even though the longer problem needs eight times as much arithmetic.</p>
         <div class="lab matrix-lab" aria-labelledby="matrixTitle">
