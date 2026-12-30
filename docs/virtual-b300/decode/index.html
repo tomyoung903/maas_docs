@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="decode.css">
 <script type="module" src="decode.mjs"></script>
+<script type="module" src="paired.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#overview">Skip to results</a>
@@ -19,6 +20,7 @@
 <div class="toc">Virtual B300</div>
 <a href="#overview">At a glance</a>
 <a href="#replay">Change the cache</a>
+<a href="#paired">One more token</a>
 <a href="#trace">Inspect a memory grant</a>
 <a href="#answers">Three different questions</a>
 <a href="#full">Rerun the kernel</a>
@@ -71,6 +73,29 @@
 <p class="muted" id="comment"></p>
 </div>
 </div>
+</section>
+<section id="paired">
+<h2>What should one more token cost?</h2>
+<p>We chose six new batch sizes for the same vLLM CUTLASS decode kernel. Each test crosses a 128-token tile boundary by one token. The question is how much extra time the kernel needs, and whether running it twice changes that answer.</p>
+<div class="note"><b>The model predicts no speedup on a repeat.</b> It gives the same time twice for all 90 inputs, even though the second call moves fewer bytes in 81 cases and more in nine. Crossing the tile boundary adds 2.994 to 3.346 µs in all 30 triples. Adding one token within a tile changes none of the 30 times.</div>
+<div class="card" id="trial">
+<div id="trialLoading">Checking 90 paired predictions…</div>
+<div id="trialLive" hidden>
+<div class="controls">
+<label>Sequences<select id="batchSize"></select></label>
+<label>Token boundary<select id="edgeSize"></select></label>
+<label>Compare<select id="dimension"><option value="ns">Kernel time · µs</option><option value="charged">HBM traffic · MiB</option><option value="dirty">Dirty bytes left · MiB</option></select></label>
+</div>
+<div class="pairKey"><span><i></i>First pass</span><span><i></i>Immediate repeat</span></div>
+<div id="forecastBars"></div>
+<p id="forecastDetail" aria-live="polite"></p>
+<p class="muted" id="forecastTotal"></p>
+</div>
+</div>
+<p>Memory traffic counts reads and evictions of dirty data. A repeat can write back results left by the first pass. Processing can hide these transfers when other instructions determine the finish time. The model starts the first pass with an empty cache. The second inherits its data, dirty sectors and replacement order. Both use 132,644,864 bytes of capacity and a fixed 2.032 GHz clock. The physical test disturbs the cache with a separate 256 MiB buffer before the first call. That cannot guarantee an empty cache.</p>
+<p>All 90 shapes use unseen batch sizes. The kernel program was already known. Each forecast must agree across the first and last cluster in two separate runs. Those two runs check a symmetry assumption about the rest of the grid. Predictions use the instruction stream and architectural rules alone.</p>
+<div class="downloads"><div><a href="decode-predictions.zip" download>Predictions and Lean simulator ↓</a><p>Check the frozen prediction files with Python. Add <code>--lean</code> for a sample replay or <code>--all</code> to rebuild both reference clusters for all 90 shapes.</p><code>python3 -BS verify.py</code></div>
+<div><a href="paired.json" download>All 180 predicted durations ↓</a><p>Includes cache traffic, outstanding dirty bytes and the prediction archive digest.</p><p class="muted" id="sealName"></p></div></div>
 </section>
 <section id="trace">
 <h2>Inspect a memory grant</h2>
