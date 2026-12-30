@@ -12,8 +12,10 @@ async function show(){
  const req=await fetch(new URL('rectangle-results.json',import.meta.url))
  if(!req.ok)throw Error('HTTP '+req.status)
  const d=await req.json(),s=d.shapes,stats=validate(d)
- for(const board of Object.keys(stats))$('board').add(new Option('Board '+board,board))
- $('board').parentElement.hidden=Object.keys(stats).length===1
+ for(const id of ['board','device']){
+   for(const board of Object.keys(stats))$(id).add(new Option('Board '+board,board))
+   $(id).parentElement.hidden=Object.keys(stats).length===1
+ }
  const active=()=>stats[$('board').value],data=()=>d.boards[$('board').value]
  for(const [k,v]of Object.entries(method))$('method').add(new Option(v,k))
  $('method').value='panel'
@@ -118,7 +120,7 @@ async function show(){
      row('Modeled bytes · all requests',...x.map(fmt)),
      row('Modeled warp instructions · all requests',...keys.map(q=>fmt(q.grants[2]))),
      row('On-chip model · one block',...keys.map(q=>us(q.clock[0])+' µs')),
-     row('Measured · conservative pair','<b class="orange">'+us(a)+' µs</b>','<b class="teal">'+us(b)+' µs</b>')
+     row('Board '+$('board').value+' · conservative pair','<b class="orange">'+us(a)+' µs</b>','<b class="teal">'+us(b)+' µs</b>')
    ].join('')
    txt('floor',e>0?'Error floor on one shape ≈ '+pc(100*e):'No positive error bound from this pair')
    txt('formula',e>0?'('+fmt(a)+' − '+fmt(b)+') / ('+fmt(a)+' + '+fmt(b)+') = '+pc(100*e):'The chosen observations do not establish a reversal.')
@@ -128,7 +130,7 @@ async function show(){
  $('slot').onchange=()=>{index=+$('slot').value;chart()}
  for(const k of ['method','pass'])$(k).onchange=chart
  for(const k of ['comparison','arm','criterion'])$(k).onchange=proof
- $('board').onchange=()=>{summary();chart();proof()}
+ $('board').onchange=$('device').onchange=ev=>{$('board').value=$('device').value=ev.target.value;summary();chart();proof()}
  summary();proof();options()
  $('loaded').hidden=false
  txt('status','Checked the scores and summary counts for 645 predictions, 1,290 block replays and both passes on '+(stats.B?'two boards.':'board A.'))

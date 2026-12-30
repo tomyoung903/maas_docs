@@ -23,11 +23,21 @@ assert.equal(all.length,2369)
 for(const n of [-3,0,1.5,2369,NaN])assert.throws(()=>forecast(study.groups,n))
 assert.throws(()=>forecast(study.groups,100,8,0,0))
 const plan=JSON.parse(fromZip('order-plan.json'))
+let reference=null
 for(const [board,{order:summary}]of Object.entries(study.boards)){
   const name='order-'+board
   const blob=file(name+'.bin')
   assert.deepEqual(blob,fromZip(name+'.bin'))
   const records=await inflate(blob,summary)
+  const ids = Buffer.concat(records.map(r=>r.observed))
+  if(!reference)reference=ids
+  else assert.deepEqual(ids,reference)
+  const first=study.boards[board]
+  assert.equal(first.sameFirst,true)
+  assert.equal(first.order.path.join(','),Array.from({length:66},(_,i)=>i+88).join(','))
+  assert.equal(first.order.first,study.boards.A.order.first)
+  assert.equal(first.order.next,study.boards.A.order.next)
+  assert.equal(first.order.normal,8)
   const scores=JSON.parse(fromZip(name+'-scores.json'))
   for(const [idx,r]of records.entries()){
     assert.deepEqual([r.config,r.n,r.repeat],plan.order[idx])

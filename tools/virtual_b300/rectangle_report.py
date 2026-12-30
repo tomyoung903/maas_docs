@@ -115,7 +115,14 @@ def report(boards):
     for label,q in zip(['longer','shorter'],vals[:2]):
         data=json.loads(re.search('def '+label+r' := (\[[^\]]*\])',lean).group(1))
         assert data==limits.features(q,1)['aggregate']
-    assert vals[-1][1]['median']==[26144,20672,9,77]
+    for side,record in out['boards'].items():
+        comparison=record['limits']['check']
+        assert comparison[:2]==vals[:2]
+        for k,proof in zip(('median','all'),('measured' if side=='A'else'measuredB','all'+side)):
+            a,b,u,v=comparison[-1][1][k]
+            statement=lean.split('theorem '+proof+' (',1)[1].split(':= by',1)[0]
+            assert f'(x : {a} ≤ a) (y : b ≤ {b})' in statement
+            assert f'{u}*d ≤ {v}*e' in statement
     return out
 
 def lean():
