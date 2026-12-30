@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 benchmarks · Kernel timing and held-out tests</title>
+<meta name="description" content="Compare an uncalibrated Lean GPU simulator with 13,153 B300 timings. Inspect individual PyTorch, FlashInfer and vLLM inputs and a held-out test on unseen grids.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="bench.css">
+<script type="module" src="bench.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to results</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">Executive summary</a>
+<a href="#model">B300 chip model</a>
+<a href="#splits">Evaluation sets</a>
+<a href="#scatter">Predicted vs measured</a>
+<a href="#operators">Per-operator results</a>
+<a href="#heldout">Held-out grids</a>
+<a href="#challenge">Unseen operators</a>
+<a href="#lean">Lean proofs and limits</a>
+<a href="#reproduce">Data and replay</a>
+<div class="aside"><a href="../#chip">Open simulator ↗</a><a href="../#rules">Read the step rule ↗</a><a href="../../neon-virtual-b300/">Neon’s results ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Benchmark report</div>
+<h1>Virtual B300 <span>·</span> Kernel timing</h1>
+<p>How well do instruction-level rules predict a real B300? Compare the virtual clock with individual GPU trials, from one elementwise addition to multi-stage attention.</p>
+<div class="badges"><span class="badge green">No fitted timing parameters</span><span class="badge blue">One NVIDIA B300</span><span class="badge purple">Lean 4.37.1</span><span class="badge teal">PyTorch · FlashInfer · vLLM</span></div>
+</header>
+<section aria-labelledby="summary">
+<h2 id="summary">Executive summary</h2>
+<div class="kpis">
+<a href="#scatter" data-set="primary"><span>Primary suite · MAPE</span><b class="orange">55.80%</b><small>30 operators · 53 inputs</small></a>
+<a href="#scatter" data-set="all"><span>Expanded suite · MAPE</span><b class="orange">54.41%</b><small>44 operators · 82 inputs</small></a>
+<a href="#scatter" data-set="strict"><span>Held-out grids · MAPE</span><b class="purple">44.60%</b><small>4 known operators · 76 new grids</small></a>
+<a href="#splits"><span>Distinct measured inputs</span><b>473</b><small>13,153 trials after deduplication</small></a>
+<a href="#heldout"><span>Within 10% on new grids</span><b>7 <i>/ 76</i></b><small>69 predictions finish early</small></a>
+<a href="#challenge"><span>Unseen-operator test</span><b class="blue">560 <i>inputs</i></b><small id="freshStatus">35 operators · predictions frozen</small></a>
+</div>
+<p class="lead"><strong>The simulator usually finishes too early.</strong> On the expanded suite, 76 of 82 predictions fall below the measured median. For <a href="#scatter" data-case="m15">PyTorch add at 32 × 4,096</a>, it predicts 127 ns. The B300 took 1,248 ns.</p>
+<p class="note"><strong>Which score tests generalization?</strong> The 44.60% result uses unseen launch grids for programs we already knew. We also froze a separate test of 35 new operators. Those forecasts stay out of all measured scores until verified on hardware. <a href="#heldout">See how the split works ↓</a></p>
+<div class="actions"><a class="primary" href="#scatter">Explore the timings ↓</a><a href="../#chip">Run the simulator ↗</a><a href="measurements.json" download>Download samples ↓</a></div>
+<p id="error" class="warning" role="alert" hidden></p>
+<noscript><p>Enable JavaScript to filter the plot and tables. The score summary and downloads work without it.</p></noscript>
+</section>
+<section id="model">
+<h2>1. B300 chip model</h2>
+<p>A kernel’s compiled instructions, control bits and launch geometry determine which warps are ready. The simulator advances to an issue, dependency release, barrier or memory event. It accumulates integer ticks, then converts the result to nanoseconds. Measured durations enter only when computing the error.</p>
+<div class="scroll"><table class="params">
+<thead><tr><th>Input</th><th>Value used</th><th>Evidence and limits</th></tr></thead>
+<tbody>
+<tr><th>Device</th><td>148 SMs · CC 10.3</td><td>Device properties from the test card. Block occupancy depends on the program.</td></tr>
+<tr><th>Core clock</th><td>2,032 MHz</td><td>Reported frequency. Each simulated tick lasts 125 / 254 ns. Real frequency can vary.</td></tr>
+<tr><th>Memory link</th><td>7,680 bits · 3,996 MHz</td><td>Two transfers per clock give a nominal 7.67232 TB/s. Sustained throughput can be lower.</td></tr>
+<tr><th>Issue</th><td>4 ports per SM</td><td>Model assumption. A warp is assigned to a port by its index modulo four in ordinary launches.</td></tr>
+<tr><th>Resource occupancy</th><td>1–8 ticks for ordinary paths</td><td>Shared instruction-class hypotheses. Compiler stall fields are separate. Tensor operations use their own rules.</td></tr>
+<tr><th>Placement</th><td>Cyclic blocks in waves</td><td>Ordinary blocks fill SMs in order. Paired and clustered kernels have <a href="../#placement">separate placement constraints</a>.</td></tr>
+</tbody></table></div>
+<div class="two"><div class="card"><h3 class="blue">Stream · primary rule</h3><p>Charge every modeled global request against one shared off-chip interface. A cache hit can make this assumption too expensive.</p></div>
+<div class="card"><h3 class="teal">Local · comparison</h3><p>Keep dependencies and issue costs, but remove off-chip transfer charges. Both rules can miss in the same direction. We never pick the closer one per input.</p></div></div>
+<p class="muted">Both modes use the same program description. No regression, kernel-specific time multiplier or correction fitted to a microbenchmark enters either clock. <a href="../#rules">Step through a warp ↗</a></p>
+</section>
+<section id="splits">
+<h2>2. Evaluation sets</h2>
+<p>Each input gets one vote. Its reference time is the median of repeated GPU activity measurements. Select a row to show the corresponding inputs on the plot.</p>
+<div class="eq"><b>MAPE</b> = mean of | predicted time − measured median | / measured median × 100%</div>
+<div class="scroll"><table id="scoreboard"><thead><tr><th>Set</th><th>Ops</th><th>Inputs</th><th>Trials</th><th>Stream</th><th>Local</th><th>Within 10%</th></tr></thead>
+<tbody>
+<tr><th><a href="#scatter" data-set="primary">Primary</a></th><td>30</td><td>53</td><td>1,113</td><td>55.80%</td><td>57.92%</td><td>3</td></tr>
+<tr><th><a href="#scatter" data-set="all">Expanded</a></th><td>44</td><td>82</td><td>1,982</td><td>54.41%</td><td>58.11%</td><td>5</td></tr>
+<tr><th><a href="#scatter" data-set="grid">Earlier grid study</a></th><td>4</td><td>289</td><td>6,909</td><td>30.34%</td><td>52.79%</td><td>40</td></tr>
+<tr><th><a href="#scatter" data-set="fresh">All precommitted shapes</a></th><td>4</td><td>108</td><td>4,428</td><td>36.59%</td><td>54.70%</td><td>15</td></tr>
+<tr><th><a href="#scatter" data-set="repeat">Previously seen grids</a></th><td>4</td><td>32</td><td>1,312</td><td>17.56%</td><td>42.66%</td><td>8</td></tr>
+<tr class="focus"><th><a href="#scatter" data-set="strict">Unseen grids</a></th><td>4</td><td>76</td><td>3,116</td><td>44.60%</td><td>59.77%</td><td>7</td></tr>
+</tbody></table></div>
+<p class="muted">The expanded suite includes the primary suite. Six inputs also appear in the earlier grid study with the same raw trials. Counting each library operation and shape once gives 82 + 289 − 6 + 108 = 473. We keep the scores separate because the suites answer different questions.</p>
+</section>
+<section id="scatter">
+<h2>3. Predicted vs measured</h2>
+<p>Each point represents one input. Both axes use logarithmic time scales. Points below the diagonal finish early in the simulator. Select a point or use the input list to inspect a run.</p>
+<div class="card explorer">
+<div class="controls">
+<label>Evaluation set<select id="cohort">
+<option value="all">Expanded · 82</option><option value="primary">Primary · 53</option><option value="strict">Unseen grids · 76</option><option value="fresh">Precommitted shapes · 108</option><option value="repeat">Reused grids · 32</option><option value="grid">Earlier grid study · 289</option></select></label>
+<label>Memory rule<select id="mode"><option value="stream">Stream</option><option value="local">Local</option></select></label>
+<label>Library<select id="library"><option>All</option><option>PyTorch</option><option>FlashInfer</option><option>vLLM</option></select></label>
+<label class="search">Find an operator<input type="search" placeholder="Try RMSNorm or GELU" id="search" autocomplete="off"></label>
+<button id="reset" type="button">Reset</button>
+</div>
+<div id="summaryBar" class="stats" role="status">Preparing measured samples…</div>
+<div class="plotarea">
+<div class="plotcell">
+<div class="legend" id="legend"></div>
+<div id="plot"></div>
+</div>
+<div class="detail">
+<label class="pick">Inspect an input<select id="choice" aria-label="Inspect an input"></select></label>
+<div id="inspection" aria-live="polite"></div>
+</div>
+</div>
+<div class="actions"><button type="button" id="save">Export filtered CSV ↓</button><a href="#operators">Compare operators ↓</a><span class="muted">Each CSV row includes both predictions and the trial list.</span></div>
+</div>
+</section>
+<section id="operators">
+<h2>4. Per-operator results</h2>
+<p id="tablecaption">The table follows the filters in the chart. Click a header to sort and an operator to display its inputs. All durations are in microseconds.</p>
+<div class="scroll"><table id="ranking" aria-describedby="tablecaption">
+<thead><tr><th><button data-sort="name">Operator</button></th><th><button data-sort="lib">Library</button></th><th><button data-sort="n">Inputs</button></th><th><button data-sort="med">Median GPU</button></th><th><button data-sort="pred">Median model</button></th><th><button data-sort="mape">MAPE</button></th><th><button data-sort="worst">Worst error</button></th></tr></thead><tbody id="rankingRows"></tbody></table></div>
+<details id="each"><summary>All inputs in the active set</summary><div class="scroll"><table><thead><tr><th>Input</th><th>Trials</th><th>GPU µs</th><th>Model µs</th><th>Signed error</th></tr></thead><tbody id="caseRows"></tbody></table></div></details>
+</section>
+<section id="heldout">
+<h2>5. Held-out grids</h2>
+<p>All 108 shapes were new combinations of rows and width. The same kernel can still launch exactly the same grid for two different shapes. For these vectorized BF16 kernels, a block processes 1,024 elements.</p>
+<div class="card">
+<h3>Which inputs were genuinely new?</h3>
+<div class="split"><a href="#scatter" data-set="strict">76 unseen</a><a href="#scatter" data-set="repeat">32 reused</a></div>
+<p>Thirty grid sizes had already appeared for the same program in the 289-input study. A separate cache experiment exposed two more at 24,576 blocks, one multiply and one tanh GELU. The stricter test removes all 32.</p>
+<div class="scroll"><table><thead><tr><th>PyTorch BF16</th><th>Unseen grids</th><th>Trials</th><th>Stream MAPE</th><th>Local MAPE</th><th>Within 10%</th></tr></thead><tbody id="strictOps"></tbody></table></div>
+</div>
+<p class="note">The stream rule misses by <b>44.60%</b> on unseen grids and <b>17.56%</b> on reused grids. The input sizes differ too, so the gap alone cannot tell us why the new set is harder.</p>
+<p class="muted">Predictions were recorded on 29 December 2026 at 21:29:30 Singapore time, 16 seconds before run start by the recorded timestamps. The stricter overlap audit came later. It uses only program identity and grid size. <a href="../full-grid.zip" download>Inspect the original commitment and timings ↓</a></p>
+</section>
+<section id="challenge">
+<h2>6. Unseen operators</h2>
+<div class="warning" id="challengeStatus"><strong>Predictions frozen · measurements pending.</strong> The 560 inputs below have no score yet. The forecasts were committed on 30 December 2026 at 17:38:06 Singapore time.</div>
+<p>We screened 63 more PyTorch operators using compiler output alone. Thirty-five have an eligible full-tile path. Their binary symbols are absent from our 73 earlier kernel symbols. Some different operators generate the same modeled work, leaving <strong>30 distinct instruction lists</strong>.</p>
+<div class="steps"><div><b>63</b> candidates</div><div><b>35</b> supported</div><div><b>16</b> shapes each</div><div><b>560</b> forecasts</div></div>
+<div class="card">
+<div class="controls"><label>New operator<select id="newOp"></select></label><label>Input shape<select id="newShape"></select></label><a href="forecasts.json" download>All predictions ↓</a></div>
+<div class="stats" id="newPrediction"></div><div id="newPath" class="muted"></div>
+<details><summary>28 excluded operators and why</summary><div id="rejected"></div></details>
+</div>
+<p>This batch tests new elementwise code. Attention, fused normalization and GEMM require different tests. The encoder treats <code>FRND</code> as a two-tick conversion in seven of the new operators. Register counts determine predicted occupancy. The GPU harness must confirm dispatch, geometry, occupancy and numerical output before admitting times.</p>
+<p>Each matching input will receive 21 timed runs after three profiled warmups. The primary score weights inputs equally. A second score weights distinct instruction lists equally. Exclusions and any second-board results will remain separate.</p>
+<details><summary>Check the forecast fingerprint</summary>
+<p>The full launch replay and a replay that reuses identical waves produced the same predictions, byte for byte. Both execute the same Lean rules. Their agreement checks wave composition.</p>
+<code class="hash">51900f1795151f13fe9f3de64fea749964f52f4157c9e3ef33b72e11624cb352</code>
+<p><a href="seal.json" download>Commitment record ↓</a> · <a href="predictions.zip" download>Simulator and exact input files ↓</a></p>
+</details>
+</section>
+<section id="lean">
+<h2>7. Lean proofs and limits</h2>
+<p>Lean proves statements about a particular transition system. Whether the B300 follows each transition is a separate empirical question. The mismatch below helps identify which assumptions to revisit.</p>
+<div class="card">
+<h3>Can a different issue order fix the error?</h3>
+<p>Consider 69 inputs whose 73 programs use ordinary blocks. Keep the current transfer rule, add no read or launch delay, and require each eligible issue port to make progress. The timing bounds exclude <strong>27 inputs across 677 trials</strong>, even if the scheduler picks a different order for each input.</p>
+<div class="steps window"><div><b class="orange">26</b> always early</div><div><b class="purple">1</b> always late</div><div><b>42</b> unresolved</div></div>
+<label class="pick">Compare a model interval with all observed times<select id="boundCase"></select></label>
+<div id="boundChart"></div><p id="boundResult"></p>
+<p class="muted">The model interval is an outer bound. A measured time inside it may still be unreachable. The distances of the 69 medians from their intervals imply at least 19.72% MAPE for order changes alone. The aggregate uses every input, including zero contributions.</p>
+</div>
+<p><b>Checked in Lean.</b> For the restricted ordinary-block machine, compatible remaining barrier counts among the warps of each block characterize completion under its stated conditions. Structural checks cover 73 programs and 93 waves. Lean proves the general timing bounds. An executable evaluation computes the numerical endpoints, which were checked separately.</p>
+<p><b>Still open.</b> Physical scheduling, cache residency, request latency, cross-block overlap and guaranteed hardware progress are unresolved. The proofs cannot certify universal kernel optimality on silicon. <a href="../#shared-read">See why one fixed delay also fails ↗</a></p>
+</section>
+<section id="reproduce">
+<h2>8. Data and replay</h2>
+<p>Use a CPU to reproduce the forecasts. All programs below run locally after extraction. None of them needs GPU access.</p>
+<div class="downloads">
+<div><a href="../b300-replay.zip" download>Expanded suite ↓</a><p>Node.js 22 · 82 inputs</p><code>node replay.mjs --score</code></div>
+<div><a href="../full-grid.zip" download>Held-out grids ↓</a><p>Python · timing and split evidence</p><code>python3 -BS grid_replay.py --score-only</code></div>
+<div><a href="predictions.zip" download>New operators ↓</a><p>Lean 4.37.1 · Linux · 560 inputs</p><code>python3 -BS check.py --full</code></div>
+<div><a href="measurements.json" download>Raw trials and predictions ↓</a><p>JSON · integer nanoseconds</p><a href="intervals.json" download>69 intervals and 93 waves ↓</a></div>
+</div>
+<p class="muted">The <a href="../">main article</a> contains the interactive machine, its assumptions and additional proof replays. This report follows the layout of <a href="../../neon-virtual-b300/">Neon’s Virtual B300</a>. Results across the two pages use different kernels and protocols.</p>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/benchmarks/"></script>
+</body>
+</html>
