@@ -34,8 +34,10 @@
   <script type="module" src="schedule-ui.mjs"></script>
   <link rel="stylesheet" href="placement.css">
   <link rel="stylesheet" href="packing.css">
+  <link rel="stylesheet" href="issue-lab.css">
   <script type="module" src="placement-ui.mjs"></script>
   <script type="module" src="packing-ui.mjs"></script>
+  <script type="module" src="issue-ui.mjs"></script>
   <link rel="stylesheet" href="admission.css">
   <script type="module" src="admission-ui.mjs"></script>
   <link rel="stylesheet" href="flow.css">
@@ -91,6 +93,7 @@
     <a href="#history">Address history</a>
     <a href="#tiles">Choosing an FP8 kernel</a>
     <a href="#packing">33 clusters or 37?</a>
+    <a href="#visibility">One tick or two?</a>
     <a href="#gap">Testing a common delay</a>
     <a href="#duels">vLLM or FlashInfer?</a>
     <a href="#four">A four-block optimum</a>
@@ -1239,6 +1242,40 @@ python3 -BS blocks_replay.py --lean</code></pre>
         <p><b>A result that survives timing variation.</b> All three rules switched from axis scaling to MXFP8 at 2,064, 2,192, 4,160, 4,400 and 6,528 rows. At each size, even the slowest recorded MXFP8 time was at least 6.29% shorter than the fastest axis time. Lean checks all possible pairings by bounding their endpoints. With one run per size and unchanged choices cancelling, the smallest total saving was 10.654 µs for cold and resident, and 9.598 µs for streaming. These are exact limits on the archived samples.</p>
         <p><b>One failure that requires a different mechanism.</b> At 8,080 rows, each of the three clocks ranks axis ahead of MXFP8. The chip favors MXFP8 in every round, with a 43.552 µs median against 45.151 µs. Any rule preserving a strict lead on all three clocks inherits this mistake. Changing the weights of the clocks cannot fix it.</p>
         <p class="foot"><a href="packing-replay.zip" download>Run on a CPU and check the Lean proofs</a> · <a href="FP8Shape.lean">Shape and service rules</a> · <a href="PackingLaw.lean">Third-task proof</a> · <a href="DecisionAudit.lean">Decision bounds</a> · <a href="packing-machine.mjs">Browser engine</a> · <a href="tiles-results.json">Recorded trials</a></p>
+        <h3 class="chip-sub" id="visibility">Can a timer see one extra tick?</h3>
+        <p>Our two decoders disagreed about <code>FMUL2</code>, which multiplies two pairs of FP32 values in parallel. One reserved its arithmetic pipe for one tick and the other for two. In the 96 archived MXFP8 simulations, changing that rule changed <strong>9,879,552 instruction records</strong>. All 96 launches finished on the same tick as before.</p>
+        <p>The reason is visible in the instruction stream. None of the 16 multiply sites writes a new scoreboard release time. Each of the arithmetic pipes used here serves multiplies from a single warp. At least two ticks separate consecutive uses. Even the last multiply has at least 351 ticks before its worker finishes. The extra tick fits in the space already there. In 8,414,236 cases the next use comes exactly two ticks later. A third tick would change the schedule.</p>
+        <p>We ran both decoders on all 508 supported sizes under all three memory rules. Among 2,463,459,501 pairs of simulated grants, exactly 207,519,744 differed. Only completion and local service end changed. The issue order, issue times, next-ready times and all 1,524 finish ticks stayed the same. The larger sweep is a software comparison. The original experiment has measurements for only 32 sizes. For those sizes, the revised Lean model and the browser agree on the launch totals and all 5,394 worker summaries.</p>
+        <p><b>What Lean proves.</b> Consider an issuer that selects the earliest eligible offer with stable tie breaking. Suppose the duration only affects when the resource is available again and when the machine has finished draining. An increase preserves the issued instructions, their start times and the finish time exactly when it fits before every next use and the final drain. A later release can delay competing offers, so it can never make a previous loser win while the chosen offer remains legal.</p>
+        <div class="lab sl-clock-lab" aria-labelledby="slName">
+          <div class="labhead"><h3 id="slName">Make the difference observable</h3><span class="live">Simulation</span></div>
+          <div class="pack-controls">
+            <label>Warps per issue port<select id="slOwner"><option value="1">One · 4 in the block</option><option value="2" selected>Two · 8 in the block</option></select></label>
+            <label>Multiplies per warp<select id="slN"><option>64</option><option>192</option><option>320</option></select></label>
+            <label>Ticks to show<select id="slWindow"><option value="begin">First 16</option><option value="end">Last 16</option></select></label>
+          </div>
+          <div class="sl-head">One tick per multiply<output id="slFirstHead"></output></div>
+          <div id="slFirst" class="sl-ticks" role="img"></div>
+          <div class="sl-head">Two ticks per multiply<output id="slSecondHead"></output></div>
+          <div id="slSecond" class="sl-ticks" role="img"></div>
+          <p class="sl-help">Each cell shows one tick at a single port. A and B are the issuing warps. ↑ starts a clock, ↓ is the first closing read and · marks an idle tick. The totals cover the full region.</p>
+          <p id="slSummary" role="status"></p>
+          <div class="sl-line">
+            <h4>How much measurement error can the test tolerate?</h4>
+            <p class="sl-help">Subtract the 64-multiply reading from the 320-multiply reading. Any constant offset cancels. Each reading can still vary, so the difference can vary by twice the error bound.</p>
+            <label class="sl-head" for="slNoise">Allowed error per reading<output id="slRadius"></output></label>
+            <input type="range" min="0" max="192" value="64" id="slNoise" step="1">
+            <div id="slCases" class="pack-examples"><button type="button" data-ticks="0">Exact reads</button><button type="button" data-ticks="127">Two warps · 127 ticks</button><button type="button" data-ticks="128">Two warps · 128 ticks</button></div>
+            <div class="sl-hist">One-tick rule<output id="slLimits0"></output></div><div class="sl-band"><i id="slBar0"></i></div>
+            <div class="sl-hist">Two-tick rule<output id="slLimits1"></output></div><div class="sl-band"><i id="slBar1"></i></div>
+            <div class="sl-scale"><span>0</span><span>768</span><span>1,536</span></div>
+            <p id="slResult" role="status"></p>
+          </div>
+        </div>
+        <p>Lean generated three test programs. After compilation for <code>sm_103</code>, only the intended 64, 192 or 320 paired multiplies lie between the two clock reads. The program reuses each accumulator every eight multiplies. Both rules predict 2<i>n</i> ticks for one warp at each port. For two warps the exact model predictions are 2<i>n</i> + 2 and 4<i>n</i> − 1 ticks, for every positive length <i>n</i>.</p>
+        <p>At an error bound of 128 ticks, readings of 384, 768 and 1,152 ticks are consistent with both rules. These are constructed numbers. The proof assumes a constant offset within each series, four independent issue ports, equal initial readiness, the decoded stalls and the stated arbitration rule. A physical test could reject both predictions.</p>
+        <p class="foot"><b>Hardware status.</b> The probes are compiled. We recorded the predictions before testing. They have no B300 result yet. A successful test would check several assumptions together.</p>
+        <p class="foot"><a href="issue-replay.zip" download>Check the proofs and replay the experiment</a> · <a href="IssueSlack.lean">When a change is invisible</a> · <a href="MXSlack.lean">Multiply controls</a> · <a href="PairIssuer.lean">Two-warp proof</a> · <a href="PairProbe.lean">PTX generator</a> · <a href="pair-probe.json">Predictions</a> · <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#floating-point-instructions-mul">PTX specification</a></p>
       </section>
       <section id="duels">
         <h2><span class="chapter">16</span> Right winner, wrong time</h2>
@@ -1468,6 +1505,12 @@ python3 -BS blocks_replay.py --lean</code></pre>
       </section>
       <section id="evidence">
         <h2><span class="chapter">20</span> Code and evidence</h2>
+        <div class="files"><a href="issue-replay.zip" download><span><strong>One tick or two?</strong><small>1,524 schedule comparisons · clock probes · Lean proofs</small></span><b>↓</b></a>
+          <a href="packing-replay.zip" download><span><strong>FP8 input simulator</strong><small>508 row counts · 381 Lean trace hashes · 32 measured sizes</small></span><b>↓</b></a></div>
+        <p>In the first package, compare instruction traces and check the two-warp proof. In the second, simulate the three library programs at a new size.</p>
+        <pre><code>node run.mjs 224 cold
+python3 -BS verify.py --proof</code></pre>
+        <pre><code>node run.mjs 1280 stream --trace</code></pre>
         <div class="files"><a href="placement-replay.zip" download><span><strong>Cluster placement</strong><small>800 membership records · 529 partitions · 50 release checks</small></span><b>↓</b></a>
           <a href="placement.mjs"><span><strong>From SM labels to slots</strong><small>Group construction and first-pass allocation</small></span><b>↗</b></a></div>
         <p>Rebuild the placement predictions using only the four SM vectors. Omit the flag to check all the other placements and the interior timing evidence.</p>
