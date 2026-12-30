@@ -18,6 +18,8 @@
   <script type="module" src="return-ui.mjs"></script>
   <script type="module" src="sector-ui.mjs"></script>
   <link rel="stylesheet" href="writes.css">
+  <link rel="stylesheet" href="delay.css">
+  <script type="module" src="delay-ui.mjs"></script>
   <script type="module" src="writes-ui.mjs"></script>
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="grid.css">
@@ -85,6 +87,7 @@
     <a href="#sectors">Free reads, later writes</a>
     <a href="#response">One delay, two sizes</a>
     <a href="#writes">Eight stores, one sector</a>
+    <a href="#together">One clock, four launches</a>
     <a href="#tickets">Six remaining tiles</a>
     <a href="#progress">Who is still waiting?</a>
     <a href="#phases">Transfer completion</a>
@@ -116,7 +119,7 @@
         <div class="smallcaps topic"><span class="rule"></span> Research note &nbsp; / &nbsp; 30 December 2026</div>
         <h1>Building a <em>virtual</em> B300</h1>
         <p class="deck">If two programs multiply the same matrices, can we tell which one will finish first by executing their instructions in Lean?</p>
-        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. Try <a href="#placement">packing four-block clusters</a>. The occupancy API reports 33 clusters where simple division predicts 37. The <a href="#chip">whole-chip test</a> is harder. Across all <a href="#chip">82 inputs</a> the mean absolute percentage error is <b>54.41%</b>. In <a href="#split">two-stage attention</a>, one kernel can run too fast while the other runs too slowly. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair. Try <a href="#packing">running the FP8 instructions</a> at any of 508 sizes. At 2,064 rows the cluster limit changes which kernel the model chooses.</p>
+        <p class="abstract">Start with one warp. Keep a vector in a register and watch a load disappear. On one B300, that change won <b>48 of 60 comparisons</b> and tied the other 12 within a 3% margin. The interpreter uses <b>no timing calibration</b>. Try <a href="#placement">packing four-block clusters</a>. The occupancy API reports 33 clusters where simple division predicts 37. The <a href="#chip">whole-chip test</a> is harder. Across all <a href="#chip">82 inputs</a> the mean absolute percentage error is <b>54.41%</b>. In a <a href="#together">four-launch test</a>, no single read delay can get all four within 10%, even with a common startup cost. In a <a href="#grid">new test at 108 sizes</a>, two grids expose a flaw that no change to a fixed wave cost can repair. Try <a href="#packing">running the FP8 instructions</a> at any of 508 sizes. At 2,064 rows the cluster limit changes which kernel the model chooses.</p>
       </div>
       <p class="warning" id="failure" role="alert" hidden></p>
       <noscript><p class="warning">Enable JavaScript to step through the instructions. The proofs and measurements are available below without it.</p></noscript>
@@ -490,6 +493,69 @@
           <p>The <a href="FlushTrials.lean">sample check</a> covers every pair of the 31 small and 31 large runs. No common rule gets both within 3%, even if each duration can shift by up to 2 ns. At 3 ns a counterexample exists. This tests sensitivity to the recorded numbers. It gives no guarantee about the GPU timer.</p>
           <p class="foot"><a href="writes-replay.zip" download>Download the CPU replay, both address layouts and all 256 schedules</a>.</p>
         </details>
+        <h3 class="chip-sub" id="together">Can one clock explain all four launches?</h3>
+        <p>Give each SM its own schedule. As soon as a block leaves, let another use its slot. On the large multiplication this gets rid of two artificial stops. Can the same machine now explain multiplication and fused RMSNorm at both sizes?</p>
+        <div class="lab dl-lab" aria-labelledby="dlTitle">
+          <div class="labhead"><h3 id="dlTitle">Run two programs at two sizes</h3><span id="dlState" class="live" role="status">Ready</span></div>
+          <form id="dlForm">
+            <fieldset id="dlInputs">
+              <div class="dl-select">
+                <label>Extra ticks per read<input type="number" id="dlLag" min="0" max="4095" value="0" step="1" required></label>
+                <label>Multiply · release block<select id="dlRelease"><option value="hold">After stores finish</option><option value="post">After local work</option></select></label>
+                <label>RMSNorm · return data<select id="dlDelivery"><option value="each">To each SM</option><option value="group">To the group</option></select></label>
+              </div>
+              <div class="dl-bits" role="group" aria-label="RMSNorm stores that send a transfer" id="dlBits">
+                <strong>RMSNorm · send on store</strong>
+                <label><input type="checkbox" aria-label="Send on store 1"><span>1</span></label>
+                <label><input type="checkbox" aria-label="Send on store 2"><span>2</span></label>
+                <label><input type="checkbox" aria-label="Send on store 3"><span>3</span></label>
+                <label><input type="checkbox" aria-label="Send on store 4"><span>4</span></label>
+                <label><input type="checkbox" aria-label="Send on store 5"><span>5</span></label>
+                <label><input type="checkbox" aria-label="Send on store 6"><span>6</span></label>
+                <label><input type="checkbox" aria-label="Send on store 7"><span>7</span></label>
+                <span class="dl-fixed">8 always</span>
+              </div>
+              <div class="dl-actions"><button type="submit" id="dlRun">Run four launches</button><button type="reset">Reset choices</button></div>
+            </fieldset>
+          </form>
+          <p class="dl-help">One delay applies to all reads. The simulator adds no startup cost. The worker runs the instructions before the page compares them with 31 B300 readings per input.</p>
+          <p id="dlError" role="alert" hidden></p>
+          <div id="dlOutput" hidden>
+            <p class="dl-last" id="dlChoices"></p>
+            <div class="dl-line dl-head"><span class="dl-name">Kernel · rows</span><span>Time in µs</span><span>Model</span><span>B300</span><span>Error</span></div>
+            <div id="dlRows"></div>
+            <p class="dl-caption">Green bars show the model. Black lines mark the GPU medians. A minus sign means the model finishes early.</p>
+            <div class="dl-stat">
+              <div>Largest error<output id="dlLargest"></output><span id="dlWhere"></span></div>
+              <div>First slot freed · 1,024 rows<output id="dlAdmit"></output><span id="dlFinish"></span></div>
+              <div>RMSNorm traffic · 1,024 rows<output id="dlExtra"></output><span id="dlDetail"></span></div>
+            </div>
+          </div>
+        </div>
+        <p>Leave the read delay at zero. Switch multiplication to <b>After local work</b> and run again. For 1,024 rows the first slot opens at tick 1,335 instead of 2,230. The final transfer still ends at tick 6,909. Starting a new block sooner does nothing for a link that is already busy.</p>
+        <p>Now consider every possible whole-number read delay. Even the most favorable choice leaves at least one of the four times <b>22.96% off</b> when each SM gets its own results. We can grant the model an arbitrary common startup cost and release blocks early. It still misses at least one median by <b>11.12%</b>. These are limits on the rules being tested. The main 82 forecasts keep their original settings.</p>
+        <details>
+          <summary>Which assumption makes the difference?</summary>
+          <p>The four GPU medians are 1.312, 3.552, 2.752 and 5.824 µs. A common startup cost disappears when we subtract the two multiplication times. The measured increase is 2.240 µs. Even with early block release, the smallest increase across 4,096 read delays is 5,651 ticks, or 2.781 µs. For any larger delay, one read makes the small input too slow.</p>
+          <div class="tablewrap"><table>
+            <thead><tr><th>Smallest worst error</th><th>Four medians</th><th>Any readings</th></tr></thead>
+            <tbody>
+              <tr><td>Group returns · no startup cost</td><td>22.799%</td><td>19.914%</td></tr>
+              <tr><td>Individual returns · no startup cost</td><td>22.964%</td><td>19.921%</td></tr>
+              <tr><td>Common cost · hold for stores</td><td>14.310%</td><td>13.719%</td></tr>
+              <tr><td>Common cost · release early</td><td>11.123%</td><td>10.511%</td></tr>
+            </tbody>
+          </table></div>
+          <p>The first two rows apply with either release rule. The last two apply with either return rule. The last column even lets each target move anywhere between its fastest and slowest reading. Actual samples attain the endpoints needed for these bounds. To reach 10% with early release, the four intervals would have to expand on each side by at least <b>12.352 ns</b>, rounded. For 3% the expansion is <b>181.507 ns</b>. These are sensitivity tests. They say nothing about the timer’s actual accuracy.</p>
+          <p>Consider just RMSNorm and allow a common cost. If equally loaded SMs wait together for their last response, the best error on the two medians is <b>2.942%</b>. If each can use its own response, it is <b>3.556%</b>. A test at 3% would change its answer. Without a startup cost the two figures are 3.943% and 5.295%. The readings alone cannot identify how the hardware returns data.</p>
+        </details>
+        <details>
+          <summary>What does Lean add to a simulator?</summary>
+          <p>Running the program gives one time. To rule out an explanation we must cover every permitted choice. The proof checks a lower bound and gives a schedule that reaches it. For example, a proposed limit based only on the short runs failed when Lean checked the large RMSNorm time. The final bound covers all four at once.</p>
+          <p>For the multiplication, the event queue in Lean and two C++ schedulers agree on 16,384 records. For RMSNorm, the grouped replay covers 128 store policies at 8,192 read delays for each of two inputs. For individual returns, <a href="StoreSuffix.lean">the store proof</a> bounds the effect of early sends once there are no more reads and stores set no destination dependency. Five exceptional delays have later reads on the small launch. We replay all 128 policies there.</p>
+          <p>Lean checks the exported tables and the inequalities. Replaying the programs tests the connection to those tables. Neither step establishes the chip’s real arbitration rule, cache traffic or sustained clock. The assumed link is 7.67232 TB/s and one tick is 125/254 ns. The comparison uses the exact fractions before rounding.</p>
+        </details>
+        <p class="foot"><a href="delay-replay.zip" download>Offline replay and 27 Lean modules</a> · <a href="AcrossIndividual.lean">Four-input proof</a> · <a href="Radius.lean">Timing sensitivity</a> · <a href="delay-observations.json">124 GPU readings</a></p>
         <h3 class="chip-sub" id="tickets">Who gets the six remaining tiles?</h3>
         <p>In a vLLM block-scaled FP8 multiplication with 2,432 rows, 80 pairs of blocks have work to do. The model starts 74 pairs, one block on each of 148 SMs. Each pair can ask for another tile. The first six requests get one. Lower cluster IDs win ties.</p>
         <div class="lab matrix-lab" aria-labelledby="ticketTitle">
@@ -1617,6 +1683,9 @@ python3 -BS blocks_replay.py --lean</code></pre>
       </section>
       <section id="evidence">
         <h2><span class="chapter">20</span> Code and evidence</h2>
+        <div class="files"><a href="delay-replay.zip" download><span><strong>One clock for four launches</strong><small>Rolling admission · per-SM returns · 27 Lean modules</small></span><b>↓</b></a>
+          <a href="individual.mjs"><span><strong>Browser simulator</strong><small>Run each tick without recorded times</small></span><b>↗</b></a></div>
+        <pre><code>python3 -BSu verify.py --proof --execute --web</code></pre>
         <div class="files"><a href="issue-replay.zip" download><span><strong>One tick or two?</strong><small>1,524 schedule comparisons · clock probes · Lean proofs</small></span><b>↓</b></a>
           <a href="packing-replay.zip" download><span><strong>FP8 input simulator</strong><small>508 row counts · 381 Lean trace hashes · 32 measured sizes</small></span><b>↓</b></a></div>
         <p>In the first package, compare instruction traces and check the two-warp proof. In the second, simulate the three library programs at a new size.</p>
