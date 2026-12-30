@@ -76,26 +76,48 @@
 </section>
 <section id="paired">
 <h2>What should one more token cost?</h2>
-<p>We chose six new batch sizes for the same vLLM CUTLASS decode kernel. Each test crosses a 128-token tile boundary by one token. The question is how much extra time the kernel needs, and whether running it twice changes that answer.</p>
-<div class="note"><b>The model predicts no speedup on a repeat.</b> It gives the same time twice for all 90 inputs, even though the second call moves fewer bytes in 81 cases and more in nine. Crossing the tile boundary adds 2.994 to 3.346 µs in all 30 triples. Adding one token within a tile changes none of the 30 times.</div>
+<p>We timed the same vLLM CUTLASS decode kernel at six new batch sizes. Each test changes the sequence length by one token and runs the kernel twice on identical data. The model can see the tile boundary. It misses the benefit of a repeat.</p>
+<div class="note"><b>On board A, all 60 tile crossings took longer, as predicted.</b> The model predicted identical times for both calls at all 90 shapes. In every case, even the slowest repeat beat the fastest first call. The median reduction was 12.06%. The model predicted too little time for every call, with a mean absolute percentage error of <b>48.15%</b>.</div>
 <div class="card" id="trial">
-<div id="trialLoading">Checking 90 paired predictions…</div>
+<div id="trialLoading">Checking predictions and hardware timings…</div>
 <div id="trialLive" hidden>
 <div class="controls">
+<label>Device<select id="boardName"></select></label>
 <label>Sequences<select id="batchSize"></select></label>
 <label>Token boundary<select id="edgeSize"></select></label>
-<label>Compare<select id="dimension"><option value="ns">Kernel time · µs</option><option value="charged">HBM traffic · MiB</option><option value="dirty">Dirty bytes left · MiB</option></select></label>
+<label>Compare<select id="dimension"><option value="observed">Measured vs model · µs</option><option value="ns">Predicted time · µs</option><option value="charged">Predicted HBM traffic · MiB</option><option value="dirty">Dirty bytes left · MiB</option></select></label>
 </div>
-<div class="pairKey"><span><i></i>First pass</span><span><i></i>Immediate repeat</span></div>
+<div class="pairKey"><span><i></i>First pass</span><span><i></i>Immediate repeat</span><span class="predictKey" id="predictedKey"><i></i>Prediction</span><span class="rangeKey" id="spanKey"><i></i>Range of 21 trials</span></div>
 <div id="forecastBars"></div>
 <p id="forecastDetail" aria-live="polite"></p>
 <p class="muted" id="forecastTotal"></p>
+<details><summary>Inspect all six timing ranges</summary><div id="pairSamples" class="scroll"></div></details>
+<h3 id="boardResult"></h3>
+<p class="summary" id="outcome"></p>
+<div class="scroll" id="pairScores"></div>
+<p class="muted">Errors are absolute percentages of the observed median. Each shape and call position has equal weight.</p>
+<div class="scroll" id="pairChanges"></div>
+<p class="muted">The two change columns give medians. Ratio error is the mean absolute percentage error of the ratio between the two durations. Separated means that the two ranges of 21 observations do not overlap. ¹ Direction is scored here only for separated pairs. Predicting a tie counts as a miss on these pairs.</p>
+<h3>How much information did the model lose?</h3>
+<p class="summary">When two inputs give the same simulated time, no function of that time can distinguish them. Choose which information to keep, then inspect the hardest pair of inputs on this board.</p>
+<div class="witness">
+<label>Group by <select id="feature"><option value="scalar">Exact ticks</option><option value="time">Rounded time</option><option value="history">Batch and length</option><option value="batch">Ticks, length and call order</option></select></label>
+<p class="summary" id="proofText" aria-live="polite"></p>
+</div>
+<details><summary>Why this is a sharp bound</summary>
+<p>Write the smallest and largest medians in a group as <i>a</i> and <i>b</i>. A prediction within relative error <i>e</i> of both must be at least <i>b</i>(1 − <i>e</i>) and at most <i>a</i>(1 + <i>e</i>). These intervals first touch at <b><i>e</i> = (<i>b</i> − <i>a</i>) / (<i>a</i> + <i>b</i>)</b>. The common value then fits every intermediate observation as well.</p>
+<p>Lean checks this result and the maximum over the groups of observed medians. Python assigns groups and checks the separate sensitivity calculation using the full sample ranges. This analysis came after measurement. It gives a limit on any common answer within each group. It does not change the frozen predictions.</p></details>
 </div>
 </div>
-<p>Memory traffic counts reads and evictions of dirty data. A repeat can write back results left by the first pass. Processing can hide these transfers when other instructions determine the finish time. The model starts the first pass with an empty cache. The second inherits its data, dirty sectors and replacement order. Both use 132,644,864 bytes of capacity and a fixed 2.032 GHz clock. The physical test disturbs the cache with a separate 256 MiB buffer before the first call. That cannot guarantee an empty cache.</p>
-<p>All 90 shapes use unseen batch sizes. The kernel program was already known. Each forecast must agree across the first and last cluster in two separate runs. Those two runs check a symmetry assumption about the rest of the grid. Predictions use the instruction stream and architectural rules alone.</p>
-<div class="downloads"><div><a href="decode-predictions.zip" download>Predictions and Lean simulator ↓</a><p>Check the frozen prediction files with Python. Add <code>--lean</code> for a sample replay or <code>--all</code> to rebuild both reference clusters for all 90 shapes.</p><code>python3 -BS verify.py</code></div>
-<div><a href="paired.json" download>All 180 predicted durations ↓</a><p>Includes cache traffic, outstanding dirty bytes and the prediction archive digest.</p><p class="muted" id="sealName"></p></div></div>
+<h3>What was fixed before timing?</h3>
+<p>The <a href="https://github.com/tomyoung903/maas_docs/tree/3480adffa65a93452ea07d572e95c668f35f1804/docs/virtual-b300/decode">public prediction files</a> precede the first run on board A. The simulator predicted an extra 2.994 to 3.346 µs when crossing a tile boundary and no change when adding a token within the tile. On the repeat, its modeled memory traffic decreased in 81 cases and increased in nine. It predicted that other instructions would hide every change in traffic.</p>
+<div class="two"><div class="card"><h3>Virtual calls</h3><p>The first call starts with an empty cache. The second inherits its data, dirty sectors and replacement order. Both use 132,644,864 bytes and a fixed 2.032 GHz clock. Memory traffic counts reads and dirty evictions. The two endpoint clusters agree on all 90 forecasts. Synchrony across the full grid remains an assumption.</p></div>
+<div class="card"><h3>Physical calls</h3><p>We updated a separate 256 MiB array, replayed the same graph twice and synchronized between each operation. The disturbance cannot guarantee an empty cache. Repeats always ran second. The measurements show a history effect. They cannot isolate cache residency from clocks, queuing or address translation.</p></div></div>
+<p>The program was known. None of the six batch sizes occurred in the 202 archived cases. All 90 launches matched the expected dispatch attributes and symbol hash. All 269,879,040 output values passed numerical checks against a reference using FP32 operations. These checks do not establish binary identity or exact arithmetic equivalence.</p>
+<div class="downloads"><div><a href="decode-results.zip" download>Timings, scoring and proofs ↓</a><p>Includes every warmup, sample, launch description and output check summary. Use Python to recompute the scores. Add Lean 4.37.1 for the error bounds.</p><code>python3 -BS score.py --lean</code></div>
+<div><a href="decode-predictions.zip" download>Original prediction archive ↓</a><p>Check the sealed predictions with Python. Add <code>--lean</code> for a sample replay or <code>--all</code> to rebuild both reference clusters for all 90 shapes.</p><code>python3 -BS verify.py</code></div></div>
+<p class="muted"><a href="paired.json" download>Predictions in JSON ↓</a> &nbsp; <a href="results.json" download>Samples and scores in JSON ↓</a></p>
+<p class="muted" id="sealName"></p>
 </section>
 <section id="trace">
 <h2>Inspect a memory grant</h2>
