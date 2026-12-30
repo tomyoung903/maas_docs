@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="chip.css?v=56">
   <link rel="stylesheet" href="split.css?v=76">
   <link rel="stylesheet" href="ticket.css?v=82">
+  <link rel="stylesheet" href="return.css">
+  <script type="module" src="return-ui.mjs"></script>
   <link rel="stylesheet" href="writes.css">
   <script type="module" src="writes-ui.mjs"></script>
   <link rel="stylesheet" href="history.css">
@@ -68,6 +70,7 @@
     <a href="#validation">60 tests on a B300</a>
     <a href="#dispatch">A real kernel branch</a>
     <a href="#chip">82 predictions</a>
+    <a href="#response">One delay, two sizes</a>
     <a href="#writes">Eight stores, one sector</a>
     <a href="#tickets">Six remaining tiles</a>
     <a href="#tensor">Waiting for FP8 tiles</a>
@@ -363,6 +366,37 @@
           <p>Streaming sends every requested global sector to one shared FIFO at the nominal transfer rate. Local service removes that queue. These are two scenarios. Neither establishes the actual cache hit rate or bounds the B300. The model omits propagation and launch delays. Its execution-unit assignments, grouping of identical SMs, barrier handling and issue policy are hypotheses.</p>
           <p>Lean proves that every finite sequence of grants in streaming mode needs enough link time to carry the bytes it submitted. It also checks clock conversion and sector boundaries. Applying those results to silicon depends on the hardware premises.</p>
           <p class="foot">Sources include NVIDIA’s <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/">SM and memory model</a>, <a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html">coalescing, shared memory and throughput tables</a> and <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html">PTX arithmetic specification</a>.</p>
+        </details>
+        <h3 class="chip-sub" id="response">Can a slow read explain two sizes of one kernel?</h3>
+        <p>PyTorch multiplies two arrays element by element. At both sizes each warp executes the same 58 instructions, including two reads and one write. The large input has 16 times as many rows. On one B300 that adds <strong>2.240 µs</strong> to the median time. How much does the virtual machine add?</p>
+        <div class="lab matrix-lab" aria-labelledby="returnTitle">
+          <div class="labhead"><h3 id="returnTitle">Follow the memory queue</h3><span class="live" id="returnStatus" role="status">Loading the program…</span></div>
+          <p class="return-guide">A wave is a group of blocks that start together. Here, all blocks in a wave must finish before the next wave starts. Add the same delay to every read after its bytes have crossed the link. A warp can still issue independent instructions.</p>
+          <div id="returnControls" class="matrix-controls" role="group" aria-label="Extra delay on every read, in SM ticks">
+            <button data-lag="0" aria-pressed="true" disabled>Original · 0</button><button data-lag="128" aria-pressed="false" disabled>128</button><button data-lag="512" aria-pressed="false" disabled>512</button><button data-lag="1024" aria-pressed="false" disabled>1,024</button><button data-lag="2048" aria-pressed="false" disabled>2,048</button><button data-lag="4095" aria-pressed="false" disabled>4,095 ticks</button>
+          </div>
+          <div class="matrix-meta">These are hypothetical delays. The main simulator always runs this rule with zero extra delay.</div>
+          <div id="returnBody" hidden>
+            <div class="return-legend"><span>Read</span><span>Write</span><span>Idle link</span><span>Last read available</span></div>
+            <div id="returnChart"></div>
+            <div class="return-legend return-note">Both bars use the same time scale. White lines separate waves. Differences use the unrounded times.</div>
+            <div class="write-gap" aria-live="polite">
+              <div>Extra time in the model<b id="returnDelta"></b></div><div>Extra time on the B300<b id="returnMeasured"></b></div><div>Difference<b id="returnExcess"></b></div>
+            </div>
+            <div class="matrix-ref" id="returnFinding"></div>
+          </div>
+          <div id="returnFail" role="alert" hidden></div>
+        </div>
+        <p>Try 512 ticks. In the two full waves the link is still serving earlier requests when the next writes arrive. The delay changes when those writes are ready without changing when the waves end. In the short wave at the tail, the link runs out of work.</p>
+        <p><strong>Even the smallest increase is too large.</strong> In the checked range the simulated time rises by at least 6,629 ticks, or 3.262 µs. A common startup cost cancels when we subtract the times. Even allowing one for free, the best possible worst error across the two medians is <strong>21.02%</strong>. This is a test of a scheduling rule on one pair of inputs.</p>
+        <details>
+          <summary>What the Lean proof covers</summary>
+          <p>One tick lasts 125/254 ns at the assumed 2.032 GHz. The link serves 7.67232 TB/s. Each warp sends two 512-byte reads and one 512-byte store to this link. In the small launch there are 1,024 warps. In the large one the three waves contain 7,104, 7,104 and 2,176 warps.</p>
+          <p><a href="ReturnPath.lean">The Lean step</a> delays the result of each read without charging its bytes again. Lean and JavaScript agree on 16,384 wave times for delays from 0 through 4,095. The <a href="SameScan.lean">table proof</a> checks every exported time. From 4,096 ticks upward, <a href="ReturnProof.lean">even one read</a> makes the small input too slow. Reproducing the table and proving a property of its entries are separate checks.</p>
+          <p>For 31 runs of each size the medians were 1.312 and 3.552 µs. The <a href="SameTrials.lean">sample proof</a> also tests all 961 pairings. At least one prediction misses by more than 20%, even if both readings can independently shift by 11 ns. No accuracy guarantee for the timer is assumed.</p>
+          <p><strong>What if the warp order is wrong?</strong> Keep the small schedule, the first read no earlier than tick 50, the same traffic, bandwidth and return delay. Let the large grid use any warp order. With three or more nonoverlapping waves the <a href="SameBound.lean">lower bound</a> still reaches 11.45%, rounded. With two or more it is 7.19%. NVIDIA specifies a <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html">64-warp limit per SM</a> for compute capability 10.3 and leaves <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html">block order open</a>. The simulator imposes the wave boundary.</p>
+          <p>With the original group sizes, a 3% result on both medians requires <a href="SameOverlap.lean">at least 1,280 ticks of overlap</a>. This counts the sum of the three group durations minus the total duration. It is a necessary condition. Overlap can also increase contention.</p>
+          <p class="foot"><a href="return-replay.zip" download>Download the CPU replay and proofs · 71 KB</a> · <a href="multiply.txt">Input instructions</a> · <a href="multiply-observations.json">62 measured durations</a></p>
         </details>
         <h3 class="chip-sub" id="writes">When can eight stores share one transfer?</h3>
         <p>One warp of vLLM’s fused RMSNorm and FP8 kernel returns to the same eight sectors eight times. Each time, four lanes fill four different byte positions in each 32-byte sector. The usual streaming rule charges for the entire sector on every visit. What if the machine holds on to the bytes until more arrive?</p>
