@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · What can the clock prove?</title>
+<meta name="description" content="Compare 46 simulated memory rules for vLLM MLA. Replay two traces, inspect their first difference and see what Lean proves about the tests needed to distinguish them.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="agreement.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#replay">Skip to the replay</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../"><img src="../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">What the clock proves</a>
+<a href="#replay">Find the first difference</a>
+<a href="#evidence">Choose what to record</a>
+<a href="#probes">Identify a rule</a>
+<a href="#outside">Break a timing tie</a>
+<a href="#proof">Reproduce the result</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../landing/">Shared memory ↗</a>
+<a href="../latency/">Memory latency ↗</a>
+<a href="../history/">Launch history ↗</a>
+<a href="../benchmarks/">Held-out operators ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Checking the simulator</div>
+<h1>What can the clock prove?</h1>
+<p>Two simulations finish at exactly <strong>17,393 ticks</strong>. One instruction finishes 13 ticks earlier in the second run. The saved schedule still issues every instruction at the same tick. Across 46 candidate rules, <strong class="orange">7,011 of 8,401 timing ties</strong> hide a difference in the recorded events.</p>
+<div class="actions"><a href="#replay" class="primary">Compare two runs</a><a href="#probes">Choose a test</a><a href="agreement.zip" download>Reproduce offline ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#evidence"><b>407,790 <i>pairs</i></b>Same input and invocation<small>197 shapes × 2 calls × 1,035 pairs</small></a>
+<a href="#probes"><b class="orange">41 <i>of 46</i></b>Distinct timing responses<small>With all 394 original tests</small></a>
+<a href="#outside"><b class="teal">128 <i>ticks</i></b>A previously invisible difference<small>Batch 38 · 1,152 tokens</small></a>
+</div>
+<p>This experiment uses the vLLM CUTLASS MLA decode simulation. Two streaming multiprocessors (SMs) represent clusters that advance in lockstep. A test fixes the batch, the number of 128-token tiles and whether the call is cold or follows the same call. All times below are simulated. The actual B300 may follow none of these rules.</p>
+<p class="muted" id="status" role="status">Checking the recorded responses…</p>
+<noscript><p class="warning">Enable JavaScript to run the clocks. The proof and offline checks are available below.</p></noscript>
+
+<section id="replay">
+<h2>Find the first difference</h2>
+<div class="card">
+<div id="examples" class="buttons" role="group" aria-label="Example traces">
+<button type="button" data-demo="0" aria-pressed="true">Instruction finishes earlier</button>
+<button type="button" data-demo="1" aria-pressed="false">Copy splits into pieces</button>
+<button type="button" data-demo="2" aria-pressed="false">A different warp runs</button>
+</div>
+<p id="insight">At batch 10 with 128 tokens, the first change occurs at instruction grant 26,174, counting from zero. Both runs issue the instruction at tick 12,719. Its completion moves from 12,740 to 12,727.</p>
+<div class="controls">
+<label>Batch · tokens · call<select id="case"></select></label>
+<label>Rule A<select id="left"></select></label>
+<label>Rule B<select id="right"></select></label>
+<button id="start" class="go" type="button" disabled>Replay in browser</button>
+<button id="stop" type="button" hidden>Stop</button>
+</div>
+<div id="pair" class="pair"></div>
+<div id="verdict" class="badges"></div>
+<p id="live" class="muted" role="status"></p>
+<div id="events"></div>
+</div>
+<p class="muted">Choosing a case displays saved results. Replay builds the program from its untimed instructions and addresses, applies both rules locally, compares every event and checks six SHA-256 fingerprints. For repeat calls the simulator runs the first call to produce the cache state.</p>
+<details><summary>What are the digits and events?</summary>
+<p>The first four digits select the <a href="../latency/#top">input, stack, shared-read and store-merge rules</a>. A four-digit label reserves the destination port on issue. A fifth digit of 1 or 2 uses a separate return port for the whole transfer or for 128-byte pieces. A 3 or 4 shares the port with other accesses. See the <a href="../landing/#conflict">port timeline</a> for the difference.</p>
+<p>Each <b>decision</b> records a warp, program counter, issue time, poll result and next instruction index. A <b>grant</b> adds the timing of instruction completion, eligibility and local execution, plus transfer volume, to the warp, program counter and issue time. A <b>reservation</b> records which port is occupied, when and by which instruction. A signature is the digest of one ordered event stream. Each tick is one cycle at the assumed 2.032 GHz.</p>
+</details>
+</section>
+
+<section id="evidence">
+<h2>Which records are necessary?</h2>
+<p>Suppose two rules appear to agree on a particular call. Which fields let us conclude that all three event signatures match on that same call? Select the evidence you would keep.</p>
+<div class="card">
+<div id="channels" class="buttons" role="group" aria-label="Fields to compare"></div>
+<div class="barline" id="bar" aria-hidden="true"><i></i><i></i></div>
+<div id="summary" aria-live="polite"></div>
+<div class="buttons"><button type="button" id="minimal">Use the minimum set</button><button type="button" id="falsePair">Inspect a hidden difference ↑</button></div>
+</div>
+<p>Lean proved that <strong>grants and reservations together</strong> are the unique minimum among the five fields on this table. Remove either one and a pair can match on every remaining field while that stream differs. The first two examples above show exactly this. The proof says nothing about other programs or observables.</p>
+</section>
+
+<section id="probes">
+<h2>Which rule ran?</h2>
+<p>Now assume one fixed rule in the list generated every response. A single carefully chosen probe can distinguish all 46 rules by grant signature. Even perfect elapsed times on every original test leave six pairs tied. Try one or two probes below.</p>
+<div class="card">
+<div id="presets" class="buttons" role="group" aria-label="Test designs">
+<button type="button" data-setting="0">One exact time</button>
+<button type="button" data-setting="1">Two rounded times</button>
+<button type="button" data-setting="2">One grant signature</button>
+</div>
+<div class="controls">
+<label>Observation<select id="sensor"></select></label>
+<label>First test<select id="probeA"></select></label>
+<label>Second test<select id="probeB"></select></label>
+</div>
+<div id="separate" aria-live="polite"></div>
+<div class="key"><span>One possible rule</span><span>Two or more possible rules</span></div>
+<div id="partitions" aria-label="Groups of rules with identical selected responses"></div>
+<p class="muted" id="hint"></p>
+<div class="buttons"><button type="button" id="separating">Inspect a remaining tie ↑</button><button type="button" id="maximal">Use a minimum test set</button></div>
+</div>
+<p>All 394 exact times partition the rules into the same 41 groups as all 394 rounded times. The cold call at batch 72 and 1,152 tokens already recovers these groups in ticks. When time is rounded up to a nanosecond, no single call suffices. Adding the repeat call at batch 4 and 128 tokens is enough. This assumes exact simulated observations with no timing noise.</p>
+</section>
+
+<section id="outside">
+<h2>A new input breaks a tie</h2>
+<p>The original tests never distinguish reserving the destination at issue from using a private return port under the base timing rule. At batch 38 with 1,152 tokens the issuer and the two deferred policies first select different warps at tick 12,621. The deferred schedules issue 525 extra instructions and still finish 128 ticks earlier.</p>
+<div class="card">
+<div class="controls"><label>Additional test<select id="extra"></select></label><button type="button" id="expand">Replay this difference ↑</button></div>
+<div id="delta"></div>
+<p id="interpret"></p>
+</div>
+<p class="muted">These two extra shapes were checked independently in C++, compiled Lean and JavaScript. They are outside the 197 shapes used for the proofs. The <a href="Expansion.md">wider search plan</a> specifies how to check all 2,368 shapes.</p>
+</section>
+
+<section id="proof">
+<h2>Reproduce the result</h2>
+<p>We combined 30 memory rules with a second study of 20 configurations. Four controls appeared in both. They matched in all 1,576 comparisons across studies. The original 19,700 calls include 6,071,736,100 instruction grants. The native replays compared the streams byte for byte. The JavaScript replays matched their digests. After combining duplicate controls, 18,124 distinct calls remain.</p>
+<div class="downloads">
+<div><h3>Run offline</h3><a href="agreement.zip" download>Source and ledgers · 10.8 MiB ↓</a><p><a href="README.md">Instructions</a> · CPU only</p><code>python3 -BSu verify.py --lean --examples</code></div>
+<div><h3>Check the proof</h3><a href="SignatureLaw.lean">Equality of streams</a><br><a href="SignatureMinimal.lean">Necessary fields</a><br><a href="TestSelection.lean">Probe selection</a><br><a href="SignatureTotals.lean">Exact counts</a></div>
+<div><h3>Inspect the inputs</h3><a href="classes.json">Within-test equality labels</a><br><a href="probes.json">All separating probes</a><br><a href="clocks.json">Times and event counts</a><br><a href="events.bin" download>Stream fingerprints ↓</a></div>
+</div>
+<p>Lean checks the integer equality labels derived from the recorded signatures. It does not verify the trace extractor, the hash implementation or the physical GPU. Each browser replay also compares the two actual event streams directly, so it can check a claimed equality without relying on a digest alone.</p>
+<details><summary>SHA-256 of the download</summary><code class="hash">7a5697d10eac340f6c61367293b0355f825b32013e7e9c6f3170ef1a03ea7a71</code></details>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/agreement/"></script>
+</body>
+</html>
