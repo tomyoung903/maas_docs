@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can bandwidth explain a faster repeat?</title>
+<meta name="description" content="Test two calls of the same vLLM decode kernel. Compare 7,560 B300 durations, change the traffic assumptions and check a sharp error bound in Lean.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="reuse.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#rates">Skip to the bandwidth test</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Repeat the kernel</a>
+<a href="#rates">Two rate limits</a>
+<a href="#inputs">90 shapes</a>
+<a href="#conditions">Change the assumptions</a>
+<a href="#schedule">A one-tick change</a>
+<a href="#proof">Sharp bound</a>
+<a href="#check">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../decode/#reuse">Which buffer mattered? ↗</a>
+<a href="../feed/">Matrix operands ↗</a>
+<a href="../benchmarks/#challenge">Held-out operators ↗</a>
+<a href="../archive/">Timing archive ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div></nav>
+<main>
+<header id="top" class="hero">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Memory history</div>
+<h1>Can bandwidth explain a faster repeat?</h1>
+<p>Run the same vLLM attention kernel twice. On both B300s, the slowest repeat beat the fastest first call on every shape. A small batch saved more time than one fixed read bandwidth can explain while still serving a large batch fast enough.</p>
+<div class="badges"><span class="badge teal">7,560 GPU timings</span><span class="badge blue">vLLM · CUTLASS MLA</span><span class="badge purple">Retrospective</span><span class="badge green">No timing fit</span></div>
+<div class="actions"><a class="primary" href="#rates">Test the rates ↓</a><a href="#schedule">Try a different issue order</a><a href="#check">Download the proof</a></div>
+</header>
+<div class="kpis">
+<a href="#inputs"><span>Repeat always faster</span><b class="teal">180 / 180</b><small>90 shapes on each B300</small></a>
+<a href="#proof"><span>Board A · worst error floor</span><b class="orange">3.46%</b><small>All read sectors can disappear</small></a>
+<a href="#proof"><span>Board B · worst error floor</span><b class="orange">4.06%</b><small>All read sectors can disappear</small></a>
+</div>
+<p>These floors apply to a model that starts with cold inputs and attributes the entire gain to fewer read bytes. Each call can match any duration in its observed range. A change in scheduling, propagation delay, or write traffic can break the argument.</p>
+
+<section id="rates">
+<h2>How fast would the link have to be?</h2>
+<p>The first call has to move enough data. That puts a <b class="teal">lower limit</b> on bandwidth. To explain the speedup, the bytes that disappear must have taken enough time. That puts an <b class="orange">upper limit</b> on the same bandwidth.</p>
+<div id="loading" role="status">Checking the measurements and exact fractions…</div>
+<div class="card" id="console" hidden>
+<div class="controls">
+<label>Board<select id="board"><option value="A">B300 A</option><option value="B">B300 B</option></select></label>
+<label>Allowed targets<select id="stat"><option value="range">Full sample ranges</option><option value="median">Medians only</option></select></label>
+<label class="stretch">Traffic rule<select id="mode"></select></label>
+</div>
+<p class="muted" id="rule"></p>
+<div class="budget"><label for="tol">Worst error allowed</label><output id="amount" for="tol">0.00%</output>
+<input id="tol" type="range" min="0" max="800" step="1" value="0">
+<button id="zero" type="button">Exact</button><button id="try" type="button">Try 3%</button><button id="edge" type="button">First passing step</button></div>
+<div class="rates">
+<div class="key"><span class="teal">Minimum from the first call</span><b id="min"></b></div>
+<div class="track"><span id="lower"></span></div>
+<div class="key"><span class="orange">Maximum from the gain</span><b id="max"></b></div>
+<div class="track"><span id="upper"></span></div>
+<div class="axis"><span>0 TB/s</span><span id="middle"></span><span id="end"></span></div>
+</div>
+<div id="answer" class="warning" role="status" aria-live="polite"></div>
+<div class="two">
+<div class="card"><h3 id="large" class="teal"></h3><p id="need"></p></div>
+<div class="card"><h3 id="small" class="orange"></h3><p id="save"></p></div>
+</div>
+<p class="muted" id="fraction"></p>
+</div>
+<p class="muted">The bars show constraints on a hypothetical shared link. They do not measure its bandwidth. TB/s uses decimal bytes. Changing the slider changes only the test of the model.</p>
+</section>
+<section id="inputs">
+<h2>Inspect all 90 shapes</h2>
+<p>Each row compares one query per sequence, with 128 heads. The last column shows how much time the selected rule still needs to explain, after giving this row the slowest link that serves every first call. Times are in microseconds.</p>
+<div class="controls"><label>Batch size<select id="batch"><option value="0">All batches</option></select></label><label>Show<select id="filter"><option value="all">All shapes</option><option value="miss">Unexplained gains</option></select></label><span id="count" class="muted"></span></div>
+<div class="scroll samples" tabindex="0" aria-label="First and repeat times by shape">
+<table><thead><tr><th>B × tokens</th><th>First</th><th>Repeat</th><th>Gain floor</th><th>Removable MB</th><th>Unexplained µs</th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+<p class="muted">The gain floor is the smallest difference between the two allowed targets, before prediction error. The last column includes the selected error allowance. A zero means this test leaves the row possible.</p>
+<details><summary>How were the calls measured?</summary>
+<p>Every cycle updates a separate 256 MiB array, launches the captured one-kernel graph, then launches it again on the same buffers. The stream synchronizes between activities. We retain the two kernel durations, with 21 cycles after three initial ones. The disturbance cannot certify a cold cache, a stable clock or an empty queue. The ranges are extrema of those samples.</p>
+<p>The two boards each passed 269,879,040 numerical checks, covering BF16 outputs and FP32 log sums. The checks compare to a numerical reference with tolerances. The six batch sizes are absent from the <a href="../feed/">earlier 202 shapes</a>. The repeated-call timings were available when we derived this bound.</p>
+</details>
+</section>
+
+<section id="conditions">
+<h2>Which traffic assumptions matter?</h2>
+<p>Keep the same times. Change the minimum volume the first call must transfer or the maximum volume the repeat can save. The table shows the smallest possible worst relative error for each set of inequalities. Each board gets its own rate. Select a rule to inspect it above.</p>
+<div class="scroll" tabindex="0" aria-label="Exact worst error floors under seven hypotheses"><table><thead><tr><th>Traffic rule</th><th>A · ranges</th><th>B · ranges</th><th>A · medians</th><th>B · medians</th></tr></thead><tbody id="rules"></tbody></table></div>
+<div class="note"><b>Why does one row reach zero?</b> If every read and write sector can disappear, while only live inputs are compulsory, the constraints allow exact times. This leaves the actual hardware mechanism open.</div>
+<p>For a batch B of sequences of length T, the live query and KV inputs occupy <code>B × (128 + T) × 1,152</code> bytes. The lower bound assumes cold, uncompressed inputs. The read allowance counts each distinct 32-byte sector per warp instruction, including re-reads, stack loads, page entries and sequence lengths. These counts come from the virtual program.</p>
+<p>The rounding variant allows a full extra core tick per read instruction in a synchronized group of block pairs. One tick at 2.032 GHz is 125/254 ns. Independent service of each pair could require a larger allowance.</p>
+</section>
+
+<section id="schedule">
+<h2>One tick can change the whole order</h2>
+<p>Two jobs need the same unit. A occupies it for one tick, then continues independently for <i>N</i> ticks. B occupies the unit for <i>N</i> ticks. Give A priority on ties. Delay only A’s arrival by one tick.</p>
+<div class="card">
+<div class="budget"><label for="tail">B duration and A tail</label><output for="tail" id="ticks"></output><input id="tail" type="range" min="1" max="48" step="1" value="12"></div>
+<div class="legend"><span class="blue">A · shared unit</span><span class="purple">A · independent tail</span><span class="teal">B · shared unit</span></div>
+<div id="timeline"></div>
+<p role="status" id="late"></p>
+</div>
+<p>When the issuer must start a ready job, one tick can change the winner and delay completion by <i>N</i> ticks. A scheduler allowed to wait for A can limit the loss to one tick. Lean proves both statements for every positive integer <i>N</i>. This is a counterexample to extending the bandwidth bound to every scheduler.</p>
+</section>
+
+<section id="proof">
+<h2>Why the error floor is sharp</h2>
+<p>Call the first and repeat predictions <i>F</i> and <i>R</i>. Let <i>p</i> be time per byte. The first call must transfer at least <i>M</i> bytes. The repeat can avoid at most <i>C</i> bytes, plus an optional time allowance <i>D</i>.</p>
+<div class="eq"><code>F ≥ pM</code> &nbsp; and &nbsp; <code>0 ≤ F − R ≤ pC + D</code></div>
+<p>For a tolerated relative error <i>e</i>, let <i>L</i> and <i>U</i> be the first call’s lowest and highest allowed targets. Let <i>V</i> be the highest allowed repeat target. Then every row requires</p>
+<div class="eq"><code>pM ≤ (1 + e) U</code><br><code>pC ≥ (1 − e) L − (1 + e) V − D</code></div>
+<p>Take the most restrictive upper bound on <i>p</i> across all rows. If a lower bound exceeds it, those two rows rule out every price. Otherwise that same price works for all 90 inequalities. For each row choose the larger of the first lower limit and the compulsory cost. Choose the smaller of that time and the repeat upper limit for the repeat.</p>
+<p>Lean checks the threshold and a witness at equality. The construction permits independent baselines and overlap for every shape. It establishes feasibility of the inequalities alone. No price or baseline from the proof enters the simulator.</p>
+<details><summary>Which schedules obey the inequalities?</summary><p>The proof covers serial composition, parallel joins and minimum time over fixed alternatives, even when the best alternative changes. It sums removable service in series and takes a maximum across branches. The required bytes must lie on a compulsory serial chain. Rounding and any extra penalties must fit in the allowance. A readiness rule that removes an alternative can violate these conditions.</p></details>
+</section>
+<section id="check">
+<h2>Reproduce the result</h2>
+<div class="downloads"><div><h3><a href="reuse-proof.zip" download>Measurements, code and Lean proofs ↓</a></h3><p>Python 3.10+ and Lean 4.37.1. Runs offline on a CPU.</p><code class="hash">0f83b91880fc9e7f6f699a120a7a1eac75c75098dc0f50c677e06c7a2e882c37</code></div>
+<div><h3>From the extracted directory</h3><p><code>python3 -BS check.py --lean</code></p><p>The script checks 226,800 ordered pairs, reconstructs the tables and checks the proofs in Lean.</p></div></div>
+<div class="actions"><a href="reuse.json" download>Input data ↓</a><a href="rates.mjs" download>Browser arithmetic ↓</a><a href="../decode/decode-results.zip" download>Original experiment ↓</a><a href="../feed/">Try the timing simulator ↗</a></div>
+</section>
+</main></div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/reuse/"></script>
+</body>
+</html>
