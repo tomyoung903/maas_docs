@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · When two lengths look identical</title>
+<meta name="description" content="Compare 20 uncalibrated scheduling rules with 7,560 B300 kernel timings. Find which signals predict a tile boundary and which hide a faster repeat.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="transfer.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#inspect">Skip to the timings</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Two lengths</a>
+<a href="#compare">What transferred?</a>
+<a href="#inspect">Try all 20 rules</a>
+<a href="#features">What is missing?</a>
+<a href="#length">Same graph test</a>
+<a href="#check">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../feed/">Matrix operands ↗</a>
+<a href="../reuse/">Repeat time ↗</a>
+<a href="../decode/">Decode experiments ↗</a>
+<a href="../benchmarks/#challenge">Held-out operators ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div></nav>
+<main>
+<header id="top" class="hero">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Timing across input shapes</div>
+<h1>When two lengths look identical</h1>
+<p>The simulator gives the same time for 129 and 256 live tokens. Both occupy two tiles. On B300 B, the longer input ran <strong>1.472 μs faster</strong> on the repeat. Which part of that difference can any model recover from the same inputs?</p>
+<div class="badges"><span class="badge blue">vLLM · CUTLASS MLA</span><span class="badge teal">2 B300s</span><span class="badge purple">90 shapes</span><span class="badge orange">Retrospective</span></div>
+<div class="actions"><a class="primary" href="#inspect">Compare timings ↓</a><a href="#length">See the prospective test</a><a href="#check">Download both studies</a></div>
+</header>
+<noscript><div class="warning">The comparison controls need JavaScript. The summary, measurements, CPU replay and proof downloads remain available below.</div></noscript>
+<p id="failure" class="warning" role="alert" hidden></p>
+<section id="compare">
+<h2>What transferred to six other batch sizes?</h2>
+<p>We took the <a href="../feed/">same 20 scheduling rules</a> used on 202 decode shapes. We applied them unchanged at 4, 12, 44, 68, 72 and 74 sequences. The two selected rules were already fixed. The 90 measurements per board and condition existed before this comparison, so this tests transfer to other shapes retrospectively.</p>
+<div class="kpis">
+<a href="#inspect">Mean absolute percentage error<b class="teal">36.42% → 32.66%</b><small>Reference → primary</small></a>
+<a href="#inspect">Correct tile crossings<b class="green">120 / 120</b><small>Both rules got the direction right</small></a>
+<a href="#features">Faster repeats predicted<b class="orange">0 / 180</b><small>Both rules predicted a tie every time</small></a>
+</div>
+<p>Charging matrix operands to a shared path and splitting the Tensor Memory ports made the clock more accurate on all 360 comparisons. The improvement is between <strong>3.733 and 3.790 percentage points</strong> even if each target moves anywhere in its measured range. All 20 rules still finish earlier than the fastest observed sample in every comparison.</p>
+<p class="warning">A better absolute time did not always mean a better comparison. When one extra token required another tile, the mean error in the predicted time ratio rose from <b>3.21% to 4.00%</b>. Within a tile the primary rule predicted no change at all. Nine of those 120 comparisons had disjoint timing ranges.</p>
+</section>
+<section id="inspect">
+<h2>Compare a rule with the hardware</h2>
+<p>Each row is one CUDA kernel. Every group of three lengths surrounds a multiple of 128. The third length needs one more tile. A mark shows the forecast. A line shows the full range of 21 measured calls. The dot is their median.</p>
+<div class="card interactive">
+<div class="controls">
+<label class="wide">Scheduling rule<select id="rule"></select></label>
+<label>Batch size<select id="batch"></select></label>
+<label>Board<select id="board"><option>B</option><option>A</option></select></label>
+<label>Invocation<select id="arm"><option value="1">Repeat</option><option value="0">First</option></select></label>
+</div>
+<div class="actions presets"><button id="mainRule">Primary rule</button><button id="baseRule">Reference rule</button><button id="example">129 vs 256</button></div>
+<p class="muted" id="ruleText"></p>
+<div id="summary" class="eq" aria-live="polite"></div>
+<div class="legend"><span><i class="marker"></i>Prediction</span><span><i class="dot"></i>Measured median</span><span><i class="spanline"></i>Sample range</span></div>
+<div class="scroll" role="region" tabindex="0" aria-label="Measured and predicted durations in microseconds">
+<table><thead><tr><th>Tokens</th><th class="axis" id="axis">Time (μs)</th><th>Model (μs)</th><th>Hardware (μs)</th><th>Range (μs)</th><th>Abs. error</th></tr></thead><tbody id="times"></tbody></table>
+</div>
+<p class="muted">Each batch view covers one board and invocation. Highlighted rows share a simulated program. The headline means pool 90 shapes, two devices and two invocations equally. Error is the absolute difference divided by the observed median. The tile ratio divides the time after a crossing by the time before it.</p>
+</div>
+<details><summary>How do the 20 rules differ?</summary>
+<p>Each rule combines a global path, Tensor Memory service and a shared memory policy. The streaming path charges the total sector volume at the nominal link rate. The local alternative omits that external queue. A shared Tensor Memory path can serve 512 bytes per tick. Splitting it gives four 256-byte paths. Shared memory supplies up to 128 bytes per SM per tick.</p>
+<p>All five sharing policies include matrix operand reads. Other shared loads, stores and asynchronous copies can compete on that path. The last policy serializes operand service and matrix work. The <a href="../feed/#device">hardware test</a> examines the underlying overlap assumption.</p>
+</details>
+</section>
+<section id="features">
+<h2>How much can a shared prediction miss?</h2>
+<p>Group observations that look identical to a predictor. Even a different time chosen perfectly for each group must give every member of that group the same answer. Change the available information to see how far this limits accuracy.</p>
+<div class="card interactive">
+<div class="controls">
+<label class="wide">Information the predictor can see<select id="featuresIn">
+<option value="batch">20 clock readings + batch</option>
+<option value="clocks">20 clock readings alone</option>
+<option value="history">20 clock readings + first or repeat</option>
+<option value="both">20 clock readings + batch + first or repeat</option>
+<option value="shape">20 clock readings + batch + exact length</option>
+</select></label>
+<label>Board<select id="boundBoard"><option>B</option><option>A</option></select></label>
+<label>Timing target<select id="measure"><option value="median">Medians</option><option value="range">Any point in each range</option></select></label>
+</div>
+<div id="limits" aria-live="polite"></div>
+<div id="bands" aria-label="Error floor for each group in descending order" role="img"></div>
+<p class="muted" id="foot"></p>
+</div>
+<p>With the 20 clocks and batch size, at least one median on board B must be missed by <strong>10.301%</strong> or more. Allowing every observation its entire sample range still leaves a floor of about <strong>9.704%</strong>. Giving the predictor a first-or-repeat flag lowers the median floor to about <strong>2.719%</strong>. A lower floor does not establish that a simulator can achieve it.</p>
+<details><summary>Why is this bound sharp?</summary>
+<p>Within a group let <i>H</i> be the largest lower endpoint and <i>L</i> the smallest upper endpoint. Any prediction within relative error <i>e</i> must be at least (1 − <i>e</i>)<i>H</i> and at most (1 + <i>e</i>)<i>L</i>. The intervals first meet at <code>max(0, H − L) / (H + L)</code>. A common prediction exists there. The largest such value over the groups is the sharp worst-case error floor.</p>
+<p>Lean checks all 20 combinations of information, board and target. The construction uses measured data only to diagnose missing information. It supplies no fitted time to the simulator. Measured ranges are sample extrema. They carry no guarantee about future calls.</p>
+</details>
+</section>
+<section id="length">
+<h2>A new test changes only the live length</h2>
+<p>The older 129 and 256 runs used different inputs and graph captures. The new test holds a single CUDA graph, its buffer addresses, the page table, the query and all 256 key and value positions fixed within each batch. Only the contents of the length tensor change between settings. We check the answers against FP32.</p>
+<div class="note"><b>Predictions locked on 31 December 2026 at 16:50 SGT.</b> The prospective device results are pending. The figures below are predictions. No observation from the new test was used to choose a rule.</div>
+<div class="scroll" role="region" tabindex="0" aria-label="Future trial predictions in microseconds"><table>
+<thead><tr><th>Sequences</th><th>One tile (μs)</th><th>Two tiles (μs)</th><th>129 → 256</th><th>Two-tile input digest</th></tr></thead>
+<tbody id="planned"></tbody></table></div>
+<p>All 60 inputs reduce to 12 distinct projected programs. Within each padded group, even the relative 32-byte sector addresses and word masks agree for every modeled warp. At 74 sequences the primary clock gives <b>19.840 μs</b> on both lengths. Whether the physical chip sees a difference is the open question.</p>
+<details><summary>What counts as evidence?</summary>
+<p>At batch 74 the primary comparison uses the repeat at 129 and 256. Each board has 32 retained pairs, balanced between the two orders. Count the sign of each duration difference, keeping ties. The two-sided test compares their sum with all 601,080,390 balanced assignments. Under the sharp null, the assignment must be uniform and swapping the settings must not change a later measurement.</p>
+<p>We require the same nonzero direction and a probability at most 1/40 on both boards. On each board 128 to 129 must get significantly slower, while two calls at 256 must pass the sham check. Lean bounds the rejection count at 15,027,009 per board under the stated assumptions. We do not multiply the two probabilities. Failure to reject cannot establish equality.</p>
+</details>
+</section>
+<section id="check">
+<h2>Reproduce on a CPU</h2>
+<div class="downloads">
+<div><h3><a href="transfer.zip" download>90-shape comparison ↓</a></h3><p>Measurements, 1,800 forecasts and Lean proofs. Run <code>python3 -BSu check.py --all --jobs 2 --lean</code>.</p><code class="hash">b30db6dc119c692e63db83c18a15b242126f68e1abe50ceafd6029f2457c6030</code></div>
+<div><h3><a href="length-plan.zip" download>60-shape test plan ↓</a></h3><p>Orders, 1,200 forecasts, scoring and proofs. Run <code>python3 -BSu length_verify.py --all --jobs 2 --lean</code>.</p><code class="hash">459c5b4c2c4d7298d7b8337f4b1c0e7b83959db6a7d3bafb8708a976970c95ce</code></div>
+</div>
+<p class="muted">Use Python 3.10+, Node.js 22, a C++20 compiler and Lean 4.37.1. Both archives start at the normalized per-warp programs. Omit the flags for the quick Python check. SHA-256 digests appear below each download.</p>
+<div class="actions"><a href="clocks.json" download>Chart data ↓</a><a href="calc.mjs" download>Browser calculations ↓</a><a href="../reuse/">Test the bandwidth explanation ↗</a><a href="../feed/">Run the simulator ↗</a></div>
+</section></main></div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/transfer/"></script>
+</body>
+</html>
