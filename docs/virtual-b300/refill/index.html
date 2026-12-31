@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · How fast can a B300 admit new blocks?</title>
+<meta name="description" content="Count the new blocks a B300 had to admit as slots freed up. Inspect 884 launches, vary timing uncertainty and verify the bound in Lean.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="refill.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#inspect">Skip to the time window</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Block admission</a>
+<a href="#inspect">Count arrivals</a>
+<a href="#proof">Why the count holds</a>
+<a href="#change">Sensitivity</a>
+<a href="#suite">All 884 launches</a>
+<a href="#recheck">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../capacity/">Block capacity ↗</a>
+<a href="../progress/">Dispatch delays ↗</a>
+<a href="../scheduling/">Block placement ↗</a>
+<a href="../benchmarks/">Benchmark results ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Scheduling</div>
+<h1>How fast can a B300 admit new blocks?</h1>
+<p>In one short interval on card B, at least <strong>2,148 blocks</strong> had to enter slots as they freed up. A limit of one block every two cycles across the GPU would allow only <strong>1,529</strong>. The same rule failed on card A. We can count these arrivals without knowing how long each block took to reach its first timestamp.</p>
+<div class="actions"><a class="primary" href="#inspect">Inspect the interval</a><a href="#suite">Compare both cards</a><a download href="refill.zip">Get the checks ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#proof">Card A · minimum rate<b class="teal">0.6966 <i>blocks/cycle</i></b><small>1,677 admissions in at most 1,184 ns</small></a>
+<a href="#proof">Card B · minimum rate<b class="teal">0.7025 <i>blocks/cycle</i></b><small>2,148 admissions in at most 1,504 ns</small></a>
+<a href="#suite">Launches rejecting the ceiling<b class="orange">25 <i>of 884</i></b><small>4 still reject it at ±256 ns</small></a>
+</div>
+<p class="note">These bounds assume a maximum clock of 2,032 MHz, a timing error of at most ±32 ns per marker and continuous use of a slot until the block’s end marker. The first two figures use the same test on separate B300s. They constrain bursts of admissions into the streaming multiprocessors (SMs). A slower upstream dispatcher could have work queued in advance.</p>
+<noscript><p class="warning">Enable JavaScript to vary the assumptions. The derivation, counts and offline package are available below.</p></noscript>
+<p class="muted" role="status" id="status">Checking the marker records and proof summaries…</p>
+<section id="inspect">
+<div class="bar"><h2>Count the blocks that entered</h2><button disabled data-live type="button" id="reset">Reset</button></div>
+<p>Each block records two timestamps inside its run. We start at the earliest recorded end. The teal line counts how many more blocks have recorded a start than can fit at once. The gold line shows how many the proposed ceiling would allow, including one immediate admission.</p>
+<div class="card">
+<div class="controls">
+<label>Card<select id="board" disabled data-live><option value="A">B300 A</option><option value="B" selected>B300 B</option></select></label>
+<label>Launch<select id="trial" disabled data-live><option value="296">296 · earlier</option><option value="334">334 · later</option></select></label>
+<label class="slide"><span>Marker error <output for="noise" id="err">±32 ns</output></span><input id="noise" aria-label="Marker error in nanoseconds" type="range" min="0" max="512" step="1" value="32" disabled data-live></label>
+<label class="slide"><span>Clock ceiling <output for="freq" id="mhz">2,032 MHz</output></span><input id="freq" aria-label="Clock ceiling in megahertz" type="range" min="1000" max="4000" step="1" value="2032" disabled data-live></label>
+</div>
+<div class="presets"><span>Try a marker error</span><button disabled data-live data-noise="0">0 ns</button><button disabled data-live data-noise="32" aria-pressed="true">±32</button><button disabled data-live data-noise="128">±128</button><button disabled data-live data-noise="256">±256</button><button disabled data-live data-noise="353">±353</button><button disabled data-live data-noise="512">±512</button></div>
+<div class="plot">
+<div class="bar"><h3 id="focus">Card B · launch 296</h3><div class="key"><span class="teal">Minimum admissions</span><span class="orange">One every two cycles</span></div></div>
+<div id="figure" tabindex="0" role="slider" aria-label="Inspect a cutoff after the earliest end marker" aria-valuemin="0" aria-valuemax="2000" aria-valuenow="1440"></div>
+<div class="axis">Time after the earliest end marker (ns)</div>
+<div id="hint" class="muted">Move over the graph or use the arrow keys to inspect a cutoff.</div>
+</div>
+<div class="outputs" aria-live="polite">
+<div>Needed<b class="teal" id="need">2,148</b></div>
+<div>Allowed<b class="orange" id="allow">1,529</b></div>
+<div>Rate floor · approx.<b id="bound">0.7025</b></div>
+<div>Result<b class="loss" id="delta">619 too few</b></div>
+</div>
+<p id="verdict"></p>
+<details open><summary>Check the arithmetic</summary>
+<p id="calc"></p><p id="calc2"></p>
+<p class="muted">The vertical line marks the cutoff that forces the highest rate in this launch. Moving over the graph previews other cutoffs. Change a control to recompute the result.</p>
+</details>
+</div>
+</section>
+<section id="proof">
+<h2>Why a late timestamp can still expose a fast refill</h2>
+<div class="steps">
+<div><b>1 · Count the slots</b><p>The driver reports capacity for 16 blocks on each of 148 SMs. That gives 2,368 slots. Each of the four launches had 4,884 single-warp blocks with four barrier IDs.</p></div>
+<div><b>2 · Find the first end</b><p>At most 2,368 blocks could have entered before the earliest possible end. Each of the four runs already had 2,368 start markers well before any end marker.</p></div>
+<div><b>3 · Subtract</b><p>On B in launch 296, there were 4,516 starts by 130,688 ns. Subtract 2,368 slots. At least 2,148 admissions happened in the interval, whatever order the blocks ran in.</p></div>
+</div>
+<p>At the default settings the earliest end on B is 129,248 ns. Allow it to move 32 ns earlier and the cutoff 32 ns later. That leaves 1,504 ns. Give the distributor one free admission at the left endpoint. The remaining 2,147 admissions require a rate of at least 2,147 ÷ (1,504 × 2.032) ≈ 0.7025 blocks per cycle.</p>
+<details><summary>General bound for any interval</summary>
+<p>For cutoffs <i>u ≤ v</i>, count starts through <i>v</i> and subtract all ends strictly before <i>u</i>, then subtract capacity. Call the nonnegative part <i>N</i>. With error <i>e</i> per reading, at least <i>N</i> admissions occur from <i>u − e</i> through <i>v + e</i>. Subtracting the early end markers leaves blocks that must have occupied a slot at the window’s start or entered during it. This argument allows arbitrary delays between admission and the first marker and between the last marker and release.</p>
+<p>At a ceiling of <i>F</i> MHz, a proposed rate of <i>p/q</i> blocks per cycle and an immediate burst allowance <i>B</i> must satisfy the following inequality.</p>
+<code class="formula">1,000 q max(0, N − B) ≤ (v − u + 2e) F p</code>
+<p>The calculator fixes <i>u</i> at the first recorded end and tries every later start time as <i>v</i>. It checks one necessary condition for the timing model. Passing the check leaves other intervals and scheduling constraints open.</p>
+</details>
+</section>
+<section id="change">
+<h2>What would it take to keep the half-block ceiling?</h2>
+<p>Relax one assumption at a time. The values below are lower bounds with one admission free by default. The burst and slot counts use the selected cutoff. The clock and error limits cover all cutoffs from this first end. They are necessary conditions. A larger value does not guarantee a feasible schedule.</p>
+<div class="card">
+<div class="outputs">
+<div>Clock (MHz)<b id="clockAt">2,856</b></div>
+<div>Immediate burst<b id="burst">620</b></div>
+<div>Slots per SM<b id="slots">21</b></div>
+<div>Error per marker<b id="errorAt">±353 ns</b></div>
+</div>
+<p class="muted">The error test uses the cutoff with the largest time shortfall, at <span id="late">130,848 ns</span>. This can differ from the cutoff that forces the highest rate. <a id="certLink" href="BurstB296.lean">Lean evidence for B · 296</a> covers the reference assumptions.</p>
+</div>
+<p>The <a href="https://forums.developer.nvidia.com/t/the-latency-of-wave-launch/337324/2">NVIDIA discussion of wave launches</a> describes typical rates. We tested the stronger claim that one admission every two cycles is a hard ceiling for the whole GPU. The result leaves room for several distributors, burst capacity and queues upstream of a free slot. It does not determine which mechanism the chip uses.</p>
+<p>The <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#special-registers-globaltimer-globaltimer-lo-globaltimer-hi">PTX timer</a> has target-dependent behavior. The records advance in multiples of 32 ns. That observation alone cannot guarantee 32 ns of accuracy across SMs. The analysis assumes no preemption that frees a slot between the two markers.</p>
+</section>
+<section id="suite">
+<div class="bar"><h2>All 884 recorded launches</h2><a href="#inspect">Change assumptions ↑</a></div>
+<p>The same first-end test covers <strong>2,664,296 blocks</strong> across the original allocation and confirmation studies on two cards. At the selected settings <b class="orange" id="total">25 of 884</b> launches reject the ceiling.</p>
+<div class="card">
+<div id="conditions" class="muted">±32 ns · 2,032 MHz</div>
+<div class="tableWrap"><table><thead><tr><th>Test · card</th><th>Launches</th><th>Reject</th><th>Highest floor</th><th>Launch ID</th></tr></thead><tbody id="groupRows"></tbody></table></div>
+<p class="muted">Highest floor is the strongest lower bound in blocks per cycle among these recorded launches. Every launch ID is a zero-based index within its own test and card.</p>
+<details><summary>See all rejecting launch IDs</summary><p id="allCuts"></p></details>
+</div>
+<p>At ±512 ns and 2,032 MHz this test rejects none. The four examples above were chosen after reviewing the traces. No measured rate enters the virtual GPU as a fitted correction. See <a href="../benchmarks/">the benchmark report</a> for timing prediction accuracy.</p>
+</section>
+<section id="recheck">
+<h2>Reproduce the counts and proofs</h2>
+<p>Lean checks the interval argument and all 19,536 pairs of timestamps in the four examples. Python and JavaScript independently test the full set of launch histograms. The proofs are conditional on the stated hardware and clock assumptions.</p>
+<div class="downloads">
+<div><a download href="refill.zip"><b>Offline package · 357 kB ↓</b></a><p>Unzip and run <code>python3 -BSu reproduce.py</code>. Add <code>--node --lean</code> for the independent checks. Tested with Node.js 22 and Lean 4.37.1. No GPU is required.</p><code class="hash">f8ed10abf9b2341f2f3c293e948ce9c4e2b223cd7f50efbd2d225cbdd31fbf46</code></div>
+<div><b>Inspect the evidence</b><p><a href="README.md">Derivation</a> · <a href="BurstAdmission.lean">Admission theorem</a> · <a href="BurstCert.lean">Certificates</a> · <a href="windows.json">Four windows</a> · <a href="fronts.json">884 histograms</a> · <a href="refill.mjs">Browser check</a></p>
+<p>Rebuild all histograms with <code>--archive</code> and the original <a href="https://raw.githubusercontent.com/tomyoung903/maas_docs/f1a268ccfea6b55b859b3f94c58648a009cbb87b/tools/virtual_b300/packages/capacity-ab-d3313f8bcee851b9/capacity-results.zip">capacity-results.zip</a> (24.3 MB).</p>
+<p id="verification" class="muted"></p></div>
+</div>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/refill/"></script>
+</body>
+</html>
