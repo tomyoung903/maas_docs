@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d1117">
 <title>Virtual B300 · 6,052 archived inputs</title>
-<meta name="description" content="Replay an uncalibrated GPU timing model for 5,394 inputs in the browser. Compare 150,552 recorded trials across 44 operators and inspect two verified limits on accuracy.">
+<meta name="description" content="Replay an uncalibrated GPU timing model for all 6,052 inputs in the browser. Compare 150,552 recorded trials across 44 operators and inspect two verified limits on accuracy.">
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="archive.css">
 <script type="module" src="archive.mjs"></script>
 <script type="module" src="traffic.mjs"></script>
+<script type="module" src="own.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#explore">Skip to simulator</a>
@@ -20,6 +21,7 @@
 <div class="toc">Virtual B300</div>
 <a href="#summary">Archive results</a>
 <a href="#explore">Run a program</a>
+<a href="#custom">Your own kernel</a>
 <a href="#gap">Identical programs</a>
 <a href="#intervention">Retest SiLU</a>
 <a href="#traffic">Count the work</a>
@@ -51,15 +53,16 @@
 </div>
 <p>The main score counts each distinct operation and shape once. Changing the reference from the median to the most favorable duration inside each observed range still leaves <b>at least 31.668% mean error</b>. We need more than a different way of picking the timing sample.</p>
 <p class="note">The remaining <a href="#explore" data-group="radix">201 top-k inputs</a> use replacement data because their original random values were lost. We report them separately. All these measurements existed during model development. For generalization, see the <a href="../benchmarks/#challenge">35-operator held-out test</a>.</p>
-<div class="actions"><a class="primary" href="#explore">Run a case ↓</a><a href="#gap">Inspect a counterexample ↓</a><a href="archive-replay.zip" download>CPU replay and Lean proofs ↓</a></div>
+<div class="actions"><a class="primary" href="#explore">Run a case ↓</a><a href="#custom">Run your kernel ↓</a><a href="#gap">Inspect a counterexample ↓</a><a href="https://raw.githubusercontent.com/tomyoung903/maas_docs/770a7147aa527776cdbf160d3e12d91a25fcfa09/tools/virtual_b300/packages/archive-6052-b55108c8ec6a60d2.zip" download>CPU replay and Lean proofs ↓</a></div>
 </section>
 <section id="explore">
 <h2>Run a program</h2>
 <p>Both axes use logarithmic time in microseconds. Select a point or a case number. Points below the diagonal finish too early. The band marks predictions within 10%.</p>
+<p class="archive-links">Try a case <a data-case="436" href="#explore">SiLU</a><a data-case="2422" href="#explore">Causal attention</a><a data-case="2063" href="#explore">MLA decode</a><a data-case="5304" href="#explore">Top-k proxy</a></p>
 <div class="card explorer">
 <div class="controls">
 <label>Selection<select id="group">
-<option value="matched">Main score · 5,851</option><option value="browser">Browser replay · 5,394</option>
+<option value="matched">Main score · 5,851</option><option value="browser">All inputs · 6,052</option>
 <option value="wave">Repeated paths · 2,673</option><option value="routes">Expanded paths · 2,153</option>
 <option value="tile">FP8 tiles · 546</option><option value="exchange">Cluster exchange · 22</option>
 <option value="attention">Causal attention · 255</option><option value="decode">MLA decode · 202</option>
@@ -83,14 +86,42 @@
 <label>Input · shape keys t and d<select id="pick" aria-describedby="hint"></select></label>
 <div id="card"></div>
 <div id="replay" hidden>
-<button class="primary" id="run">Run both clocks</button>
+<button class="primary" id="run">Run both clocks</button><button id="abort" type="button" hidden>Cancel</button>
 <div id="result" role="status" aria-live="polite"></div>
 <details id="source" hidden><summary>Inspect or save the virtual program</summary><pre></pre><a id="save" download>Save program ↓</a></details>
 </div>
 </div>
 </div>
 </div>
-<p class="muted">The worker receives a case number. It retrieves the anonymous program, checks its SHA-256 digest and runs both clocks without reference times. The chart checks the output afterward. A first run loads a 5 MB program library. Attention, MLA and top-k have separate CPU replays.</p>
+<p class="muted">The worker receives a case number. It retrieves the anonymous program, checks its SHA-256 digest and runs both clocks without reference times. The chart checks the output afterward. All 6,052 cases run here. The first run loads the relevant library. For attention, MLA and top-k, the worker requests the required part of the public ZIP from GitHub. Large programs can take longer. You can cancel a run at any time.</p>
+</section>
+<section id="custom">
+<h2>Predict your own kernel</h2>
+<p>Start with one compiled <code>sm_103</code> kernel and its launch description. The <a href="offline-compiler.zip" download>CPU compiler ↓</a> reads disassembly and resolves lane paths and addresses. It needs no GPU. It exports an anonymous text program for the same clocks used above.</p>
+<pre><code>sh build.sh
+python3 -BSu predict.py example_set.cubin add32.json --output add32.txt</code></pre>
+<p class="muted">Use Python 3.11 or later, C++20, CUDA 13.2 binary tools and Node.js 22. Replace the example binary and JSON with your own files. Add <code>--lower-only</code> to skip Node. Cluster launches, arbitrary control splits and unresolved data-dependent addresses are outside this compiler’s scope.</p>
+<div class="card filetest">
+<div class="controls">
+<label>Example<select id="own-kernel"></select></label>
+<label>Launch setting<select id="own-size"></select></label>
+<button type="button" id="own-run" class="primary">Run example</button>
+<button type="button" id="own-stop" hidden>Cancel</button>
+</div>
+<div class="controls file-choice">
+<label>Or open a local text program<input id="own-file" type="file" accept=".txt,text/plain"></label>
+<button type="button" id="own-go" disabled>Run file</button>
+</div>
+<p class="muted">Files stay in this browser. Select the text file exported by the compiler, up to 4 MiB. Keep your binary on your own machine.</p>
+<div id="own-running" role="status">Loading the 96 example programs…</div>
+<div id="own-answer"></div>
+<details><summary>Inspect this example’s launch and CUDA source</summary>
+<pre><code id="own-json"></code></pre>
+<pre class="scroll-source"><code id="own-cuda"></code></pre>
+</details>
+</div>
+<p>The 12 example kernels are separate from the open-library benchmark above. Each has eight launch settings. Changing one byte of dynamic shared memory can force a second wave. Changing a pointer by one element can add a sector to every warp load. Choose the matching launch settings to compare the two effects.</p>
+<p><a href="examples.json" download>Download all 96 predictions ↓</a> · <a href="../capacity/">Inspect the capacity rule ↗</a></p>
 </section>
 <section id="gap">
 <h2>One program, two different GPU times</h2>
@@ -102,7 +133,7 @@
 </div>
 <div id="pairview"></div><div id="pairnote" class="eq"></div>
 </div>
-<p>Among 5,394 programs, there are 4,883 distinct byte strings. Of 311 groups with repeats, 220 have different medians and nine have disjoint trial ranges for at least one pair. The strongest pair forces <b>5.1233%</b> maximum error on the medians. Allowing any reference in each range still forces <b>4.7381%</b>.</p>
+<p>The 6,052 inputs produced 5,478 distinct byte strings. Of the 351 groups with repeats, 259 have different medians. In 28 groups at least two sets of observed times are disjoint, giving 61 conflicting pairs. The strongest pair forces <b>5.1233%</b> maximum error on the medians. Allowing any reference in each range still forces <b>4.7381%</b>.</p>
 <p>These bounds apply to every deterministic predictor that sees only those bytes. The inputs could differ in alignment, prior memory traffic or other unrecorded state. The archive cannot tell us which. The two worst cases came from different collection batches. A <a href="#gap" id="same">same-batch pair</a> still forces more than 4.73% error even with the full ranges.</p>
 </section>
 <section id="intervention">
@@ -173,22 +204,24 @@
 <section id="proof">
 <h2>What Lean checks</h2>
 <p><b>Mean error.</b> For each input Lean checks the middle duration against equal-sized lower and upper halves. It bounds the exact relative error by a rational interval with width 10<sup>−8</sup> and sums all intervals. At the medians the mean is 32.832072% to six decimals by exact arithmetic. Replacing each median with any integer duration in its observed range puts the mean between <b>31.668% and 33.919%</b>.</p>
-<p><b>Identical programs.</b> Suppose a shorter duration cannot exceed <i>a</i> and a longer duration cannot fall below <i>b</i>. A single prediction at relative tolerance <i>e</i> must lie between (1 − <i>e</i>)<i>b</i> and (1 + <i>e</i>)<i>a</i>. This requires <i>e</i> ≥ (<i>b</i> − <i>a</i>) / (<i>b</i> + <i>a</i>). Lean also checks that the largest pairwise limit is attainable across all 4,883 groups if every distinct program may choose any rational clock. This is an information limit. The simulator never uses those choices.</p>
+<p><b>Identical programs.</b> Suppose a shorter duration cannot exceed <i>a</i> and a longer duration cannot fall below <i>b</i>. A single prediction at relative tolerance <i>e</i> must lie between (1 − <i>e</i>)<i>b</i> and (1 + <i>e</i>)<i>a</i>. This requires <i>e</i> ≥ (<i>b</i> − <i>a</i>) / (<i>b</i> + <i>a</i>). Lean also checks that the largest pairwise limit is attainable across all 5,478 groups if every distinct program may choose any rational clock. This is an information limit. The simulator never uses those choices.</p>
+<p><b>Skipping private work.</b> A warp can sometimes advance to its next request without checking the shared link after every instruction. Lean proves when this preserves the same shared grants and final state. The local steps must terminate, affect only private state and preserve the order of pending requests.</p>
 <p class="warning">The statements assume the supplied programs, grouping and measurements. Python checks the groupings by decompressing and comparing bytes. The proofs establish arithmetic consequences for this archive. They do not establish the physical scheduling policy, the completeness of the machine or the optimality of arbitrary B300 kernels.</p>
 </section>
 <section id="download">
 <h2>Reproduce the results</h2>
 <div class="downloads">
-<div><a href="archive-replay.zip" download>Simulator, trials and proofs ↓</a><p>Extract the ZIP. Run a case with Node.js 22 or audit every score with Python 3.11. Lean 4.37.1 checks all 71 proof files.</p><pre>node simulate.mjs 436
+<div><a href="https://raw.githubusercontent.com/tomyoung903/maas_docs/770a7147aa527776cdbf160d3e12d91a25fcfa09/tools/virtual_b300/packages/archive-6052-b55108c8ec6a60d2.zip" download>Simulator, trials and proofs ↓</a><p>Extract the ZIP. Run a case with Node.js 22 or audit every score with Python 3.11. Lean 4.37.1 checks all 72 proof files.</p><pre>node simulate.mjs 436
 python3 -BSu audit.py
 python3 -BSu geometry_lean.py . 2</pre></div>
-<div><a href="rows.json" download>6,052 forecasts and all trials ↓</a><p>The full CPU run checks 10,788 clocks against the saved predictions. It may take several minutes.</p><pre>node simulate.mjs --all &gt; output.jsonl
+<div><a href="rows.json" download>6,052 forecasts and all trials ↓</a><p>The full CPU run checked all 12,104 times against the saved predictions in 34 minutes on our test machine.</p><pre>node simulate.mjs --all &gt; output.jsonl
 python3 -BSu audit.py output.jsonl</pre></div>
 </div>
-<p class="muted">Run your own virtual input with <code>node simulate.mjs --from input.txt</code> after exporting a program. The README explains the grammar and the separate <a href="../attention/attention-replay.zip">attention</a>, <a href="../decode/capacity-replay.zip">MLA</a> and <a href="../rank/rank-predictions.zip">top-k</a> packages.</p>
-<details><summary>Files and checksums</summary><p><a href="sha256.txt">Archive contents</a> · <a href="gap.json">Conflicting pairs</a> · <a href="totals.json">Lean totals</a></p><p>SHA-256 of the ZIP</p><code class="hash">57df1f6be65abad7b64ca5700f69b54b9689f1826ac14f94679890933b0afcb0</code></details>
+<p class="muted">Run your own virtual input with <code>node simulate.mjs --from input.txt</code> after exporting a program. The README explains the grammar. The original <a href="../attention/attention-replay.zip">attention</a>, <a href="../decode/capacity-replay.zip">MLA</a> and <a href="../rank/rank-predictions.zip">top-k</a> packages describe the individual experiments.</p>
+<details><summary>Files and checksums</summary><p><a href="sha256.txt">Archive contents</a> · <a href="gap.json">Conflicting pairs</a> · <a href="totals.json">Lean totals</a></p><p>SHA-256 of the full 34.2 MB ZIP</p><code class="hash">b55108c8ec6a60d23d02459ededd0bf3dc8b0d7a04c9298cf901dd880ef007a7</code></details>
 </section>
 </main>
 </div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/archive/"></script>
 </body>
 </html>

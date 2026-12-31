@@ -1,29 +1,52 @@
-import {predict} from './execute.mjs'
-const asHex=bytes=>[...new Uint8Array(bytes)].map(v=>v.toString(16).padStart(2,'0')).join('')
-const library=async file=>{
-  const r=await fetch(new URL(file+'.json',import.meta.url))
-  if(!r.ok)throw Error('Could not fetch '+file+' ('+r.status+')')
-  return r.json()
+import {reader} from './ranges.mjs'
+import {simulator} from './simulator.mjs'
+import {sources} from './sources.mjs'
+export {unpack} from './sources.mjs'
+async function file(name){
+  const r=await fetch(new URL(name,import.meta.url))
+  if(!r.ok)throw Error('Could not fetch '+name+' ('+r.status+')')
+  return r
 }
-let programs
-export async function unpack(payload,h){
-  const data=Uint8Array.from(atob(payload),c=>c.charCodeAt(0))
-  const body=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()
-  if(asHex(await crypto.subtle.digest('SHA-256',body))!==h)throw Error('Program digest mismatch')
-  return new TextDecoder('utf-8',{fatal:true}).decode(body)
+let external
+async function library(name){
+  if(name==='index'||name==='programs')return (await file(name+'.json')).json()
+  if(!external)external=reader(await (await file('ranges.json')).json())
+  try{return await external(name)}
+  catch(e){throw Error(e.message+'. The complete archive ZIP also works offline.')}
 }
-export async function simulateCase(id){
-  programs??=Promise.all([library('index'),library('programs')])
-  const [index,tapes]=await programs
-  const hash=index.find(row=>row[0]===id)?.[4]
-  if(!hash)throw Error('Program unavailable for this input')
-  const source=await unpack(tapes[hash],hash)
-  const result=predict(source)
-  return {id,hash,source,result}
+async function prepare(){
+  let binary=null
+  // If this browser blocks WebAssembly, use the same rules in JavaScript.
+  try{
+    if(typeof WebAssembly!=='undefined')binary=await (await file('pipeline.wasm')).arrayBuffer()
+  }catch{}
+  if(binary){
+    try{return {run:simulator(binary),accelerated:true}}catch{}
+  }
+  return {run:simulator(),accelerated:false}
+}
+let interest
+export async function simulateCase(id,progress=null){
+  interest??=Promise.all([library('index'),sources(library),prepare()])
+  const [index,load,engine]=await interest
+  const row=index.find(x=>x[0]===id)
+  if(!row)throw Error('Program unavailable for this input')
+  const source=await load(row)
+  const result=await engine.run(source,progress)
+  return {id,hash:row[4],source,result}
 }
 if(typeof self!=='undefined'&&typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
   self.onmessage=async({data})=>{
-    try{self.postMessage(await simulateCase(data))}
-    catch(e){programs=null;self.postMessage({id:data,error:String(e.message)})}
+    try{
+      let sent=-Infinity
+      const signal=(n,total)=>{
+        const now=performance.now()
+        if(now-sent>200&&n<total){
+          self.postMessage({id:data,progress:n/total})
+          sent=now
+        }
+      }
+      self.postMessage(await simulateCase(data,signal))
+    }catch(e){interest=null;self.postMessage({id:data,error:String(e.message)})}
   }
 }

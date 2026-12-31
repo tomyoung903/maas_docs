@@ -20,7 +20,7 @@ export function checked(rows){
     x.y=a[a.length>>1]
     x.lib=lib(x.op)
     x.search=(title(x.op)+' '+x.op+' '+x.t+' '+x.d).toLowerCase()
-    x.browser=!(x.engine in downloads)
+    x.browser=true
   }
   return rows
 }

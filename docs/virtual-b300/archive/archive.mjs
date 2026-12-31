@@ -19,7 +19,13 @@ const highlight=()=>{
 window.addEventListener('scroll',highlight,{passive:true});highlight()
 const figure=graph($('chart'),$('tip'),choose)
 let all,active,point,groups,detail,mode='stream',worker,link
+function cancel(){
+  if(worker){worker.terminate();worker=null}
+  $('abort').hidden=true
+  $('run').disabled=false
+}
 function release(){
+  if($('run').disabled)cancel()
   if(link){URL.revokeObjectURL(link);link=null}
   $('source').hidden=true;$('source').open=false
   $('source').querySelector('pre').textContent=''
@@ -28,27 +34,31 @@ function release(){
 }
 function fail(err){
   $('result').textContent='Replay stopped. '+err
-  $('run').disabled=false
-  if(worker)worker.terminate()
-  worker=null
+  cancel()
 }
 function play(){
   const id=point.id
-  release();$('run').disabled=true
+  release();$('run').disabled=true;$('abort').hidden=false
   $('result').textContent='Checking the program and running both clocks…'
   try{
     if(!worker){
       worker=new Worker(new URL('./runner.mjs',import.meta.url),{type:'module'})
-      worker.onerror=e=>fail(e.message||'Use the offline replay if the browser blocks workers.')
+      const current=worker
+      worker.onerror=e=>{if(current===worker)fail(e.message||'Use the offline replay if the browser blocks workers.')}
       worker.onmessage=e=>{
-        const {id,result:x,hash,source,error}=e.data
-        if(point?.id!==id)return
+        const {id,result:x,hash,source,error,progress}=e.data
+        if(point?.id!==id||current!==worker)return
+        if(progress!=null){
+          $('result').textContent='Running both clocks · '+pct(progress,1)+' of '+(point.engine==='radix'?'waves':'scheduled events')+' complete'
+          return
+        }
+        $('abort').hidden=true
         if(error)return fail(error)
         const ok=x.stream===point.stream&&x.local===point.local
         const fields=[['Streaming',ns(x.stream)],['Local',ns(x.local)],['Core ticks',count(x.ticks)],['Local ticks',count(x.localTicks)],['Request bytes',count(x.bytes)]]
-        for(const [k,n] of Object.entries({issues:'Warp instructions',waves:'Waves',barriers:'Barrier arrivals',tasks:'Matrix tiles',workers:'Workers',blocks:'Blocks',remote:'Remote operations'}))if(x[k]!=null)fields.push([n,count(x[k])])
+        for(const [k,n] of Object.entries({issues:'Warp instructions',localIssues:'Local instructions',probes:'Late checks per pair',localProbes:'Local late checks per pair',mma:'Matrix instructions',ops:'Matrix operations',waves:'Waves',barriers:'Barrier arrivals',tasks:'Matrix tiles',workers:'Workers',blocks:'Blocks',remote:'Remote operations'}))if(x[k]!=null)fields.push([n,count(x[k])])
         put('result','<b class="'+(ok?'green':'orange')+'">'+(ok?'Both clocks match the saved predictions.':'Clock mismatch. Inspect the input.')+'</b>'+info(fields)+'<span class="muted">Program SHA-256 · '+hash.slice(0,14)+'…</span>')
-        $('source').querySelector('pre').textContent=source
+        $('source').querySelector('pre').textContent=source.length>6144?source.slice(0,6144)+'\n… Preview ends here. Download all '+count(source.length)+' bytes below.':source
         link=URL.createObjectURL(new Blob([source],{type:'text/plain'}))
         $('save').href=link;$('save').download='virtual-input-'+id+'.txt'
         $('run').disabled=false;$('source').hidden=false
@@ -65,7 +75,7 @@ function choose(id){
   if(!x){put('card','<p>No inputs match. Try another filter.</p>');return}
   $('pick').value=x.id;figure.pick(x.id)
   const err=delta(x,mode)
-  const note=methods[x.engine]?'<p><a href="'+methods[x.engine]+'">See dedicated model ↗</a> · <a href="'+downloads[x.engine]+'" download>CPU replay ↓</a></p>':''
+  const note=methods[x.engine]?'<p><a href="'+methods[x.engine]+'">Model details ↗</a> · <a href="'+downloads[x.engine]+'" download>Original files ↓</a></p>':''
   const v=x.samples
   put('card','<h3>'+title(x.op)+'</h3><div class="muted">'+machines[x.engine]+' · Batch '+(1+x.source)+' · '+x.ng+' kernel'+(x.ng===1?'':'s')+'</div>'+
     info([['GPU median',ns(x.y)],[mode==='stream'?'Streaming':'Local service',ns(x[mode])],['Signed error','<b class="'+(10*Math.abs(x[mode]-x.y)<=x.y?'green':'orange')+'">'+(err>0?'+':'')+pct(err)+'</b>'],['Trial range',count(v[0])+'–'+ns(v.at(-1))],['Shape keys',dims(x)]])+
@@ -144,12 +154,14 @@ async function boot(){
   $('reset').onclick=()=>jump()
   $('pick').onchange=()=>choose(+$('pick').value)
   $('run').onclick=play
+  $('abort').onclick=()=>{cancel();$('result').textContent='Replay cancelled.'}
   $('order').onchange=byOp
   $('ops').onclick=e=>{
     const op=e.target.closest('button')?.dataset.op
     if(op){jump(op==='fi_topk'?'radix':'matched',op);$('explore').scrollIntoView()}
   }
   for(const a of document.querySelectorAll('a[data-group]'))a.onclick=()=>jump(a.dataset.group)
+  for(const a of document.querySelectorAll('.archive-links a[data-case]'))a.onclick=()=>openCase(+a.dataset.case)
   $('pairview').onclick=e=>{const a=e.target.closest('[data-case]');if(a)openCase(+a.dataset.case)}
   $('basis').onchange=pairOptions
   $('pair').onchange=showPair
