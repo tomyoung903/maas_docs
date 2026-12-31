@@ -20,6 +20,7 @@
 <a href="#summary">Archive results</a>
 <a href="#explore">Run a program</a>
 <a href="#gap">Identical programs</a>
+<a href="#intervention">Retest SiLU</a>
 <a href="#scatter">Errors by operation</a>
 <a href="#coverage">What was simulated</a>
 <a href="#proof">Lean checks</a>
@@ -101,6 +102,23 @@
 </div>
 <p>Among 5,394 programs, there are 4,883 distinct byte strings. Of 311 groups with repeats, 220 have different medians and nine have disjoint trial ranges for at least one pair. The strongest pair forces <b>5.1233%</b> maximum error on the medians. Allowing any reference in each range still forces <b>4.7381%</b>.</p>
 <p>These bounds apply to every deterministic predictor that sees only those bytes. The inputs could differ in alignment, prior memory traffic or other unrecorded state. The archive cannot tell us which. The two worst cases came from different collection batches. A <a href="#gap" id="same">same-batch pair</a> still forces more than 4.73% error even with the full ranges.</p>
+</section>
+<section id="intervention">
+<h2>Retest SiLU with the same buffers</h2>
+<p>To separate a change of shape from a change in memory history, the next experiment uses the same input values in three views. Each view uses the same input and output pointers at a given placement. We cross three shapes with four buffer placements and five orders of scratch operations.</p>
+<div class="card">
+<h3>Predictions recorded before the new trials</h3>
+<p>Every graph runs the same 30 scratch operations and two SiLU kernels. Only the order of the memory accesses changes between histories. We predict the second SiLU using the earlier virtual program and a 126.5 MiB capacity rule.</p>
+<div class="scroll"><table><thead><tr><th>Intervening scratch pairs</th><th>Target + scratch</th><th>Predicted time</th><th>Cases</th></tr></thead>
+<tbody><tr><th>1</th><td>48 MiB</td><td>5,723 ns</td><td>12</td></tr>
+<tr><th>5 · two orders</th><td>112 MiB</td><td>5,723 ns</td><td>24</td></tr>
+<tr><th>6</th><td>128 MiB</td><td>6,413 ns</td><td>12</td></tr>
+<tr><th>10</th><td>192 MiB</td><td>6,413 ns</td><td>12</td></tr></tbody></table></div>
+<p class="muted">The model assumes that the complete footprint stays available if it fits. Crossing from five to six pairs changes its prediction by 690 ns. A reversed order at five pairs gives the same prediction.</p>
+</div>
+<p>Across 60 rounds, every condition appears once in every position. Within rounds every ordered pair of different conditions occurs once as consecutive trials. We compare the argument bytes for the captured launches, report equality only and check the complete outputs. The four candidate variables give 16 combinations. For each combination, Lean can check the smallest worst-case error forced by treating inputs with the same visible variables as equivalent.</p>
+<div class="actions"><a href="silu-predictions.zip" download>Download the predictions and experiment ↓</a><code>python3 -BSu silu_verify.py --synthetic --lean</code></div>
+<p class="muted">We chose SiLU because the earlier timings disagreed. The prospective part is the new timing comparison. The preview uses synthetic values to test the proof generator. <a href="../memory/#histories">See the related 44-operator experiment ↗</a></p>
 </section>
 <section id="scatter">
 <h2>Errors by operation</h2>
