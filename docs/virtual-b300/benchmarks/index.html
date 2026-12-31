@@ -196,6 +196,16 @@
 <p>For 90 previously measured shapes on two cards, <a href="../envelope/">a retrospective test of 104 duration models</a> puts the best possible worst-case error at 6.21% for a shared monotone rule that scales with its inputs. Lean checks this limit. It does not score a new predictor.</p>
 <p>The <a href="../writes/#archive">partial write check</a> reuses 20,102 timings from the vLLM archive, paired launches and buffer-reuse experiment. None of them rules out two 32-byte transfers per output word under the 8 TB/s service assumption.</p>
 <p>In a retrospective check of <a href="../attention/">255 PyTorch attention shapes</a>, the simulation was early for all 37 inputs below 256 tokens and late for 41 of 42 at 4,096 tokens or more. <a href="../attention/#order">Two shapes</a> show why a common timing correction cannot fix that pattern.</p>
+<h3 id="timestamps">Does tracing change the measured time?</h3>
+<p class="note"><b>Planned test · 560 existing inputs.</b> The blind scores above remain fixed. The new test compares the default software trace with NVIDIA’s <a href="https://docs.nvidia.com/cupti/13.0.1/main/main.html#hardware-event-system-hes">Blackwell hardware timestamps</a>. A separate control uses CUDA events with tracing off. No result from this comparison enters a prediction.</p>
+<p>Each input uses one captured kernel. Measure the kernel on its own and in a chain of 16 copies. If even the smallest possible sum of the 16 traced durations exceeds the longest untraced interval, those durations cannot all carry over to an untraced run. The test allows gaps between kernels and checks every pairing of recorded samples. It cannot by itself identify the cause of a discrepancy.</p>
+<details><summary>Timing assumptions and checks</summary>
+<p>Allow ±64 ns per kernel duration and ±1,024 ns per CUDA event interval. Also repeat the test with smaller and larger allowances. These are assumptions. The documented <a href="https://docs.nvidia.com/cuda/archive/13.0.1/cuda-driver-api/group__CUDA__EVENT.html">event resolution</a> does not guarantee a bound on timing error.</p>
+<p>Both cards start and finish with tracing off. Reverse the order of the two tracing methods on the second card. Check matching launches, outputs, missing records and whether each traced chain fits inside its own event interval. Keep 21 samples per condition after three discards.</p>
+<p><a href="timestamps.zip" download>Download the test plan and source · 49 kB ↓</a> or read the <a href="Observer.md">protocol</a> and <a href="Observer.lean">Lean proof</a>. Unzip and run <code>python3 -BSu check.py --lean</code>. The offline checks use synthetic timings. The hardware comparison is pending.</p>
+<p class="muted">The plan was frozen on 1 January 2027 at 02:53:48 Singapore time.</p>
+<code style="overflow-wrap:anywhere;white-space:normal">SHA-256 5e19bdf49be0e6c7d452191e0bc01df19af935e090ec8784059aa0831c8699e4</code>
+</details>
 </section>
 <section id="lean">
 <h2>8. Lean proofs and limits</h2>
