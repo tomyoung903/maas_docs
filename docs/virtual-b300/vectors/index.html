@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Run a vector kernel</title>
+<meta name="description" content="Step through compiled BF16 programs on a virtual B300. Compare 35 operators on two boards and test which inputs a model must retain for a 3% error target.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="vectors.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Vector kernels</a>
+<a href="#run">Run a kernel</a>
+<a href="#accuracy">Compare the rules</a>
+<a href="#step">One machine step</a>
+<a href="#order">Test a 3% target</a>
+<a href="#minimum">Why three inputs?</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../benchmarks/#challenge">Original blind test ↗</a>
+<a href="../refill/">Block admission ↗</a>
+<a href="../benchmarks/#timestamps">Timestamp study ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; PyTorch BF16</div>
+<h1>Run a vector kernel on a virtual B300</h1>
+<p>For the same operator, the model correctly ranked every pair of sizes with disjoint timing ranges. It also predicted less time than the fastest sample for every input on both boards. Run the same program here and see where the missing time shows up.</p>
+<div class="badges"><span class="badge blue">35 operators</span><span class="badge teal">23,520 measurements</span><span class="badge purple">No fitted timing terms</span><span class="badge orange">Retrospective test</span></div>
+<div class="actions"><a class="primary" href="#run">Run locally ↓</a><a href="#order">Test an error limit ↓</a><a href="vectors.zip" download>Download code and data ↗</a></div>
+</header>
+<div class="kpis">
+<a href="#accuracy">Mean absolute percentage error<b class="orange">56.67% <i>on A</i></b><small>56.29% on B · primary rule W</small></a>
+<a href="#accuracy">Size comparisons ranked correctly<b class="teal">7,831 <i>of 7,831</i></b><small>Only disjoint ranges on the same board</small></a>
+<a href="#order">Worst error forced by a reversal<b class="purple">≥ 11.32% <i>on A</i></b><small>Even combining all 11 times monotonically</small></a>
+</div>
+<noscript><p class="warning">Enable JavaScript for simulations and pair comparisons. The offline package includes the data and proofs.</p></noscript>
+<div id="fault" class="warning" role="alert" hidden></div>
+<section id="run">
+<h2>1. Run a compiled program</h2>
+<p>Choose one of the 16 measured sizes or enter your own block count. Each block processes 1,024 values on four warps. The browser runs a new simulation on your CPU. No server or GPU is needed.</p>
+<div class="card">
+<form id="controls" class="controls">
+<label>Operator<select id="op" disabled></select></label>
+<label>Timing rule<select id="rule" disabled></select></label>
+<label>Blocks<input id="blocks" type="number" min="1" max="32768" step="1" value="4096" required></label>
+<button class="primary" id="go" type="submit" disabled>Run simulation</button>
+<button id="cancel" type="button" hidden>Cancel</button>
+<label class="right">Compare with<select id="card"><option value="A">B300 A</option><option value="B">B300 B</option></select></label>
+</form>
+<p id="geometry" class="muted">Loading the instruction paths…</p>
+<div class="plotarea">
+<div class="plotcell">
+<div class="legend"><span><i class="teal"></i>Measured range and median</span><span><i class="blue"></i><span id="which">Rule W</span></span><span><i class="purple"></i>Blind prediction</span></div>
+<div id="curve"></div>
+<p id="cursor" class="muted" aria-live="polite"></p>
+</div>
+<div class="detail" id="output">
+<div id="state" role="status" aria-live="polite">Preparing the worker…</div>
+<div id="headline"></div>
+<dl id="readout"></dl>
+<div id="compare"></div>
+<details id="trace" hidden><summary>Show all counters</summary><pre id="counter"></pre></details>
+</div>
+</div>
+<div id="sizes" aria-label="Choose a measured block count"></div>
+<p class="muted">Select a size on the chart or a button to run it. Both axes are logarithmic. The gray guide marks your selection. The 16 points come from the archived runs. The large result comes from the worker.</p>
+<details><summary>See the 16 measurements and predictions</summary>
+<div class="scroll"><table><thead><tr><th>PyTorch shape</th><th>Blocks</th><th>Blind</th><th id="selected">W</th><th>Min</th><th>Median</th><th>Max</th><th>Signed error</th></tr></thead><tbody id="details"></tbody></table></div>
+<p class="muted">All times are in ns. Select a shape to run it. Each measured range spans 21 timed activities.</p></details>
+</div>
+<p>Only the compiled path, input count, residence limit, block count and selected rule enter the <a href="worker.mjs">worker</a>. For other block counts we assume the same path, packing and alignment. PyTorch may dispatch differently. At those sizes only the prediction is available.</p>
+</section>
+<section id="accuracy">
+<h2>2. Does adding memory detail help?</h2>
+<p>The <a href="../benchmarks/#challenge">original blind test</a> covered 35 unseen operators on 16 shapes per card. The 35 names share 30 instruction paths. We froze ten more rules after those measurements were known. The primary transfer, W, takes its read delays and memory queues from separate probes and modeling assumptions. All 560 predictions fall below the entire observed range on each board.</p>
+<div class="controls"><label>Scoreboard<select id="scoreBoard"><option value="A">B300 A · primary</option><option value="B">B300 B · replication</option></select></label><span class="muted">Select a rule to try it above.</span></div>
+<div class="scroll"><table id="trials"><thead><tr><th>Rule</th><th>MAPE</th><th>By path</th><th>Within 3%</th><th>Within 10%</th><th>Below range</th><th>Above</th><th>Size order</th></tr></thead><tbody id="models"></tbody></table></div>
+<p class="muted">MAPE averages the absolute percentage error against each median. “By path” gives each distinct instruction path equal weight. Size order counts correctly ordered pairs of shapes for the same operator when their measured ranges do not overlap.</p>
+<div class="two">
+<div class="card"><h3>What transfers</h3><p id="rank"></p></div>
+<div class="card"><h3>Can one launch delay fix W?</h3><p id="offset"></p></div>
+</div>
+<p>The primary rule misses the 10% target on 559 of 560 inputs per board. Even the most accurate of the ten rules on A, C, has 48.44% mean error. Choosing C after seeing the scores would require a fresh blind evaluation.</p>
+</section>
+<section id="step">
+<h2>3. One step of the machine</h2>
+<div class="steps">
+<div><b>148 SMs</b>Place blocks in turn, up to 12 or 16 per SM.</div>
+<div><b>4 ports</b>On each SM, find the earliest ready warp.</div>
+<div><b>512 bytes</b>A memory instruction sends one warp request.</div>
+<div><b>347 sectors</b>W fits 21 whole reads of 16 sectors per SM.</div>
+</div>
+<p>A warp waits for the issue port, the instruction’s unit, its control gap and its scoreboard dependencies. A block retires when its last instruction and outstanding memory operations have completed. On the same tick, retirements precede grants. The first free slot takes the next block immediately.</p>
+<p>W sends each request through a 23 TB/s L2 queue. Stores and read misses continue through a 7.67232 TB/s memory queue. A read waits at least 294 ticks on a hit or 434 on a miss. One tick takes 125/254 ns at 2,032 MHz. Counterexamples to the assumed rates or floor would change the model.</p>
+<details><summary>Where the constants and hit decisions come from</summary>
+<p>The 23 TB/s and two read delays come from <a href="https://arxiv.org/pdf/2612.19167#page=9">independent B300 probes, Table 3</a>. The memory rate uses the nominal 7,680-bit interface and 3,996 MHz double data rate. The window rounds up the mean number of sectors in flight per SM at peak memory rate and 434 ticks. Neither that calculation nor the probes prove a physical queue limit.</p>
+<p>On identical repeated calls, W assumes one 132,644,864-byte fully associative cache of <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#l2-cache">128-byte lines</a>. Each line is visited once per call. With least-recently-used replacement and disjoint arrays, every load hits on a repeated call if the footprint fits. Otherwise every load misses. Stores always reach memory. See the <a href="build/Vector.md">model description</a> for the alignment assumption and the repeated-order argument.</p>
+</details>
+<div class="note"><strong>Missing mechanisms.</strong> The model assumes zero launch and dispatch delay, a constant clock and no interference. The <a href="../refill/">block admission study</a> constrains dispatch. The <a href="../benchmarks/#timestamps">timestamp study</a> tests how observation affects the measured interval.</div>
+</section>
+<section id="order">
+<h2>4. Which inputs can distinguish a slow kernel?</h2>
+<p>Every one of the eleven predictions shows <code>frac</code> at 4,096 blocks finishing earlier than <code>lerp_tensor</code> at 2,368 blocks. The B300s put them in the opposite order. Any combination that can only increase when its inputs increase inherits this reversal.</p>
+<p>This test asks whether <em>any</em> such function could meet the chosen target on these 560 rows. It uses the measured answers to test feasibility. It never produces a forecast.</p>
+<div class="card">
+<div class="controls">
+<label>Timing evidence<select id="board"><option value="A">B300 A</option><option value="B">B300 B</option><option value="AB">One result for both</option></select></label>
+<label>Reference<select id="mid"><option value="0">Any point in the range</option><option value="1">Median only</option></select></label>
+<label>Error limit<select id="budget"><option>1%</option><option selected>3%</option><option>5%</option><option>10%</option></select></label>
+</div>
+<div class="chips" id="presets">
+<button type="button" data-set="clocks">All eleven times</button><button type="button" data-set="W">W alone</button><button type="button" data-set="noBlocks">Everything except blocks</button><button type="button" data-set="raw">Three counts</button><button type="button" data-set="all">All 18</button><button type="button" data-set="none">Clear</button>
+</div>
+<fieldset><legend>Simulated duration in ns</legend><div id="times" class="checks"></div></fieldset>
+<fieldset><legend>Additional counts</legend><div id="more" class="checks"></div></fieldset>
+<div class="stats" id="verdict" role="status" aria-live="polite"></div>
+<div id="reason"></div>
+<div id="pair"></div>
+<details id="coord"><summary>Compare all 18 coordinates for this pair</summary><div class="scroll"><table><thead><tr><th>Input</th><th>Kept</th><th>First</th><th>Order</th><th>Second</th></tr></thead><tbody id="differences"></tbody></table></div></details>
+<p class="muted" id="sets"></p>
+<details><summary>Try the shortest feasible choices</summary><div class="chips" id="choices"></div></details>
+</div>
+<p>On <code>log1p</code> at 149 blocks, board A recorded 1,440–1,473 ns and B recorded 1,312–1,345 ns. Even with no ordering constraint, one output must miss at least one range by <b>19/557 ≈ 3.41%</b>. A difference between two runs can include system state and observation effects. This example alone cannot identify the cause.</p>
+</section>
+<section id="minimum">
+<h2>5. Why three inputs are necessary here</h2>
+<p>At 3%, each pair below requires at least one of the listed coordinates. The first program in each row takes longer on both boards, even after expanding each observed range by 3%. Every unlisted coordinate would force the first prediction to be no greater than the second.</p>
+<div class="scroll"><table class="cuts"><thead><tr><th>Slower input · blocks</th><th>Faster input · blocks</th><th>Only coordinates larger for the slower input</th></tr></thead><tbody>
+<tr><th>abs · 4,096</th><td>lerp · 3,072</td><td>Block count</td></tr>
+<tr><th>tanh · 32,768</th><td>cosh · 32,768</td><td>Total warp instructions or instructions per warp</td></tr>
+<tr><th>lerp · 16,384</th><td>cosh · 16,384</td><td>Time under C, D, S or blind, requested bytes, or input count</td></tr>
+</tbody></table></div>
+<p>These sets are disjoint, so two choices cannot cover all three. Lean also checks that <strong>blocks, input count and instructions per warp</strong> suffice for consistency on each board independently. This holds for medians and for full ranges. It is a minimum among these 18 coordinates under this ordering assumption. It says nothing about which three physical laws determine elapsed time.</p>
+<details><summary>Why the pair test is exact</summary>
+<p>For a measured interval [L, H], an error fraction e permits outputs between (1 − e)L and (1 + e)H. For medians set L = H. For one common output take the larger low and smaller high across boards.</p>
+<div class="eq">When all selected coordinates of i are at most those of j, we require (1 − e)Lᵢ ≤ (1 + e)Hⱼ. The sharp floor is the largest positive (Lᵢ − Hⱼ)/(Lᵢ + Hⱼ) among those pairs, or zero.</div>
+<p>Necessity follows from the required ordering. To see sufficiency, give each input the largest permitted lower endpoint of all preceding inputs, including itself. The pair test keeps that value below its upper endpoint. This construction depends on the answers. We use it only as an existence proof.</p>
+</details>
+</section>
+<section id="verify">
+<h2>6. Reproduce the evidence</h2>
+<div class="downloads">
+<div><a href="vectors.zip" download><b>Download the offline package ↗</b></a><p>Two simulator implementations, all samples and predictions, the score calculation and Lean proofs. Python 3.11+ verifies the archive. Node, g++ and Lean add independent checks.</p></div>
+<div><a href="README.md"><b>Read the reproduction guide ↗</b></a><p>Inspect the <a href="build/vector.mjs">simulator</a>, <a href="rows.json">560 comparisons</a>, <a href="bounds.json">subset results</a>, <a href="build/ClockOrder.lean">order theorem</a> and <a href="build/VectorEvidence.lean">literal proof</a>.</p></div>
+</div>
+<pre><code>node build/run.mjs frac 4096 W
+python3 -BSu check.py --node --cpp --lean</code></pre>
+<p class="muted">SHA-256 of vectors.zip</p><code class="hash">cf89de2afd820c9d7ba7d8ffe8df7a9bcdbe6f5c3a228f23087dca80e357e629</code>
+<p>Lean checks the finite claims on the supplied records. Python and JavaScript check all subsets separately. The resulting bounds depend on which observations, coordinates and order assumptions we supplied.</p>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/vectors/"></script>
+</body>
+</html>
