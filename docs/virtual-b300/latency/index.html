@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Why is the second call faster?</title>
+<meta name="description" content="Simulate two vLLM MLA decode calls, compare 30 latency rules with two NVIDIA B300s and test a lower bound on prediction error checked in Lean.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="latency.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a href="#experiment" class="skip">Skip to the comparison</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">The repeat effect</a>
+<a href="#experiment">Two calls</a>
+<a href="#limits">Error map</a>
+<a href="#proof">The proof</a>
+<a href="#run">Simulator</a>
+<a href="#rules">All 30 rules</a>
+<a href="#hardware">Device trials</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../routes/">Inspect the last event ↗</a>
+<a href="../transfer/">Change live length ↗</a>
+<a href="../reuse/">Test bandwidth ↗</a>
+<a href="../benchmarks/">Held-out operators ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header id="top" class="hero">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Memory latency</div>
+<h1>Why is the second call faster?</h1>
+<p>On two B300s, repeating the same attention kernel cut its runtime by <strong>12.31%</strong> at the median. Adding independently measured memory latencies to our simulator predicted a saving of just <strong>0.63%</strong>. The model usually got the direction right, but missed the size of the effect every time.</p>
+<div class="badges"><span class="badge teal">vLLM · CUTLASS MLA</span><span class="badge blue">7,560 device timings</span><span class="badge purple">No fitted timings</span><span class="badge orange">Retrospective comparison</span></div>
+<div class="actions"><a href="#run" class="primary">Run the kernel model</a><a href="#proof">Check the bound</a><a href="latency.zip" download>CPU replay ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#rules">Correct direction<b class="teal">176 <i>/ 180</i></b><small>Rule 1210, chosen before scoring</small></a>
+<a href="#experiment">Ratios in the trial range<b class="orange">0 <i>/ 180</i></b><small>Even with all 30 rules available</small></a>
+<a href="#limits">Smallest possible worst error<b class="purple">7.673%</b><small>Allow each pair its own clock scale</small></a>
+</div>
+<noscript><p class="warning">Enable JavaScript for the interactive plots and simulator. The proof and downloadable evidence are available below.</p></noscript>
+<p id="status" role="status">Checking the recorded times and exact fractions…</p>
+<section id="experiment">
+<h2>Compare two calls on the same chip</h2>
+<p>Pick a board and shape. The two calls used the same graph, addresses and inputs. A 256 MiB memory operation ran before the first call. Each marker below represents one of 21 GPU timings. The ticks above the markers show the medians.</p>
+<div class="controls" id="filters">
+<label>Board<select id="board"><option>A</option><option>B</option></select></label>
+<label>Batch<select id="batch"></select></label>
+<label>Live tokens<select id="length"></select></label>
+<label>Rule<select id="choice"></select></label>
+<button type="button" id="hardest">Largest error floor</button>
+<button type="button" id="smallest">Smallest floor</button>
+</div>
+<div class="card measured">
+<div class="rowhead"><h3 id="pairname">Batch 74 · 383 tokens · Board A</h3><a id="rerun" href="#run">Simulate this pair ↓</a></div>
+<div class="chart-shell"><svg id="series" viewBox="0 0 820 192" role="img" aria-label="Device trials and predicted times in microseconds"></svg></div>
+<div class="summary">
+<div>Measured saving<b id="observed" class="teal">—</b><small>From the two medians</small></div>
+<div>Predicted saving<b id="predicted" class="blue">—</b><small id="gap_rule">Raw forecast</small></div>
+<div>Closest possible gap<b id="distance" class="orange">—</b><small>Across the entire family</small></div>
+</div>
+<p id="explain"></p>
+<details><summary>All 42 activity durations in nanoseconds</summary><div id="samples"></div></details>
+</div>
+<p>Even across different shapes, the largest modeled saving was <strong>1.691%</strong>. The smallest observed saving was <strong>3.651%</strong>, using the fastest first call and slowest repeat on each board. We allow any combination of the two sets of trials, which gives the model the widest possible target.</p>
+</section>
+<section id="limits">
+<h2>How much error remains if we change the clock?</h2>
+<p>Give each board and shape its own mixture of the 30 rules, an arbitrary positive clock scale and any common nonnegative delay. Keep those choices fixed across the two calls. Each cell shows the smallest possible value of the larger of the two relative errors, in percent. Select a cell to see the evidence.</p>
+<div class="card">
+<div id="thresholds" class="controls">
+<label for="tolerance">Allowed error per call <output id="target" for="tolerance">3.00%</output><input type="range" min="0" max="800" step="1" value="300" id="tolerance"></label>
+<button data-limit="175">1.75%</button><button data-limit="300">3%</button><button data-limit="500">5%</button><button data-limit="768">7.68%</button>
+</div>
+<div class="tally"><span id="reject" class="orange">146 fail</span><div class="splitbar"><i id="fill"></i></div><span id="accept" class="teal">34 pass</span></div>
+<div class="scroll heat"><table id="map" aria-label="Minimum worst relative error for both calls, shown in percent"></table></div>
+<div class="keys"><span class="orange">● Above target</span><span class="teal">● Within target</span><span>Each column is a live length in tokens. Threshold tests use exact fractions.</span></div>
+<div class="picked" aria-live="polite"><b id="picked"></b><span id="reason"></span><a href="#experiment">See both calls ↑</a></div>
+</div>
+<p>The floor exceeds 3% for 146 pairs and 5% for 93 pairs. A passing cell means some rescaling could fit both trial ranges. It says nothing about whether an unfitted model would find that rescaling. The simulator never applies it.</p>
+</section>
+<section id="proof">
+<h2>A ratio that survives every mixture</h2>
+<p>For the selected pair, let <i>r</i> be the smallest predicted repeat time divided by its corresponding first time. Let <i>s</i> be the largest ratio the trials allow. The forecast with the greatest saving still has <i>r &gt; s</i>.</p>
+<div class="two">
+<div class="card"><h3>Smallest modeled ratio</h3><div id="modelRatio" class="number blue"></div><p id="sourceInfo"></p></div>
+<div class="card"><h3>Largest observed ratio</h3><div id="trialRatio" class="number teal"></div><p>Slowest repeat divided by fastest first call. Both extrema occurred on this board.</p></div>
+</div>
+<ol class="proof">
+<li>Every model satisfies <i>repeat ≥ r × first</i>. Adding these inequalities with nonnegative weights preserves the bound. A common nonnegative overhead preserves it too, since <i>r ≤ 1</i>.</li>
+<li>To achieve relative error at most <i>e</i> on each call, the first prediction must reach at least <i>1 − e</i> times its target. The repeat prediction can reach at most <i>1 + e</i> times its target.</li>
+<li>Combining the bounds gives <i>r (1 − e) ≤ s (1 + e)</i>. Rearranging gives the exact error floor. It is attainable by rescaling the rule with ratio <i>r</i> so the two errors have the same magnitude and opposite signs.</li>
+</ol>
+<div class="eq" id="equation">e ≥ (r − s) / (r + s)</div>
+<p id="attain"></p>
+<p>Lean checked the 30 pairs of raw clock counts and the same forecasts rounded up to nanoseconds, against every trial for each of the 180 pairs. The largest floor is <strong>1,273,115 / 16,592,181</strong>, at batch 74 and length 383 on board A. The proof covers nonnegative rational mixtures of those recorded numbers. A rule that changes the relative cost of a repeat can escape the bound.</p>
+</section>
+<section id="run">
+<h2>Run two calls in your browser</h2>
+<p>Use any even batch from 2 through 74 with one live length for all sequences. The worker reconstructs instructions and addresses, issues warps and schedules memory service on your CPU. The second run keeps the first run’s cache tags. Scheduling starts over.</p>
+<form class="controls" id="form">
+<label>Batch<input id="simB" min="2" max="74" step="2" type="number" value="74" required></label>
+<label>Live tokens<input id="simT" min="1" max="8192" type="number" step="1" value="383" required></label>
+<label>Timing rule<select id="simRule"></select></label>
+<button id="go" type="submit" class="primary">Run both calls</button><button type="button" id="cancel" disabled>Cancel</button>
+</form>
+<p class="note" id="definition"></p>
+<p role="status" id="runtime">Ready. The simulation uses a separate worker and downloads one untimed template.</p>
+<div id="result" hidden>
+<div class="scroll"><table><thead><tr><th>Call</th><th>Ticks</th><th>Time · µs</th><th>Instructions</th><th>Read misses</th><th>Misses delayed</th><th>Writes</th></tr></thead><tbody id="events"></tbody></table></div>
+<p id="arith"></p><p id="record"></p>
+<details><summary>Program identity and response counts</summary><div id="outputs"></div></details>
+</div>
+</section>
+<section id="rules">
+<h2>All 30 rules</h2>
+<p>The earlier <a href="../routes/">routing model</a> is 0000. Before the new simulation we chose 1210 as the main comparison. Its four digits enable separate input latencies, a private stack, a shared read delay and ordinary output stores, in that order. The table is in rule order. Select a rule to inspect its predictions above.</p>
+<div class="scroll rules"><table aria-label="Error and direction by memory hypothesis"><thead><tr><th>Rule</th><th>Archive</th><th>First call</th><th>Repeat</th><th>Direction</th><th>Saving</th><th>Ratio error</th><th>Inside range</th></tr></thead><tbody id="scores"></tbody></table></div>
+<p class="sub">The first three percentages are mean absolute percentage errors. Archive uses 202 earlier cases. First and repeat use the 180 board and shape pairs. Saving is the median percentage reduction in time. Ratio error is the mean absolute difference in repeat-to-first ratios, in percentage points.</p>
+<div class="two">
+<div class="card"><h3>Independent latency inputs</h3><p>We rounded the B300 means from Table 3 up to whole cycles. Shared memory takes 29, L1 takes 47, L2 takes 294 and sequential DRAM takes 434. The last two are total round trips. We never add them together.</p><a href="https://arxiv.org/pdf/2612.19167#page=9">Dissecting NVIDIA Blackwell ↗</a></div>
+<div class="card"><h3>What the controls isolate</h3><p>Equalizing hit and miss time at 294 or 434 cycles removed the predicted gain. Counting queue wait before miss latency got all 180 directions right. It still missed every range.</p><a href="Protocol.md">Read the original experiment design ↗</a></div>
+</div>
+<details><summary>Decode the four digits</summary>
+<div class="scroll"><table class="params"><thead><tr><th>Position</th><th>Value</th><th>Effect</th></tr></thead><tbody>
+<tr><td>Input reads</td><td>0, 1</td><td>Service alone, or a minimum modeled response of 294 ticks on hit and 434 on miss.</td></tr>
+<tr><td>Input controls</td><td>2, 3, 4</td><td>Always 294, always 434, or count queue wait before starting the miss delay. Each control keeps a private stack and delayed shared reads.</td></tr>
+<tr><td>Local stack</td><td>0, 1, 2</td><td>Original service, separate memory latencies or a private stack with 47-tick reads.</td></tr>
+<tr><td>Shared reads</td><td>0, 1</td><td>Normal service or a 29-tick response before dependent work may proceed.</td></tr>
+<tr><td>Main output</td><td>0, 1</td><td>Charge each write or combine eight disjoint word stores into one sector.</td></tr>
+</tbody></table></div>
+</details>
+</section>
+<section id="hardware">
+<h2>What the B300 trials measure</h2>
+<p>The vLLM decoder used one query token, 128 heads and a single split. Each board ran 90 shapes. A single stream performed the memory operation, the first decode and the repeat with synchronizations in between. We discarded three warm-up triples and kept 21 per shape. The recorded GPU activities exclude the memory operation and host waits. Earlier work can still affect the state at entry.</p>
+<p>Reading a pointer chain in isolation can give a different latency from moving an asynchronous block of data. An empty virtual cache is also an assumption. These trials do not separate cache effects from changes in clock rate, instruction fetch, address translation or scheduling. They establish how much the tested assumptions miss.</p>
+<p>The model has 148 SMs, a nominal 2.032 GHz clock, 240 memory queues and 1,036,288 fully associative 128-byte cache tags. The queue mapping, cache replacement and latency rules are explicit hypotheses. No timing from the target kernels was used as a model parameter. The device data were already known before this study, so it cannot serve as a fresh held-out test.</p>
+</section>
+<section id="verify">
+<h2>Reproduce on a CPU</h2>
+<p>The experiment fixed the 30 rules before running 11,820 calls across 197 different programs. The full C++ sweep contains 3,642,414,360 warp instructions and 228,012,960 shared-port reservations. The first and repeat were scheduled separately.</p>
+<div class="downloads">
+<div><a href="latency.zip" download>Source, records and proofs ↓</a><p>7.25 MB · Linux · Python 3.11+, C++20, Lean 4.37.1</p><code class="hash">fc12318824c4b1186318614d984729f9a676088101852d4589a99b72482509f7</code></div>
+<div><h3>From the unpacked folder</h3><p>Rebuild all scores and check the proof.</p><code>python3 -BSu verify.py audit --lean</code><p>Compare native Lean and C++ on one pair.</p><code>python3 -BSu verify.py run 74 383 1001 --lean</code></div>
+</div>
+<p>The proof checks the table and the error bound. The native comparison checks two program executions. The browser runs a third implementation. Agreement between these programs cannot certify the physical scheduling policy.</p>
+<div class="actions"><a href="pairs.json">Trial vectors and exact bounds</a><a href="metrics.json">All scores</a><a href="PairedCut.lean">General theorem</a><a href="FiniteCut.lean">Finite check</a><a href="sim.mjs">Simulator</a><a href="worker.mjs">Worker</a></div>
+</section></main></div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/latency/"></script>
+</body></html>
