@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · How many blocks fit on one SM?</title>
+<meta name="description" content="Change block resources, inspect a one-byte shared-memory boundary and try the shortest exact tests of 972 block capacity rules. Includes executable Lean proofs.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="capacity.css">
+<script type="module" src="capacity.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#calculator">Skip to calculator</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">At a glance</a>
+<a href="#calculator">Block calculator</a>
+<a href="#limits">Six constraints</a>
+<a href="#identify">Identify a rule</a>
+<a href="#overlap">What overlap proves</a>
+<a href="#minimal">Why these minima?</a>
+<a href="#software">CUDA comparison</a>
+<a href="#evidence">B300 tests</a>
+<a href="#reproduce">Reproduce</a>
+<div class="aside"><a href="../archive/">Run a kernel ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../benchmarks/">Kernel timings ↗</a><a href="../#rules">Step rule ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Block admission</div>
+<h1>Virtual B300 <span>·</span> How many blocks fit on one SM?</h1>
+<p>Give each block 64 threads, 22 registers per thread and two named barriers. With 6,272 bytes of shared storage per block, the model admits 32 blocks on one streaming multiprocessor. Request one more byte and only 31 fit.</p>
+<div class="badges"><span class="badge teal">Integer resource accounting</span><span class="badge blue">6,086 archived descriptors</span><span class="badge purple">Lean 4.37.1</span></div>
+</header>
+<p class="note"><strong>Scope.</strong> The proofs give the maximum number of identical blocks that fit under the stated resource limits. Placement, concurrent execution and elapsed time require further rules. No measured kernel duration enters this calculation.</p>
+<div id="loading" role="status">Checking all 972 candidate rules and the archived resource counts…</div>
+<section id="calculator">
+<h2>Try the one-byte boundary</h2>
+<div class="card workspace">
+<div class="presets">
+<button id="edge" type="button">6,272 bytes</button>
+<button id="edge-more" type="button">One more byte</button>
+<button id="split" type="button">Register partition limit</button>
+<button id="warp" type="button">One more thread</button>
+</div>
+<div class="fields">
+<label>Threads per block<input id="threads" type="number" min="1" max="1024" value="64" required></label>
+<label>Registers per thread<input id="registers" type="number" min="0" max="255" value="22" required></label>
+<label>Shared bytes per block<input id="storage" type="number" min="0" max="232448" value="6272" required></label>
+<label>Named barriers<input id="barriers" type="number" min="0" max="16" value="2" required></label>
+<label>Virtual resources<input id="virtual" type="number" min="0" max="128" value="0" required></label>
+<label>Blocks to try<input id="try-count" type="number" min="1" max="33" value="32" required></label>
+</div>
+<p id="form-error" class="orange" role="alert" hidden></p>
+<div id="answer-panel">
+<div class="answer">
+<div class="headline"><span>Maximum per SM</span><strong id="max-blocks">32</strong><span id="total-warps">64 resident warps</span></div>
+<div><div id="verdict" role="status"></div><div class="muted" id="rounding"></div></div>
+</div>
+<div class="bars" id="resource-bars" aria-label="Resource use for the requested block count"></div>
+<div class="part-head"><b>Register partitions</b><span class="muted">Each holds 16,384 registers</span></div>
+<div id="slices" class="slices"></div>
+<p id="inverse" class="muted"></p>
+<div class="presets"><button type="button" id="use-budget">Use shared byte limit</button><button type="button" id="over-budget">Add one byte to that limit</button><button type="button" id="try-max">Try maximum blocks</button></div>
+</div>
+</div>
+<details>
+<summary>Load a real launch descriptor</summary>
+<p>These 93 distinct requests appeared in 6,086 recorded launches. We sum static and dynamic shared storage and use one barrier and no virtual resources for this comparison. Choose a row to load it into the calculator.</p>
+<div class="controls"><label>Threads · registers · static bytes · dynamic bytes<select id="archive-row"></select></label><button id="load-row">Load request</button></div>
+<p id="row-info" class="muted"></p>
+</details>
+</section>
+<section id="limits">
+<h2>Which constraints are necessary?</h2>
+<p>Each row gives a request that violates just that limit. Select a row to see what the other five would incorrectly admit if that limit vanished. Named barriers and virtual resources can be omitted for the narrower case of one barrier and zero virtual resources, because the block ceiling already implies both.</p>
+<div class="scroll"><table><thead><tr><th>Try removing</th><th>Threads</th><th>Regs / thread</th><th>Shared B</th><th>Barriers</th><th>Virtual</th><th>Try</th><th>Fits</th></tr></thead><tbody id="examples"></tbody></table></div>
+<p>At 81 registers per thread, one warp takes 11 units of 256 registers after rounding. Twenty-one warps need 231 units in total. Four partitions hold 256 units together, but one must hold at least six warps. That would take 66 units in a partition with only 64. The maximum is <b>20</b>.</p>
+<details><summary>See the six tests and the assumptions behind them</summary>
+<p>Let <i>n</i> be the proposed block count and <i>w</i> the thread count per block divided by 32 and rounded up. Assume the warps can be distributed as evenly as possible across the four register partitions. The busiest then holds the ceiling of <i>nw</i> divided by four. The model accepts exactly those counts that satisfy all six inequalities.</p>
+<div class="scroll"><table class="params"><thead><tr><th>Resource</th><th>Use per SM</th><th>Limit</th></tr></thead><tbody>
+<tr><td>Blocks</td><td>n</td><td>32</td></tr>
+<tr><td>Warps</td><td>n × w</td><td>64</td></tr>
+<tr><td>Registers</td><td>ceil(n × w / 4) × ceil(registers / 8) × 256</td><td>16,384 per partition</td></tr>
+<tr><td>Shared memory</td><td>n × (1,024 + ceil(bytes / 128) × 128)</td><td>233,472 bytes</td></tr>
+<tr><td>Named barriers</td><td>n × barriers</td><td>64 slots</td></tr>
+<tr><td>Virtual resources</td><td>n × virtual resources</td><td>128 units</td></tr>
+</tbody></table></div>
+<p>The last two quotas follow CUDA’s occupancy calculator. We leave the physical interpretation of its virtual resource field open. The inverse limits in the calculator hold the requested block count fixed and apply to each resource separately. A smaller register budget cannot repair an excess of warps.</p>
+</details>
+</section>
+<section id="identify">
+<h2>How few measurements can identify the rule?</h2>
+<p>A query asks for the exact number of identical blocks one SM can admit. It specifies warps, registers, shared bytes and barriers, with virtual resources fixed at zero. The 972 candidates include alternative ceilings, rounding rules and register partitions. Every number below depends on this explicit set of possibilities.</p>
+<div class="kpis">
+<a href="#lab" data-mode="confirm"><span>Check the proposed rule</span><b class="teal">4 queries</b><small>Minimum on its own path</small></a>
+<a href="#lab" data-mode="adaptive"><span>Identify an unknown rule</span><b class="blue">8 queries</b><small>Worst case with branching</small></a>
+<a href="#lab" data-mode="fixed"><span>Choose every test in advance</span><b class="purple">10 queries</b><small>Minimum for a fixed list</small></a>
+</div>
+<div class="card" id="lab">
+<div class="controls">
+<label>Question<select id="mode"><option value="confirm">Is rule 967 correct?</option><option value="adaptive">Choose the next test from prior answers</option><option value="fixed">Use ten fixed tests</option></select></label>
+<label>Answering rule · 0–971<input type="number" id="secret" value="967" min="0" max="971" required></label>
+<button id="target">Rule 967</button><button id="pool">Pool registers</button><button id="another">Another rule</button>
+</div>
+<p class="muted" id="description"></p>
+<div class="funnel"><div><span class="muted">Consistent with exact replies</span><b class="blue" id="survive"></b><div class="dots" id="exact-grid" aria-hidden="true"></div></div><div><span class="muted">Consistent with lower bounds</span><b class="orange" id="compatible"></b><div class="dots" id="lower-grid" aria-hidden="true"></div></div></div>
+<div class="presets" id="step-buttons"><button id="back">Previous</button><button id="next">Next query</button><button id="last">Show all</button><span id="query-number" class="muted"></span></div>
+<p class="muted">Each square represents one rule. Select a table row to stop after that reply. Blue assumes exact capacities. Amber treats those same numbers as the largest overlaps seen, so each is a lower bound.</p>
+<div class="scroll"><table><thead><tr><th>Query</th><th>Warps</th><th>Regs / thread</th><th>Shared B</th><th>Barriers</th><th>Reply</th><th>Exact left</th><th>Lower bound left</th></tr></thead><tbody id="tests"></tbody></table></div>
+<p id="outcome" aria-live="polite"></p>
+<details><summary>Which assumptions remain possible?</summary>
+<p>Each cell lists the values still possible for that quantity. They may be correlated.</p>
+<div class="scroll"><table><thead><tr><th>Quantity</th><th>Allowed</th><th>Answering rule</th><th>Exact</th><th>Lower bound</th></tr></thead><tbody id="values"></tbody></table></div>
+</details>
+</div>
+</section>
+<section id="overlap">
+<h2>One overlap would leave 90 possibilities</h2>
+<p>Suppose 32 blocks of the first test really overlap on a single SM. Each needs two warps, 22 registers per thread, 6,272 shared bytes and two named barriers. The witness rules out <b>882 of 972</b> laws. All 90 survivors are at least as permissive as rule 967 for every legal query. No additional true lower bound on the proposed rule can remove any of them.</p>
+<p class="warning"><strong>Why that matters.</strong> If the hardware ever supplies a valid witness above the predicted capacity, it refutes the proposed rule. Seeing fewer blocks can be consistent with many larger capacities. Distinguishing them requires evidence that establishes an upper bound.</p>
+</section>
+<section id="minimal">
+<h2>Why the counts are sharp</h2>
+<div class="steps"><div><b>Four to confirm</b><p>Four close alternatives change the register partitions, the barrier pool or the shared byte unit. One query can distinguish at most one of those four from the target. The answers 32, 20, 14 and 21 identify the target uniquely.</p></div><div><b>Eight with branching</b><p>There is a strategy using seven tests on 324 rules and eight on 648. For the lower bound, Lean checks a set of 120 candidates. At each step a possible answer leaves enough ambiguity to force another question.</p></div><div><b>Ten without branching</b><p>Ten specific pairs of rules need different answers. One test can separate at most one of the pairs. A fixed ten-test sequence gives every rule a different signature.</p></div></div>
+<p>The adaptive proof checks 1,167 states and 44 collections of possible answers. It covers all 32 warp counts, register counts from 0 through 255, shared requests from 0 through 232,448 bytes and 0 through 16 named barriers. The 972 models form a diagnostic family. Some intentionally violate NVIDIA’s published limits.</p>
+</section>
+<section id="software">
+<h2>What CUDA’s calculator says</h2>
+<p>The formula matched the CUDA 13.2 occupancy header for <strong>60,935,110,656</strong> combinations of thread count, registers and shared bytes. A second pass tested <strong>4,207,823,136</strong> combinations of rounded resource costs, barrier counts and virtual resources. Each pass also checked the register and shared allocations.</p>
+<div class="card">
+<div class="controls"><label>Software sweep<select id="sweep"><option value="ordinary">All ordinary descriptors</option><option value="mixed">Rounded representatives with all quotas</option></select></label></div>
+<div class="hist" id="bars" aria-label="Histogram of block capacities"></div>
+<div class="axis"><span>0 blocks</span><span>8</span><span>16</span><span>24</span><span>32</span></div>
+<div id="hist-info" class="note" role="status"></div>
+<p class="muted">Select a bar for counts. Height uses a logarithmic scale. Zero means the arithmetic rejects even one block. Some combinations do not occur in compiled code.</p>
+</div>
+<p>The formula also matched the driver’s <a href="https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__OCCUPANCY.html">active blocks per SM query</a> across 6,086 archived launch descriptors. The 697 clustered descriptors still use a single-block query here. Cluster placement is a separate test.</p>
+</section>
+<section id="evidence">
+<h2>Testing a real B300</h2>
+<p id="hardware-status">Two plans were fixed before measurement. The first specifies 153 descriptors. The second specifies 42, including the one-byte boundary, the four confirmation tests and an adaptive driver query. They share some inputs. This release includes their predictions and proof files.</p>
+<p>During a test, each block records its SM label, a global timer and an SM clock around an integer loop. We require the same set of blocks to overlap on both clocks and the label to agree at both endpoints. This inference assumes uninterrupted residency and correctly ordered timers. Matching labels cannot exclude a preemption and return.</p>
+<p>See NVIDIA’s <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html">compute capability tables</a> and its <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#special-registers-smid">SM identifier caveat</a>. The independent arithmetic proof covers resource accounting. A complete B300 timing model still needs rules for dispatch, contention, memory, overlap and progress.</p>
+</section>
+<section id="reproduce">
+<h2>Reproduce the results</h2>
+<p>Download the <a class="primary" href="capacity-designs.zip" download>proofs and test plans</a> or inspect the <a href="designs.json">calculator inputs</a>. The package includes 18 Lean files, the test generator, PTX and compiled listings, and the code for comparing against the CUDA header. Start with <code>START.md</code>.</p>
+<pre><code>python3 -BSu audit.py
+python3 -BSu audit.py --lean</code></pre>
+<p>The first command needs only Python 3.11 or later. The second rebuilds the proofs with Lean 4.37.1. Our clean check took about four minutes. Repeating the separate CUDA software sweep requires the header named in the package. The audit itself needs no GPU.</p>
+<p class="muted">SHA-256 of the proof package</p><code class="hash" id="archive-sha"></code>
+<p><a href="../scheduling/">Next, see where the blocks run ↗</a></p>
+</section>
+</main>
+</div>
+</body>
+</html>
