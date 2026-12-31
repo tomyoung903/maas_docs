@@ -32,6 +32,8 @@ def audit(root):
     text,info=gap(root,rows)
     assert text==(root/'GapNumbers.lean').read_bytes()
     assert info==read('gap.json')
+    assert (info['distinct'],info['repeated'],info['members'])==(5478,351,925)
+    assert [len(info[k]['allpairs'])for k in ('ranges','medians')]==[61,553]
     report(info)
     for label,items in [('matched',[r for r in rows if r['engine']!='radix']),('radix',[r for r in rows if r['engine']=='radix']),('overall',rows)]:
         n,tr,s,l,a,b,early,low,high,near=tots[label]
@@ -47,10 +49,11 @@ def audit(root):
 def verify(path,root,rows):
     idx=json.loads((root/'index.json').read_bytes())
     results=[json.loads(s)for s in path.read_text().splitlines()]
-    assert len(results)==len(idx)==5394
+    assert len(results)==len(idx)==6052
     for x,(i,op,t,d,h) in zip(results,idx,strict=True):
         assert i==x['id'] and x['hash']==h
         r=rows[i]
+        assert (op,t,d)==(r['op'],r['t'],r['d'])
         assert x['stream']==r['stream'] and x['local']==r['local'],i
         for col,time in [('ticks','stream'),('localTicks','local')]:
             assert x[time]==(x[col]*1000+2031)//2032

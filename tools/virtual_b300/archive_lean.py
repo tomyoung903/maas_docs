@@ -14,7 +14,8 @@ def check(src,n):
             r=subprocess.run(cmd,cwd=w,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
             if r.returncode:print(name,r.stdout[:1200],flush=True)
             r.check_returncode()
-            assert r.stdout.count('depends on axioms:')== (3 if name=='ArchiveTiming'else 2 if name in ('ProgramGap','GapNumbers')else 9 if name=='ArchiveCombined'else 1)
+            expected=(10 if name=='PrivateReplay'else 3 if name=='ArchiveTiming'else 2 if name in ('ProgramGap','GapNumbers')else 9 if name=='ArchiveCombined'else 1)
+            assert r.stdout.count('depends on axioms:')+r.stdout.count('does not depend on any axioms')==expected
             assert not any(v in r.stdout for v in ('sorry','nativeDecide','admit','warning:'))
             return r.stdout
         print(run('ArchiveTiming'))
@@ -24,6 +25,7 @@ def check(src,n):
             for k,out in enumerate(pool.map(run,names),1):
                 if k%5==0 or k==len(names):print(k,'of',len(names),flush=True)
         print(run('ArchiveCombined'),flush=True)
+        print(run('PrivateReplay'),flush=True)
         print(run('ProgramGap'),flush=True)
         print(run('GapNumbers'),flush=True)
 if __name__=='__main__':

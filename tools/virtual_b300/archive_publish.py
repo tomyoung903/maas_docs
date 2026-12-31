@@ -16,9 +16,19 @@ def build(src,ar,proof,out):
     for n in ['programs.json','index.json','chip.mjs','exchange.mjs','geometry-replay.mjs','panels.mjs','execute.mjs','simulate.mjs','ProgramGap.lean','GapNumbers.lean','gap.json']:
         add(n,(ar/n).read_bytes())
     assert sha(entries['programs.json'])=='931505e8612465d45f98f75d50f6eac7bc30d24b843a19f8f589bb62385e2c77'
-    assert sha(entries['index.json'])=='c7c2b532d5f9aeaeaa6c9795a8d76c636e56697c5c7a8f0080d16a4aa6d11abc'
+    assert sha(entries['index.json'])=='d0da15073c355b513eaf0c97f8411657f72215503d2b072672ce43f9e13fc486'
+    for code in ['paired.mjs','pipeline2.mjs','compressed.mjs','selection.mjs','simulator.mjs','sources.mjs','pipeline.wasm']:
+        add(code,(ar/code).read_bytes())
+    add('pipeline.c',(src/'step/pipeline_phases.c').read_bytes())
+    add('build_pipeline.sh',(src/'step/build_pipeline.sh').read_bytes())
+    add('PrivateReplay.lean',(src/'step/PrivateReplay.lean').read_bytes())
+    assert sha(entries['pipeline.wasm'])=='b187b14a50b7bf21dcf7aea4613c3fcf4c127b92d6c13b4be6d67f1fda13f5a6'
+    names=['attention-programs.json']+['decode-'+s+'.json'for s in '0123456789abcdef']
+    names+=sorted(set('rank-'+str(d)+'.json' for i,o,t,d,h in json.loads(entries['index.json'])if o=='fi_topk'))
+    assert len(names)==29
+    for n in names:add(n,(ar/n).read_bytes())
     for n in ['geometry_gap.py','geometry_proof.py']:
-        s=(src/n).read_text().split('def main(dest):')[0].split("if __name__=='__main__':")[0]
+        s=(src/('geometry_gap_all.py'if n=='geometry_gap.py'else n)).read_text().split('def main(dest):')[0].split("if __name__=='__main__':")[0]
         add(n,(s.rstrip()+'\n').encode())
     add('geometry_lean.py',Path(__file__).with_name('archive_lean.py').read_bytes())
     add('audit.py',Path(__file__).with_name('archive_audit.py').read_bytes())
@@ -37,7 +47,7 @@ def build(src,ar,proof,out):
             z.writestr(row,b,compress_type=ZIP_DEFLATED,compresslevel=9)
     with ZipFile(bundle)as z:assert z.testzip()is None and all(z.read(k)==v for k,v in entries.items())
     for k,b in entries.items():
-        if k.endswith(('.json','.mjs'))or k=='sha256.txt':
+        if k.endswith(('.json','.mjs','.wasm'))or k=='sha256.txt':
             (out/k).write_bytes(b)
     for f in (bundle,out/'rows.json',out/'gap.json',out/'sha256.txt'):
         print(f.name,f.stat().st_size,sha(f.read_bytes()))
