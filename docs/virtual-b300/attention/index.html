@@ -46,10 +46,11 @@
 <p class="note"><b>Retrospective comparison.</b> The benchmark timings already existed when we built these clocks. The <a href="#frontier">108 new attention inputs</a> and the <a href="../benchmarks/#challenge">held-out operator test</a> are scored separately.</p>
 <section id="frontier">
 <h2>Refill predicts the change better than the runtime</h2>
-<p>The primary model assigns the next block to a slot as soon as it becomes free. On B300 B, it finished too early on <b>all 108 held-out shapes</b>. Waiting for a whole wave gave smaller average runtime errors. Yet that rule predicted an unusually large slowdown each time a grid grew beyond a full wave.</p>
-<p class="note"><b>One crossing.</b> At 18 heads, going from 2,044 to 2,052 tokens adds 18 blocks. The grid grows from 288 to 306, leaving ten blocks waiting for one of 296 slots. Whole waves predict a 76% slowdown. The two measured medians differed by just 0.3% and their sample ranges overlap.</p>
+<p>The primary model assigns the next block to a slot as soon as it becomes free. It finished too early on <b>all 108 held-out shapes on both B300s</b>. On immediate repeats, its mean absolute percentage error was 24.88% on A and 24.99% on B. Waiting for a whole wave reduced that error to 18.79% and 18.78%.</p>
+<p>At all 24 boundaries on each board, immediate refill predicted the ratio of the two median times more accurately. Across every choice of times inside the observed ranges, its average advantage on the ratios is at least <b>29.14 percentage points on A and 28.12 on B</b>. Allowing slots to refill explains why adding a few blocks rarely costs an entire wave.</p>
+<p class="note"><b>One crossing on B.</b> At 18 heads, going from 2,044 to 2,052 tokens adds 18 blocks. The grid grows from 288 to 306, leaving ten blocks waiting for one of 296 slots. Whole waves predict a 76% slowdown. The two measured medians differed by just 0.3% and their sample ranges overlap.</p>
 <div class="card">
-<div id="f-wait" role="status">Checking 1,080 forecasts and both sets of timings…</div>
+<div id="f-wait" role="status">Checking 1,080 forecasts and timings from two boards…</div>
 <div id="f-ready" hidden>
 <div class="controls fc-summary">
 <label>Device<select id="f-board"></select></label>
@@ -82,7 +83,7 @@
 <p><b>Holdout.</b> These 12 head counts were absent from the 255 earlier shapes. This tests new shapes within one kernel family. The initial placement rule uses <a href="../scheduling/#dimensions">two untimed placement vectors</a>. None of the clocks uses a measured kernel duration.</p>
 <p><b>Primary prediction.</b> Start the first blocks in the inferred SM order, apply all memory requests to the nominal shared link, and reuse a slot as soon as its four warps exit and outstanding requests finish. This is SWR in the download. Changing to SWB holds placement and link service fixed while inserting a barrier between waves. Six more schedules vary initial order, link sharing and refill. The two grouped clocks from the archival comparison are included as controls.</p>
 <p><b>Measurement.</b> Use causal PyTorch FlashAttention with BF16 inputs and head width 128. Check every result against an FP32 reference with TF32 off. Run a separate pass over 256 MiB before each pair of timed replays. This disturbs the cache without guaranteeing an empty cache. Discard three pairs and retain 21. The model gives both replays the same prediction.</p>
-<p><b>Score.</b> For each board, compare the median immediate repeat with each model. Average absolute percentage error with equal weight per accepted shape. Also report the first replay, whether each change was faster or slower, and all exclusions. On B300 B the reference check covered 682,131,456 output values. All 108 shapes passed the launch and numerical checks.</p>
+<p><b>Score.</b> For each board, compare the median immediate repeat with each model. Average absolute percentage error with equal weight per accepted shape. Also report the first replay, whether each change was faster or slower, and all exclusions. On each B300 the reference check covered 682,131,456 output values. All 108 shapes passed the launch and numerical checks.</p>
 <p>Prediction SHA-256</p><code class="hash" id="f-hash"></code>
 <p>Archive SHA-256</p><code class="hash" id="f-archive"></code>
 </details>

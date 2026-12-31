@@ -278,7 +278,7 @@
 </section>
 <section id="length">
 <h2>How fast must Tensor Memory deliver data?</h2>
-<p>In a longer test on board B, <b>1,024 bytes per tick</b> was the smallest integer rate consistent with all measured windows. Under the four-path hypothesis, each path needs at least <b>256 bytes per tick</b>. These are conditional lower bounds on the logical data delivered to registers. We have not established a physical maximum.</p>
+<p>In separate runs on two B300s, <b>1,024 bytes per tick</b> was the smallest integer rate consistent with all 6,375 windows on each board. Under the four-path hypothesis, each path needs at least <b>256 bytes per tick</b>. These are conditional lower bounds on the logical data delivered to registers. We have not established a physical maximum.</p>
 <p>Each of 15 warp subsets ran at five instruction widths and 17 lengths from 1 to 65,536 rounds. Each active warp requests 16,384 bytes per round. Divide the bytes that must arrive between the clock reads by the inclusive duration. The highest ratio, rounded up, gives the minimum integer rate. The first and last reads may straddle a boundary, so the original test omits two rounds per active warp.</p>
 <div class="card sr-test">
 <div id="sr-wait" role="status">Checking the individual clock windows…</div>
@@ -297,12 +297,12 @@
 <p>Four independent paths at 256 bytes per tick predict another 64 ticks per iteration, or 128 when two readers share. A single path at 1,024 bytes per tick predicts 16 ticks per active warp. The rate test only requires enough time to deliver the data.</p>
 </details>
 <h3>Why did some loops take 74 ticks per round?</h3>
-<p>On board B, the first load’s wait mask distinguished two groups of loops. Where one warp used each active path, the period was 74 ticks if the mask included the last load’s producer slot, and 64 otherwise. When two warps shared a path, all widths gave 128 ticks. The wait flag is a clue. Other differences in the compiled instructions could explain the pattern.</p>
+<p>On both boards, the first load’s wait mask distinguished two groups of loops. Where one warp used each active path, the period was 74 ticks if the mask included the last load’s producer slot, and 64 otherwise. When two warps shared a path, all widths gave 128 ticks. The wait flag is a clue. Other differences in the compiled instructions could explain the pattern.</p>
 <div class="scroll sr-map"><table id="sr-periods" aria-label="Unique integer period in ticks, by mask and instruction width"></table></div>
 <p class="muted">Each row lists a hexadecimal mask and its active warp numbers. Columns show words per lane per load. A period must allow one straight line to cross all five observed ranges at 256, 1,024, 4,096, 16,384 and 65,536 rounds. “None” means no integer period fits.</p>
 </div>
 </div>
-<p>Lean verified the integer thresholds from all 6,375 summaries on board B. With one through 64 rounds omitted, the aggregate minimum stays at 1,024. The local minimum stays at 256 through 256 omitted rounds. Lean also verified uniqueness of the period in all 75 width and mask combinations on that board. We selected the period test after seeing these data and kept its numbers out of the forecasts.</p>
+<p>Lean verified the integer thresholds from all 12,750 summaries. With one through 64 rounds omitted, the aggregate minimum stays at 1,024. The local minimum stays at 256 through 256 omitted rounds. Lean also verified the unique period for each of the 75 width and mask combinations on both boards. We selected the period test after seeing these data and kept its numbers out of the forecasts.</p>
 <p class="warning"><b>What the test assumes.</b> The active warps must use the same SM clock. All counted words must reach registers within the window. The kernel checks the final result and inactive positions. Those checks cannot guarantee delivery in the earlier iterations. The local calculation also assumes the proposed assignment of warps to paths.</p>
 <div class="downloads">
 <div><a href="stride-results.zip" download>Clock windows and Lean checks ↓</a><p>Rebuild both rate bounds and the separate period test.</p><code>python3 -BSu results.py --synthetic --lean</code></div>
