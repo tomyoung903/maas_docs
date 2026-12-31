@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can one cost per miss explain decode time?</title>
+<meta name="description" content="Every three vLLM calls can pass a 3% test. See four calls that rule out a fixed cost per cache miss on two B300 GPUs, then verify the result in Lean.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="prices.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#test">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Fixed miss cost</a>
+<a href="#test">Drop one call</a>
+<a href="#proof">Why four suffice</a>
+<a href="#designs">Two shapes</a>
+<a href="#many">756 counters</a>
+<a href="#paths">Fixed paths</a>
+<a href="#recheck">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../envelope/">Timing limits ↗</a>
+<a href="../routes/">Run MLA decode ↗</a>
+<a href="../history/">Buffer reuse ↗</a>
+<a href="../writes/">Partial writes ↗</a>
+<a href="../benchmarks/">Held-out tests ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Attention decode</div>
+<h1>Can one cost per miss explain decode time?</h1>
+<p>On each B300, <strong>any three calls</strong> can pass a 3% timing test if we get to choose the rule after seeing those calls. Add a fourth and the price of a simulated cache miss would have to be in two disjoint ranges. We found the same contradiction on both cards, even when each gets its own rule.</p>
+<div class="actions"><a class="primary" href="#test">Try four calls</a><a href="#proof">Read the proof</a><a download href="prices.zip">Get the checks ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#proof">Three calls · per card<b class="teal">955,860</b><small>Every distinct triple can pass</small></a>
+<a href="#designs">Four calls · fail on both cards<b class="orange">391 <i>of 42.3M</i></b><small>Same four calls, tested separately</small></a>
+<a href="#designs">Two shapes · first and repeat<b class="blue">12 <i>of 4,005</i></b><small>Designs that reject the rule on both</small></a>
+</div>
+<p class="note">The rule combines 104 simulated durations and a constant into a base time, then adds a fixed nonnegative cost for each simulated 32-byte read miss. The base can only increase or stay unchanged when an input increases. Scaling all inputs together scales the base equally. These retrospective tests never feed measured times or fitted costs into the simulator.</p>
+<noscript><p class="warning">The interactive calculation needs JavaScript. The proof, counts and offline download are available below.</p></noscript>
+<p class="muted" role="status" id="status">Checking the clock vectors and counting the conflicting sets…</p>
+<section id="test">
+<div class="bar"><h2>Remove one call and the contradiction disappears</h2><button id="reset" type="button">Reset</button></div>
+<p>For each launch we accept any time between the fastest and slowest of 21 runs, with 3% error on either side. A call is one launch condition, so it represents all 21 measurements. Select a card, drop a row or widen every measured range.</p>
+<div class="card">
+<div class="controls">
+<label>Device<select id="board"><option value="A">Card A</option><option value="B">Card B</option></select></label>
+<label class="design">Four calls<select id="case"><option value="0">Three shapes · robust example</option></select></label>
+<label class="pad"><span>Extra time on each side <output id="padText" for="pad">0 ns</output></span><input type="range" id="pad" value="0" min="0" max="400" step="1"></label>
+<button id="pad100" type="button">±100 ns</button>
+</div>
+<div class="rangeView">
+<div class="bar"><h3>Allowed cost per simulated miss</h3><span class="muted">Picoseconds · 1,000 ps = 1 ns</span></div>
+<div id="bars" role="img" aria-label="Allowable miss costs"></div>
+<div id="answer" role="status"></div>
+</div>
+<div class="bar"><h3>Include calls</h3><button type="button" id="restore">Use all four</button></div>
+<div class="scroll"><table>
+<thead><tr><th>Batch × length</th><th>Launch</th><th>Measured range · ns</th><th>Misses</th><th>3% test · ns</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+<p class="muted" id="witness"></p>
+</div>
+<p>Each row permits a range for the base time after subtracting the common miss cost. The bars use all 105 inputs and all ordered pairs of selected rows. A gap means no fee works. Overlap means some fee and some shared base rule work on just those rows. The cost is a mathematical constraint on the model. Actual memory latency remains a separate measurement.</p>
+</section>
+<section id="proof">
+<h2>Why four calls suffice</h2>
+<p>Let <i>X</i> be the vector of durations plus the constant. Let <i>m</i> be the read-miss count from the same simulated memory policy for every call. Suppose the base is <i>F</i> and the cost per miss is <i>c</i>.</p>
+<div class="eq">Predicted time = F(X) + c × m</div>
+<div class="steps">
+<div><b class="blue">1 · Compare two calls</b><p>Subtract the proposed fee from the allowed time on each row. The <a href="../envelope/#proof">duration theorem</a> then checks every pair by its largest input ratio.</p></div>
+<div><b class="teal">2 · Intersect intervals</b><p>Each pair puts a lower or upper limit on the same number <i>c</i>. If all limits are compatible, a shared base rule exists on the whole table.</p></div>
+<div><b class="orange">3 · Keep the conflict</b><p>If they disagree, one lower limit exceeds an upper limit. Each uses at most two calls, so four calls always suffice to show the problem.</p></div>
+</div>
+<details><summary>Read the exact inequality and the three-call certificate</summary>
+<p>For rows <i>i</i> and <i>j</i>, choose the coordinate with largest ratio Xᵢ/Xⱼ. Call its two values <i>x</i> and <i>y</i>. Write Lᵢ and Hⱼ for the time limits including the 3% allowance. Every fee has to keep all residual upper limits nonnegative. The remaining condition is</p>
+<div class="eq">Lᵢ y − Hⱼ x ≤ c (mᵢ y − mⱼ x).</div>
+<p>For this dataset, a certificate assigns an auxiliary integer to each row. Lean checks that the interval of every pair contains both endpoint integers. In any triple the median of its three integers lies between the endpoints of every pair. This gives <strong>one fee for the triple</strong>. A different triple can require a different fee.</p>
+<p>Lean proves the four-call theorem for finite nonempty tables of positive inputs and rational scaling. It takes checking <em>every</em> four-call subset to guarantee success by that theorem. One arbitrary subset cannot do so. The interval algorithm needs only the ordered pairs.</p>
+</details>
+</section>
+<section id="designs">
+<h2>Two shapes you can test</h2>
+<p>Measure <strong>batch 4, length 385</strong> on the first launch and on a same-data repeat. Do the same for one of the twelve shapes below. All twelve combinations rule out the fee on each card. Select one to inspect its four calls.</p>
+<div class="card">
+<div class="choices" id="choices"></div>
+<p class="muted">Each label gives batch size × sequence length. The same kernel and input buffers are reused within a pair. These examples were selected after seeing the observations. New measurements may give wider ranges.</p>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>Sampling design</th><th>All choices</th><th>Fail on A</th><th>Fail on B</th><th>Fail on both</th></tr></thead>
+<tbody><tr><td>Four distinct calls</td><td>42,296,805</td><td>2,685</td><td>2,020</td><td>391</td></tr>
+<tr><td>Two first/repeat pairs</td><td>4,005</td><td>12</td><td>24</td><td>12</td></tr></tbody>
+</table></div>
+<p class="muted">Python and JavaScript independently count all conflicting sets. Lean checks the general theorem, the minimum of four on each card and all twelve paired examples.</p>
+</section>
+<section id="many">
+<h2>Even 756 fixed charges cannot fix these four calls</h2>
+<p>For a stronger test, use the first and repeated launches of 4 × 385 and the repeated launches of 44 × 2,049 and 68 × 2,049. Number them 1 through 4 in that order. The inputs force 27 F₁ ≤ 28 F₂ and F₃ ≤ F₄. Already a single fee faces incompatible limits.</p>
+<div class="scroll"><table>
+<thead><tr><th>Device</th><th>Calls 1, 2 require</th><th>Calls 3, 4 permit</th><th>Extra padding before equality¹</th></tr></thead>
+<tbody><tr><td>Card A</td><td class="orange">≥ 4.765 ps</td><td class="teal">≤ 1.733 ps</td><td>124.409 ns</td></tr>
+<tr><td>Card B</td><td class="orange">≥ 4.026 ps</td><td class="teal">≤ 1.557 ps</td><td>100.439 ns</td></tr></tbody></table></div>
+<p>Now give each of 756 simulated counters a separate nonnegative price. Every one obeys the same inequality as the base. Adding their charges to the base preserves that inequality for total time <i>T</i>.</p>
+<div class="eq">54 T₁ + T₃ ≤ 56 T₂ + T₄</div>
+<p>The observed times violate it on each card even after adding ±100 ns of uncertainty before the 3% test. These 756 columns were selected by the inequality. They include all 24 versions of read misses, sectors sent to HBM and HBM stalls. The other 156 columns remain outside this claim.</p>
+<p class="muted">¹ The padding applies to this weighted inequality. The table uses rounded values and simple coefficients. The interactive test uses exact fractions and can give a stronger one-fee conflict.</p>
+</section>
+<section id="paths">
+<h2>What if the count changes the critical path?</h2>
+<p>The <a href="../envelope/#signal">duration test</a> permits a missed sector to affect a minimum or maximum inside the rule. That flexibility can remove the original two-call conflicts. Charging a fixed amount after the rest of the work cannot. A separate question is whether a maximum over fixed paths, each a nonnegative sum of events, can work.</p>
+<div class="card">
+<div class="controls">
+<label>Comparison<select id="which"><option value="same">4 × 256 and 68 × 384</option><option value="nine">4 × 128 and 68 × 256</option></select></label>
+<label>Device<select id="where"><option value="A">Card A</option><option value="B">Card B</option></select></label>
+</div>
+<div id="pathResult" role="status"></div>
+<details><summary id="exceptLabel">Inspect excluded columns</summary><p id="except"></p></details>
+</div>
+<p>These tests apply to rules that preserve convex upper bounds. The menu contains 1,017 inputs, including 272 distinct columns across the data. On B, excluding only five total-wait columns can already rule out a 3% result. This does not show that any one of the five is sufficient or that it corresponds to a hardware primitive.</p>
+</section>
+<section id="recheck">
+<h2>Reproduce the result</h2>
+<p>The data cover 90 vLLM CUTLASS MLA shapes, 180 launch conditions, two B300s and 7,560 recorded times. The proofs start with the integer tables. They do not certify the B300 scheduler, memory system, timing apparatus or optimality of an arbitrary kernel. See the <a href="../benchmarks/">held-out benchmark</a> for prediction scores.</p>
+<div class="downloads">
+<div><a download href="prices.zip"><b>Offline package · 1.37 MB ↓</b></a><p>Unzip and run <code>python3 -BSu reproduce.py</code>. Add <code>--lean --node</code> for all 24 Lean modules and both JavaScript checks. Tested with Lean 4.37.1 and Node.js 22. No GPU is required.</p><code class="hash">83bbbe7901de282a9e340a42405a441c0d0d9e3a0433a0c25150f358cd5ecb87</code></div>
+<div><b>Inspect the evidence</b><p><a href="README.md">Derivations</a> · <a href="PriceComplete.lean">Four-call theorem</a> · <a href="PriceLocal.lean">Triple proof</a> · <a href="PriceMatch.lean">Twelve designs</a> · <a href="PriceLedger.lean">756 charges</a> · <a href="PriceTriples.lean">Convexity</a></p>
+<p><a href="inputs/vectors.json">Times and clocks</a> · <a href="inputs/fields.json">Counters</a> · <a href="summary/quartets.json">All rejecting groups</a> · <a href="fees.mjs">Browser check</a></p>
+<p id="verification" class="muted"></p></div>
+</div>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/prices/"></script>
+</body>
+</html>
