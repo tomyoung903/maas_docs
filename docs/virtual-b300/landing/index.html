@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can a faster copy slow the kernel?</title>
+<meta name="description" content="Change one 512-byte copy in a vLLM MLA simulation. Inspect the port conflict, run both schedules in your browser and verify the proofs in Lean.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="landing.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a href="#conflict" class="skip">Skip to the timelines</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">A faster copy</a>
+<a href="#conflict">Two timelines</a>
+<a href="#run">Run a simulation</a>
+<a href="#find">Find the change</a>
+<a href="#sweep">197 configurations</a>
+<a href="#device">Two B300s</a>
+<a href="#bound">Error floor</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../latency/">Memory latency ↗</a>
+<a href="../routes/">Last event ↗</a>
+<a href="../transfer/">Live length ↗</a>
+<a href="../benchmarks/">Held-out operators ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header id="top" class="hero">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Shared memory</div>
+<h1>Can a faster copy slow the kernel?</h1>
+<p>Yes, in this simulation. At batch 32, a 512-byte copy finished three ticks earlier. Two tensor reads moved forward and blocked a load. The full launch took <strong class="orange">3,291 extra ticks</strong>. At batch 56, the same local improvement saved <strong class="teal">955 ticks</strong>. The timing rules are still hypotheses about the real B300.</p>
+<div class="actions"><a href="#run" class="primary">Run both schedules</a><a href="#device">Compare with hardware</a><a href="landing.zip" download>Offline replay ↓</a></div>
+</header>
+<noscript><p class="warning">Enable JavaScript for the interactive traces. The proofs and complete offline replay are linked below.</p></noscript>
+<p id="status" role="status">Checking the trace files and proof inputs…</p>
+<section id="conflict">
+<div class="headrow"><h2>Change one copy</h2><div class="choice" role="group" aria-label="Select a launch"><button type="button" id="b32" aria-pressed="true">Batch 32</button><button type="button" id="b56" aria-pressed="false">Batch 56</button></div></div>
+<p id="context">Two vLLM CUTLASS MLA decode launches, 8,192 live tokens per sequence, cold cache. Each simulated tick is one cycle at the assumed 2.032 GHz clock.</p>
+<div class="card comparison">
+<div class="summary" id="outcome" aria-live="polite"></div>
+<div class="controls" id="ranges"><button id="atCopy" aria-pressed="false">Copy in detail</button><button id="atConflict" aria-pressed="true">First conflict</button><button id="both" aria-pressed="false">Full interval</button></div>
+<div class="axis" id="chart"></div>
+<div class="legend" id="legend"></div>
+<label class="scrub">Inspect the occupied ports at a tick<input id="tick" type="range" min="0" max="1" value="0"></label>
+<output id="when" for="tick"></output>
+</div>
+<p id="cause"></p>
+<div class="two" id="differences"></div>
+<p class="muted">Each line is one simulated streaming multiprocessor (SM). A tensor read occupies both ports. The vertical line marks the selected tick. The end of a reservation is the first available tick. The paired SMs represent the other clusters in lockstep.</p>
+<details><summary>What does Lean prove about these reservations?</summary>
+<p>The destination accepts 128 bytes per tick. A whole write waits for all four pieces, then needs four consecutive free ticks. Splitting lets each piece use its first free tick after its data arrives. For a fixed calendar, this greedy choice gives the earliest possible finish among <em>all</em> schedules of the unit writes. The proof exchanges the first available slot with a later assignment. It works even when data returns out of order.</p>
+<p>Lean checks the local slot calculations on both extracted calendars. The complete launch differences come from executing the model independently in Lean, C++ and JavaScript. The examples were chosen because the initial simulations went in opposite directions.</p>
+<div class="actions"><a href="LandingBytes.lean">Optimal placement</a><a href="LocalEffects.lean">Both conflicts</a><a href="analysis.json">Trace extracts</a></div>
+</details>
+</section>
+<section id="run">
+<h2>Run the kernel model in your browser</h2>
+<p>Choose adjacent cutoffs to isolate one copy. To test the same policy throughout the launch, switch to two successive calls. The worker builds the instructions and addresses from an untimed template.</p>
+<form id="simulator" class="card">
+<div class="controls">
+<label>Experiment<select id="task"><option value="one">Change one wide copy</option><option value="pair">First and repeat calls</option></select></label>
+<label>Batch<input id="batch" type="number" required value="32" min="2" max="74" step="2"></label>
+<label>Live tokens<input id="live" type="number" required value="8192" min="1" max="8192"></label>
+<label id="ordinal">Wide copy number<input id="rank" type="number" value="3584" min="1" step="1" required></label>
+<label id="port" hidden>Destination<select id="placement"><option value="0">At issue</option><option value="1">Separate · whole</option><option value="2">Separate · split</option><option value="3" selected>Shared · whole</option><option value="4">Shared · split</option></select></label>
+<label>Memory rule<select id="memory"><option value="0000">0000 · Bandwidth only</option><option value="1210">1210 · Read delays</option><option value="1211">1211 · Merge stores</option><option value="4210">4210 · Queued delay</option></select></label>
+</div>
+<p class="muted" id="taskHelp"></p>
+<div class="controls"><button class="primary" id="start">Simulate</button><button type="button" id="cancel" disabled>Cancel</button><button type="button" id="reset">Load selected example</button><button type="button" id="save" disabled>Save result ↓</button></div>
+<p id="simStatus" role="status"></p><div id="result"></div>
+</form>
+<p class="muted">The model supports 303,104 uniform shapes. Lengths that round up to the same multiple of 128 use the same trace at fixed batch. Timing samples are used only for scoring. The initial clock, modeled occupancy, address layout and priority order stay fixed.</p>
+</section>
+<section id="find">
+<h2>Find one decision in 35,104 copies</h2>
+<p>Let <em>C(k)</em> split the first <em>k</em> wide copies, then keep the rest whole. Start at the two endpoints. Simulate the midpoint and keep the half with the larger average change per copy in the target direction. A tie keeps the left half.</p>
+<div class="card">
+<div class="headrow"><h3 id="searchTitle">Batch 32</h3><span class="muted" id="splitCount"></span></div>
+<div class="controls"><button id="prev" aria-label="Previous split">←</button><label class="scrub">Search step<input id="step" type="range" min="1" max="15" value="1"></label><button id="next" aria-label="Next split">→</button><button id="last">Last split</button></div>
+<div id="bracket"></div>
+</div>
+<p>Both examples needed only <strong>17 simulated launches</strong>, including the two endpoints. Lean proves the signed average cannot decrease in the retained interval. It also checks that filling in the unobserved runtimes in any way leaves the selected pair unchanged. No monotonicity assumption is needed. The method finds an example with the desired sign. Other adjacent pairs can have a larger effect.</p>
+<div class="actions"><a href="OneChange.lean">General search theorem</a><a href="TwoSearches.lean">Checked trajectories</a><a href="32-64.json">Batch 32 readings</a><a href="56-64.json">Batch 56 readings</a></div>
+</section>
+<section id="sweep">
+<h2>What if every copy is split?</h2>
+<p>Compare splitting every wide copy with keeping every copy whole. Both policies reserve the shared port after the source data returns. Under the bandwidth-only rule, 134 first calls became faster, 62 became slower and one tied.</p>
+<div class="card">
+<div class="controls"><label>Memory rule<select id="sweepRule"></select></label><label>Call<select id="phase"><option value="0">First</option><option value="1">Repeat</option></select></label></div>
+<div class="stats" id="counts"></div>
+<div id="strip"></div>
+<p class="muted">Each mark is one simulated configuration, ordered by change in duration. Select a mark or move with the arrow keys.</p>
+<div class="controls"><label class="scrub">Configuration by rank<input type="range" id="which" min="1" max="197" value="197"></label><button type="button" id="useShape">Load in simulator ↑</button></div>
+<output id="shape" for="which"></output>
+</div>
+<p>The 197 configurations cover 347 distinct input shapes. They include 202 earlier cases, 90 two-board cases and 60 planned length settings. Five inputs occur in two groups. Each configuration counts once in the chart.</p>
+</section>
+<section id="device">
+<h2>How much of the B300 speedup does this explain?</h2>
+<p>Across two B300s and 90 shapes, the second call took <strong>12.31% less time</strong> at the median. The primary model predicted a <strong>0.34%</strong> reduction. With independent read latency measurements, the prediction rose to <strong>2.49%</strong>. Both models still predict times that are too short on average.</p>
+<div class="kpis">
+<a href="#device">First call error<b class="orange">36.42%</b><small>Mean absolute percentage error · 00003</small></a>
+<a href="#device">Faster repeat predicted<b class="teal">160 <i>/ 180</i></b><small>All 180 were faster on the chips</small></a>
+<a href="#bound">Best worst-case error<b class="purple">6.678%</b><small>Allow each pair its own clock mixture</small></a>
+</div>
+<p>Each device ran the two calls 21 times per condition. The table compares forecasts with the two medians. The last column counts predicted repeat-to-first ratios inside the full observed range, from the smallest repeat over the largest first to the largest repeat over the smallest first.</p>
+<div class="scroll" tabindex="0" aria-label="Predictions for all twenty timing rules">
+<table><thead><tr><th>Rule</th><th>Port policy</th><th>Archive error</th><th>First error</th><th>Repeat error</th><th>Median saving</th><th>Right sign</th><th>In range</th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+<p class="muted">The archive contains 202 first calls. The paired columns use the 180 shape and board combinations. The two highlighted policies were specified before the sweep. Earlier measurements were already known, so this is a retrospective comparison.</p>
+<details><summary>Read the five-digit rule numbers</summary>
+<p>The first four digits select one of the <a href="../latency/#rules">earlier memory models</a>. Rule 0000 prices bandwidth and contention. Rule 1210 adds fixed read delays for input hits and misses, the private stack and shared loads. Rule 1211 also merges partial output stores. Rule 4210 starts the input miss delay when a request enters service.</p>
+<p>The final digit selects the destination policy. Zero reserves shared memory at issue. The other four wait for the input. One and two use a separate write port. Three and four share the port with loads, stores and tensor reads. Odd digits write the whole copy together. Even nonzero digits split wide writes into four pieces.</p>
+<p>The <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#data-movement-and-conversion-instructions-cp-async">PTX specification</a> describes asynchronous copy and wait semantics. It leaves the precise destination scheduling open. The independent read values come from <a href="https://arxiv.org/pdf/2612.19167#page=9">published B300 microbenchmarks, Table 3</a>. They are sensitivity tests, with no fitting to the kernel results.</p>
+</details>
+</section>
+<section id="bound">
+<h2>Can any mixture fit both calls?</h2>
+<p>Give each board and shape its own choice of all 30 earlier models and 16 new ones. Allow any nonnegative rational mixture of their raw ticks and rounded nanoseconds. Allow a separate clock scale and an equal nonnegative overhead for both calls. Even let the model choose whichever first and repeat samples are most favorable.</p>
+<div class="card">
+<div class="headrow"><h3>Pairs that still fail</h3><strong id="failed" class="orange" aria-live="polite"></strong></div>
+<div class="controls"><label class="scrub">Allowed error on each call<input id="allowed" type="range" min="0" max="700" value="300" step="1"></label><button id="three">3%</button><button id="five">5%</button><button id="tightest">6.68%</button></div>
+<div id="floorBars"></div><div class="legend"><span class="orange">Above tolerance</span><span class="teal">Within tolerance</span><span>180 pairs ordered by minimum error</span></div>
+</div>
+<div class="eq"><b>Why the bound holds</b><p>Let <em>q</em> be the smallest predicted repeat-to-first ratio. A mixture cannot take it lower. Let <em>r</em> be the largest observed ratio. The least possible error on the harder of the two calls is <code>max(0, (q − r) / (q + r))</code>. The proof supplies an attaining mixture as well as the lower bound.</p></div>
+<p>For batch 72, length 256 on board A, the two ratios are <code>19731 / 20239</code> and <code>26336 / 30880</code>. The exact floor is <code>1191859 / 17848556</code>, or 6.678%. A better hardware model can surpass it by changing the predicted ratio. This calculation diagnoses missing behavior. The simulator never uses the fitted mixtures.</p>
+<div class="actions"><a href="RatioEnvelope.lean">Proof for any mixture</a><a href="PlacementBound.lean">180 checked cases</a><a href="cuts.json">Exact fractions</a><a href="../latency/#experiment">Inspect the device trials ↗</a></div>
+</section>
+<section id="verify">
+<h2>Reproduce the result</h2>
+<div class="downloads">
+<div><h3>Run offline</h3><a href="landing.zip" download>Source, 7,880 forecasts, trials and proofs ↓</a><p>7.22 MB · Linux · Python 3.11+, C++20, Lean 4.37.1</p><code class="hash">ada1220662e37af45f42e5d6509472310bfacd392617331c44d507fa94fff7d4</code></div>
+<div><h3>From the extracted folder</h3><p>Check the scores and proof terms.</p><code>python3 -BSu verify.py audit --lean</code><p>Repeat both searches and compare the full native traces.</p><code>python3 -BSu verify.py witness --lean</code></div>
+</div>
+<p>The three implementations agree on the recorded order, issue times, completion times and reservations for all four selected launches. The Lean kernel proves the local scheduling lemmas, the search rule and the error bound for these tables. Proving the scheduling policy of a physical B300 remains open.</p>
+<div class="actions"><a href="Design.md">Study plan</a><a href="SingleChoice.md">Single-copy plan</a><a href="metrics.json">All scores</a><a href="predictions.json">Forecasts</a><a href="sim.mjs">Memory simulator</a><a href="dispatch.mjs">Scheduler</a><a href="adjacent.mjs">Intervention</a></div>
+</section>
+</main></div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/landing/"></script>
+</body></html>
