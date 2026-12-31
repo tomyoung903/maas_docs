@@ -19,9 +19,11 @@ export function scores(d){
   const uncertainty='For four paths the possible mean ranges from '+(Math.floor(r.bounds[0]*1e5)/1e3).toFixed(3)+'% to '+(Math.ceil(r.bounds[1]*1e5)/1e3).toFixed(3)+'%. The tight uniform bound is '+fmt(d.ppm)+' parts per million.'
   const z=d.lines
   const lines='We ran 41 masks at five instruction widths and five loop lengths. Of 205 cases, <b>'+z.filter(s=>s.integer>0).length+' ruled out every fixed integer period</b> with a constant offset. Even allowing fractional periods and offsets, '+z.filter(s=>s.best>0).length+' still failed. Only <b>'+z.filter(s=>s.best>1).length+'</b> failed when we widened each timing interval by one tick on both sides.'
+  const gap=Math.max(...z.map(s=>s.best)),integer=Math.max(...z.map(s=>s.integer))
+  const limits=' Across these cases, the worst required tolerance is <b>'+fmt(integer)+' ticks</b> with an integer period and offset, and <b>'+fmt(gap)+' ticks</b> when both may be fractional.'
   const [a,b]=[d.certificates['4'].robust,d.certificates['12'].robust]
   const separate='At width 32, the six-test design excluded sharing at every integer limit through <b>'+a+' bytes per tick per path</b>, even using the slowest repeat of each test. The nine-test design reached '+b+'. These are limits on what the tests can distinguish. The full set of '+fmt(d.counts.total)+' observations requires at least <b>'+fmt(d.limits.aggregate.minimum)+' bytes per tick in aggregate</b>, or <b>'+d.limits.local.minimum+' per path</b> under the proposed grouping, after omitting two rounds per active warp.'
-  return {stats:kpis,detail:text,bands,uncertainty,affine:lines,separation:separate}
+  return {stats:kpis,detail:text,bands,uncertainty,affine:lines+limits,separation:separate}
 }
 export function timing(v){
   const bar=(a,t,c)=>'<div class="rd-timing"><span>'+a+'</span><div class="rd-track"><i style="--tint:var(--'+c+');width:'+(100*t/Math.max(49152,v.y))+'%"></i></div><b>'+fmt(t)+' ticks</b></div>'
@@ -107,6 +109,9 @@ function display({boards,assays}){
   hw.onchange=update;width.onchange=()=>setCases();cases.onchange=line;$('worst').onclick=worst
   pick(0);update()
   $('load').hidden=true;$('panel').hidden=false
+  // A fragment can be requested before the certificate and readings load.
+  const dest=document.getElementById(location.hash.slice(1))
+  if(dest&&$('panel').contains(dest))dest.scrollIntoView({block:'start'})
 }
 if(typeof document!=='undefined'){
   const read=k=>fetch(k+'.json').then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()})

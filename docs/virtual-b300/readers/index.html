@@ -9,7 +9,9 @@
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="readers.css">
+<link rel="stylesheet" href="projection.css">
 <script type="module" src="readers.mjs"></script>
+<script type="module" src="uncertainty.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#overview">Skip to results</a>
@@ -21,6 +23,7 @@
 <a href="#choose">Choose readers</a>
 <a href="#results">All 4,095 masks</a>
 <a href="#lines">Timing across lengths</a>
+<a href="#uncertainty">Identical inputs</a>
 <a href="#groups">Six tests or nine?</a>
 <a href="#bit">One changed bit</a>
 <a href="#timing">The timing rule</a>
@@ -31,11 +34,11 @@
 <header class="hero" id="overview">
 <div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Tensor Memory</div>
 <h1>Virtual B300 <span>·</span> Which warps read together?</h1>
-<p>Warps 0, 1 and 2 took 16,356 ticks on B300 board B. Warps 0, 4 and 8 read the same amount of data in 49,080 ticks. A model with four independent paths predicted both times to within 0.2%.</p>
+<p>Warps 0, 1 and 2 took a median of 16,356 ticks on both B300s. Warps 0, 4 and 8 took 49,080 ticks to read the same amount of data. Across all 4,095 masks, four independent paths predicted the median time with a mean absolute percentage error of <b>0.180% on board A</b> and <b>0.177% on board B</b>.</p>
 <div class="badges"><span class="badge teal">Predictions fixed before testing</span><span class="badge blue">12 warp positions</span><span class="badge purple">Lean 4.37.1</span></div>
 </header>
 <p class="note">Each active warp reads 16,384 bytes per round across 32 lanes. In the model, each path delivers 256 bytes per tick. Two warps share a path if their numbers have the same remainder modulo four. We proposed this rule after the <a href="../tensor/">eight-warp experiment</a>. This test adds four readers. These are controlled loops inside a single block. Whole application kernels have additional costs.</p>
-<p id="rd-load" role="status">Checking 12,285 clock windows and the compiled loops…</p>
+<p id="rd-load" role="status">Checking 24,570 clock windows and the compiled loops…</p>
 <div id="rd-panel" hidden>
 <section id="choose">
 <div class="rd-header"><h2>Choose which warps read</h2><label>Measurements<select id="rd-board"></select></label></div>
@@ -77,6 +80,39 @@
 <p>The original plan asked about integer periods and allowed a different intercept for each loop. After the first measurements we also allowed fractional slopes and offsets. These lines test the timing model. They do not change any clock prediction.</p>
 </details>
 </section>
+<section id="uncertainty">
+<h2>What can identical inputs hide?</h2>
+<p>Two runs on board B started with the same three warp IDs and the same relative start times. They finished <b>19 ticks apart</b>. Any simulator that sees only those inputs must miss at least one run by 10 ticks or more if it returns one integer time.</p>
+<div class="card tc-box">
+<p class="muted" id="tc-wait" role="status">Checking timing bounds…</p>
+<div id="tc-live" hidden>
+<div class="tc-pick">
+<fieldset><legend>Extra information the predictor sees</legend>
+<label><input type="checkbox" checked id="tc-device">Board</label>
+<label><input type="checkbox" checked id="tc-warps">Warp IDs</label>
+<label><input type="checkbox" checked id="tc-start">Entry times</label>
+</fieldset>
+<label>Possible times per input<select id="tc-k"></select></label>
+</div>
+<div class="tc-choices"><button type="button" id="tc-reset">Program and SM only</button><button type="button" id="tc-all">Include all three</button></div>
+<p class="muted">Instruction width, active warps, loop count and SM number are always visible. Both boards contribute to this check.</p>
+<div id="tc-summary" aria-live="polite"></div>
+<div class="tc-line"><h3>One input that requires this tolerance</h3><span class="muted" id="tc-input"></span></div>
+<div id="tc-chart"></div>
+<p id="tc-limit"></p>
+<details><summary>Compare the recorded warp IDs and start times</summary>
+<div class="tc-records" id="tc-records"></div>
+<p>Starts and ends use the earliest active warp’s start as zero. The reported time includes the last tick. Each list follows logical warp order.</p>
+</details>
+</div>
+</div>
+<p>When you allow several possible times, an ideal observer can choose whichever one is closest on each launch. The chart gives the smallest possible worst error under that assumption. With few repeated inputs, even a zero here says little about the next launch.</p>
+<details><summary>How is the minimum proved?</summary>
+<p>Group launches with identical visible inputs. Start at the shortest uncovered time. A prediction within <i>q</i> ticks of that time can also cover times up to 2<i>q</i> ticks farther right. Mark that interval and repeat. Each pair of selected starting points lies more than 2<i>q</i> ticks apart, so no prediction can cover both.</p>
+<p>Lean checks the exact minimum on every exported set. Python groups the readings. An independent browser calculation compares every split of each sorted group into consecutive parts, including repeated times. Absolute clock phase, other hardware state and buffer addresses are outside the comparison.</p>
+</details>
+<div class="tc-verify"><button id="tc-verify" type="button" disabled>Recheck 37,146 launches</button><span class="muted" id="tc-state" role="status">Loads 673 KiB and runs locally.</span></div>
+</section>
 <section id="groups">
 <h2>How much evidence identifies the paths?</h2>
 <p id="rd-separation"></p>
@@ -109,6 +145,7 @@
 <h2>Reproduce the checks</h2>
 <div class="downloads">
 <div><a href="triple-results.zip" download>Twelve-warp results ↓</a><p>All 18,573 launches per board, including every active warp’s clock readings.</p><code>python3 -BSu results.py --synthetic --lean</code></div>
+<div><a href="time-cover.zip" download>Timing bounds ↓</a><p>Exact limits for eight choices of visible information. Keep the twelve-warp results ZIP next to the extracted folder.</p><code>python3 -BSu cover.py ../triple-results.zip</code></div>
 <div><a href="../decode/triple-predictions.zip" download>Original predictions ↓</a><p>Compiled listing, inputs and scoring plan.</p><a href="../decode/triple-designs.zip" download>Minimum-test proofs ↓</a></div>
 <div><a href="../decode/cuts-predictions.zip" download>One-bit experiment ↓</a><p>125 disassemblies and the predictions for 18,750 launches.</p><code>python3 -BSu cuts_verify.py --synthetic --lean</code></div>
 </div>
@@ -116,6 +153,6 @@
 </section>
 </main>
 </div>
-<script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/readers/"></script>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/readers/"></script>
 </body>
 </html>
