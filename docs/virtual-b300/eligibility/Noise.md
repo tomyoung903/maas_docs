@@ -1,0 +1,11 @@
+# How much of the minimum experiment survives measurement uncertainty?
+
+Use the frozen local and streaming nanosecond predictions of the 32,768 permission vectors and the same 2,153 model calls. The exact panels were proved first. No new hardware measurements or device labels enter this calculation. An exploratory count of potentially sensitive columns was made before specifying the panel search.
+
+For each call, the possible reading of a policy lies in a closed interval around its predicted duration. Consider separate scenarios with absolute radii 0, 1, 8, 16, 32, 64, 128, 256 and 512 ns per reading, and relative radii 1%, 3% and 10% of each policy's own predicted duration. Fractional times and closed endpoints are permitted. Every call can incur an independent adverse error. The choice of radii explores sensitivity. These are not measurement guarantees on B300.
+
+A set of readings can distinguish a pair with certainty if and only if at least one selected call has disjoint intervals. We are looking for the smallest fixed list of distinct calls that preserves all pair distinctions made by the entire archive. Overlap is not transitive. Count unordered pairs and uniquely recognizable policies rather than treating overlap as an equivalence class. Also test the exact-duration panel without changing it.
+
+First collapse duplicate rows only when their complete timing vectors match. Drop a test only if another covers all its distinctions or if it separates no pair. Verify every removal against both original time vectors. For every exact class, compute the bitset of all 32,768 policies that could still match it, including itself. Weight exact classes by their original sizes. Repeatedly propose a minimum hitting set for a subset of required pairs. If the panel has a blind spot, add genuine missing pairs and try again. Verify the final panel over the entire domain. Seek a disjoint-pair lower bound on the unreduced archive and otherwise retain a branching certificate or state a gap. Check all arithmetic without floating point.
+
+The panel does not establish that hardware has one semantic bit per opcode. No error radius covers model discrepancy unless that is established separately. A tiny panel at large uncertainty can indicate that most or all distinctions have been lost.

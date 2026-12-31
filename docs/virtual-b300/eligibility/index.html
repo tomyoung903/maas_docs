@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can timing reveal the barrier rule?</title>
+<meta name="description" content="Simulate two warp scheduling rules. See why eight calls preserve all exact timing distinctions and why ±8 ns hides every policy in this model.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="eligibility.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#compare">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Barrier rules</a>
+<a href="#compare">Compare two rules</a>
+<a href="#event">Run the scheduler</a>
+<a href="#sharp">The 8 ns limit</a>
+<a href="#tests">Smallest test set</a>
+<a href="#results">Device errors</a>
+<a href="#mechanism">Model assumptions</a>
+<a href="#recheck">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../barrier/">Hardware probe ↗</a>
+<a href="../scheduling/">Block placement ↗</a>
+<a href="../progress/">Progress bounds ↗</a>
+<a href="../archive/">All 6,052 inputs ↗</a>
+<a href="../benchmarks/">Held-out tests ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Warp scheduling</div>
+<h1>Can timing reveal the barrier rule?</h1>
+<p>A warp reaches a block barrier before its neighbors. Which arithmetic instructions can it issue while it waits? Give each of 15 instruction families one switch. Across 2,153 calls, the 32,768 settings produce just <strong>7,488 distinct timing patterns</strong> in the streaming model.</p>
+<div class="actions"><a class="primary" href="#compare">Try two rules</a><a href="#results">See the device errors</a><a download href="eligibility.zip">Offline experiment ↓</a></div>
+</header>
+<noscript><p class="warning">The simulator needs JavaScript. The results, proof sources and offline experiment are available below.</p></noscript>
+<div class="kpis">
+<a href="#tests">Minimum fixed test set<b class="teal">8 <i>calls</i></b><small>Preserves all duration distinctions</small></a>
+<a href="#sharp">Uncertainty threshold<b class="orange">±8 <i>ns</i></b><small>Every setting can be ambiguous</small></a>
+<a href="#results">Mean absolute percentage error<b>30.536<i>%</i></b><small>Best common rule for these calls</small></a>
+</div>
+<p class="muted" id="status" role="status">Verifying the input tables…</p>
+
+<section id="compare">
+<div class="headrow"><h2>Change one permission</h2><button type="button" id="reset">Restore example</button></div>
+<p>In the starting example, only rule B permits <code>LEA</code>, an address calculation. One run finishes 16 ns sooner. A reading of <strong>14,084 ns</strong> is compatible with both rules if each reading can be off by 8 ns.</p>
+<div class="card" id="experiment">
+<div class="controls rulegrid">
+<label>Memory model<select id="mode"><option value="stream">Streaming</option><option value="local">Local only</option></select></label>
+<label>Rule A<input type="number" id="policy" min="0" max="32767" value="3684" step="1"></label>
+<label>What changes in B<select id="toggle"></select></label>
+<label class="eps">Uncertainty per reading <output for="radius" id="eps">±8 ns</output><input id="radius" type="range" min="0" max="32" value="8" step="0.5"></label><label>Units<select id="unit"><option value="ns">ns</option><option value="pct">%</option></select></label>
+</div>
+<details class="bits"><summary id="permissionTitle">Edit the 15 permissions</summary>
+<p class="muted">A checked family may pass a pending barrier in rule A. Every warp still follows program order and waits for its dependencies. The setting applies across the archive.</p>
+<div id="opbits"></div>
+<div class="actions"><button id="none" type="button">Clear all</button><button id="all" type="button">Allow all</button><button type="button" id="endpoints">Compare the two extremes</button><label class="explicit">Set rule B directly<input type="number" id="target" min="0" max="32767" value="3812" step="1"></label></div>
+</details>
+<div class="headrow selectors">
+<label class="choose">Operator<select id="op"></select></label>
+<label class="choose">Input dimensions and archive ID<select id="case"></select></label>
+<button id="strongest" type="button">Largest separation</button>
+</div>
+<div class="rangeBox">
+<div class="readoutHead"><span id="pair"></span><b id="difference"></b></div>
+<div id="intervals" role="img" aria-label="Possible readings of two rules"></div>
+<div class="readoutFoot"><span id="intersection"></span><span id="gapText"></span></div>
+</div>
+<div class="checkline" id="everywhere" aria-live="polite"></div>
+<div class="headrow"><span id="closest"></span><button id="neighbor" type="button">Compare nearest rule</button></div>
+</div>
+</section>
+
+<section id="event">
+<div class="headrow"><h2>Replay the issue decisions</h2><button type="button" class="primary" id="run">Run both rules</button></div>
+<p>The browser executes the instruction paths for the selected call. Each step picks a ready warp, books its issue port and updates dependencies. The simulator runs separately from the device readings. The comparison below uses the original device records after the run.</p>
+<div class="card">
+<div class="headrow"><strong id="runTitle">Selected program</strong><span class="muted" id="running" role="status">Loading the simulator…</span></div>
+<div id="replayRows" class="results-grid"></div>
+<div id="issue" class="eq"></div>
+<p id="judgment"></p>
+<div class="headrow"><span class="muted" id="work"></span><button id="export" type="button" disabled>Download run</button></div>
+<details class="bits"><summary>All device samples for this call</summary><p class="mono" id="trials"></p></details>
+</div>
+</section>
+
+<section id="sharp">
+<h2>Why the threshold is exactly 8 ns</h2>
+<div class="two">
+<div class="card"><h3>At or above ±8 ns</h3><p>Flip the <code>LEA</code> permission. Of 2,153 calls, just three can see that bit in the affected instruction prefixes. On all three, the streaming time changes by at most 16 ns, whatever the other bits say.</p><p>The midpoint of each pair of predicted times is then a possible reading for both. Even a test that chooses its next call from earlier answers can receive these same midpoints.</p></div>
+<div class="card"><h3>Below ±8 ns</h3><p>For setting 3684, seven calls suffice to rule out every other setting. Each call fixes some permission bits. Together the seven calls fix all fifteen. The closest alternative differs by 16 ns on its most informative call.</p><p>This is an existence result. Even with zero error, just 2,304 of the 32,768 settings can be identified individually.</p></div>
+</div>
+<div class="card"><div class="headrow"><h3 id="resTitle">Unique settings by uncertainty</h3><button type="button" id="boundary">Try ±7.5 ns</button></div>
+<div id="resChart"></div><p class="muted" id="resNote"></p></div>
+<p class="note"><strong>What the theorem assumes.</strong> Every reading may vary independently inside a closed interval around the forecast. These radii describe a hypothetical measurement channel. We have no guarantee that a physical B300 falls in these intervals. The 8 ns threshold applies to the streaming model on this archive. The corresponding threshold for the local model is 15 ns. <a href="SharpStream.lean">Read the verified example</a>.</p>
+</section>
+
+<section id="tests">
+<h2>Which calls carry the information?</h2>
+<p>Two policies are distinguishable when at least one call has disjoint intervals. Find the shortest fixed list that preserves every such distinction in the full archive. Overlapping intervals do not form equivalence classes, so with uncertainty we count pairs directly.</p>
+<div class="card">
+<div class="controls testsGrid"><label>Memory model<select id="testMode"><option value="stream">Streaming</option><option value="local">Local only</option></select></label>
+<label>Uncertainty per reading<select id="testRadius"></select></label><div class="muted" id="possible"></div></div>
+<div class="stats queryStats" id="queryStats"></div>
+<div class="chips" id="testList"></div>
+<p id="panelSummary"></p>
+<details class="bits"><summary>Inspect a necessary distinction</summary>
+<p>Every adequate test set must distinguish each witness pair. When no single call covers two witness pairs, their count gives a lower bound. In the other cases we check all branches of a finite search.</p>
+<div class="headrow"><label class="choose">Witness pair<select id="witness"></select></label><button id="loadWitness" type="button">Replay this pair</button></div>
+<p class="muted" id="witnessNote"></p>
+</details>
+</div>
+<div class="scroll"><table><thead><tr><th>Readout</th><th>Patterns</th><th>Unique settings</th><th>Worst ambiguity</th><th>Minimum calls</th></tr></thead><tbody id="exactTable"></tbody></table></div>
+<p class="muted">A pattern is the vector of exact readouts over the archive. Worst ambiguity counts the settings in its largest class. A grant record contains the issue time, selected warp, remaining path, completion, local completion, next eligible tick, multiplicity and barrier flags. The simulator reports the first difference. The offline check compares the full records.</p>
+</section>
+
+<section id="results">
+<h2>How much of the device error can this rule explain?</h2>
+<p>Very little. For the streaming model, the mean absolute percentage error ranges from <b>30.536% to 30.574%</b> over all shared rules. Even granting a different best choice to every call leaves <b>30.477%</b> error after rounding. Only <b>86 of 2,153</b> calls have any choice inside their observed timing range.</p>
+<p>The dataset contains 52,703 earlier measurements from 20 operators in PyTorch, vLLM and FlashInfer. Each call contributes one error against its median. All inputs in this comparison were already known. See the <a href="../benchmarks/">separate held-out experiments</a> for tests on new inputs.</p>
+<div class="controls summaryControls">
+<label>View<select id="metricMode"><option value="stream">Streaming</option><option value="local">Local only</option></select></label>
+<label>Coverage<select id="group"><option value="all">All 2,153 calls</option><option value="opportunity">1,055 with eligible arithmetic</option><option value="none">1,098 with none</option></select></label>
+</div>
+<div class="card"><div class="loss" id="errors"></div><p id="compareStats"></p><p id="reach" class="muted"></p></div>
+<details open><summary>Breakdown by operator across all inputs</summary>
+<p class="muted">Select an operator to replay one of its calls. Each column uses mean absolute percentage error. The last column counts calls for which any prediction falls between the fastest and slowest measured trials.</p>
+<div class="scroll"><table><thead><tr><th>Operator</th><th>Calls</th><th>Hard wait</th><th>All allowed</th><th>Per-call floor</th><th>In range</th></tr></thead><tbody id="operators"></tbody></table></div>
+</details>
+</section>
+
+<section id="mechanism">
+<h2>What the model assumes</h2>
+<ol class="method">
+<li><b>Arrival and release.</b> Each block has one reusable barrier slot. Ordinary issue resumes on the tick after the last warp arrives. A permitted arithmetic instruction may issue earlier. A warp cannot arrive at the next barrier while still waiting at the current one.</li>
+<li><b>Issue and memory.</b> The model has 148 SMs at a nominal 2,032 MHz. It groups identical SM assignments, uses four issue ports per SM and completes one wave before starting the next. Streaming sends global requests over a serialized 7.67232 TB/s path. Local only removes external transfer service.</li>
+<li><b>Coverage.</b> The model rounds each simulated duration up once to integer nanoseconds. One assignment governs all waves and warps in every call. At most seven of the fifteen bits occur in the relevant prefixes of any call. This reduces the work to 8,398 distinct wave and assignment combinations.</li>
+<li><b>Physical evidence.</b> <a href="../barrier/">A separate two-warp experiment</a> observed an early clock read. <a href="https://arxiv.org/pdf/2611.24437#page=3">Wang and colleagues</a> motivated the candidate instruction classes. The archived compiler controls end at bit 121. We assume no further scheduling marks change these prefixes. The timing data cannot establish that assumption.</li>
+</ol>
+<p class="warning">The proof covers these finite programs and the stated issue model. More detailed cache state, register hazards, compiler control bits, warp selection and overlapping memory transfers could change the results. No chip-wide optimality or hardware completeness follows from this check.</p>
+</section>
+
+<section id="recheck">
+<h2>Reproduce the experiment</h2>
+<p>Lean and C++ agreed byte for byte on 212,769,744 grants for the two endpoint rules, with both memory models. The browser evaluator reproduced the C++ grant digests for every distinct permission projection, covering 466,043,566 grants. We separately executed both Lean timing tables on all 141,099,008 combinations of call, setting and memory model.</p>
+<div class="downloads">
+<div><a download href="eligibility.zip"><b>Offline experiment ↓</b></a><p>1.4 MB. Includes all programs, measurements, reference digests, proofs and a standard-library Python checker. <a href="README.md">Instructions</a>.</p></div>
+<div><b>Check the mathematics</b><p><a href="Eligibility.lean">Projection</a> · <a href="Panel.lean">Panel minimum</a> · <a href="TableStreamNs.lean">Eight calls</a> · <a href="Resolution.lean">Midpoints</a> · <a href="GateProgress.lean">Progress</a> · <a href="FreeChoice.lean">Error bound</a> · <a href="TrialStream.lean">Numerical evidence</a></p></div>
+</div>
+<p>After extracting the ZIP, run <code>python3 -BS verify.py</code>. Add <code>--cpp --distances</code> to replay the example and check all uncertainty scenarios, or <code>--lean --progress</code> with Lean 4.37.1 to check the proofs.</p>
+<p class="muted">Study designs &nbsp; <a href="Deferred.md">Issue rule</a> · <a href="Eligibility.md">Exact policies</a> · <a href="Noise.md">Uncertainty</a> · <a href="panels.json">Test sets and witnesses</a></p>
+<code class="hash">1718224e9dcff35ea17cc7bcf6888c51a3285ef0952ef7d0a98be35ede8817a2</code>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/eligibility/"></script>
+</body>
+</html>
