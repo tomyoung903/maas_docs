@@ -59,3 +59,52 @@ for(const edit of [x=>x[0]++,x=>x[1]++,x=>x[2]=0]){
   assert.throws(()=>validate(q,bad))
 }
 console.log('Verified',digits,'simulated visits,',cases,'comparisons,',maps,'rendered chart pairs and 39 table filters')
+import {readings,boardSummary,crossing} from '../../docs/virtual-b300/rank/measured.mjs'
+const result=JSON.parse(data('rank-results.json'))
+const reports=readings(q,result)
+for(const r of Object.values(reports)){
+  const x=boardSummary(r)
+  for(const h of Object.values(x))sane(h)
+  assert.equal(x.kpis.match(/<a /g).length,3)
+  assert.equal(x.table.match(/<tr>/g).length,5)
+  assert.equal(r.pts.length,24)
+  for(const t of [148,296])for(const mode of ['ratio','extra'])for(const d of widths){
+    const a=crossing(r,t,mode,d)
+    for(const h of Object.values(a))sane(h)
+    assert.equal(a.plot.match(/aria-pressed="true"/g).length,1)
+    assert.equal(a.plot.match(/data-width=/g).length,12)
+    assert.equal(a.plot.match(/class="rr-dot/g).length,36)
+    assert.equal(a.plot.match(/class="rr-range/g).length,12)
+    assert(a.detail.includes(fmt(d)+' scores per row'))
+    for(const m of a.plot.matchAll(/left:([-\d.]+)%/g))assert(+m[1]>=0&&+m[1]<=100)
+    for(const row of pair(r.rows,d,t)){
+      assert(a.detail.includes(us(row.time)))
+      for(const k of ['local','stream'])assert(overview(r.rows,d,t,k).includes(us(row.time)))
+    }
+  }
+  for(const d of [0,...widths])for(const mode of ['new','archive','all']){
+    const html=table(r.rows,d,mode)
+    sane(html)
+    const list=r.rows.filter(x=>(d===0||x.d===d)&&(mode==='all'||x.fresh===(mode==='new')))
+    assert.equal((html.match(/<tr>/g)||[]).length,list.length)
+    for(const row of list)assert(html.includes(us(row.time))&&html.includes(us(row.lo)+'–'+us(row.hi)))
+  }
+  if(r.id==='B'){
+    assert(x.kpis.includes('25.06%')&&x.kpis.includes('33.36%'))
+    assert(x.kpis.includes('6.59%')&&x.kpis.includes('27.95%'))
+    assert(x.kpis.includes('425 ns')&&x.kpis.includes('1,257 ns'))
+    assert.equal(r.delta.groups[148].preferWaves,9)
+    assert.equal(r.delta.groups[296].preferRefill,12)
+    assert.equal(r.proof.Edges.guaranteedRefill,24)
+  }
+  for(const edit of [
+    r=>r.rows[0].samples[0]=-2,r=>r.rows[0].samples[1]=90000000,r=>r.rows[1].key='x',r=>r.verified++,
+    r=>r.groups.all.stream0.mape+=.01,r=>r.groups.new.stream0.below++,r=>r.edge[148].stream0.ratioError-=.2,
+    r=>r.proof.Edges.upper+=1,r=>r.proof.Fresh.points[1][1]++,r=>r.delta.rows[0].waves++,
+    r=>r.delta.groups[0].middle+=100,r=>r.delta.rows[4].q++,r=>r.delta.rows[5].hi++
+  ]){
+    const x=structuredClone(result);edit(x.boards[r.id])
+    assert.throws(()=>readings(q,x))
+  }
+  console.log('Verified board',r.id,r.trials,'timings, 48 interactive views, 39 tables, 13 corruption tests')
+}

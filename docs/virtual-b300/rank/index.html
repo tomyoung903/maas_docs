@@ -5,26 +5,28 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d1117">
 <title>Virtual B300 · What do two more rows cost in top-k?</title>
-<meta name="description" content="Compare simulated FlashInfer top-k schedules on 148 B300 SMs. Inspect 42,624 block visits, 249 shapes, and a prediction test with 48 new shapes.">
+<meta name="description" content="Compare FlashInfer top-k forecasts with 5,229 B300 timings across 249 shapes. Inspect 24 boundary crossings and 42,624 simulated block visits.">
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="rank.css">
 <script type="module" src="rank.mjs"></script>
 </head>
 <body>
-<a class="skip" href="#overview">Skip to predictions</a>
+<a class="skip" href="#overview">Skip to results</a>
 <div class="layout">
 <nav class="rail" aria-label="Page contents">
 <a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
 <div class="toc">Virtual B300</div>
 <a href="#overview">At a glance</a>
+<a href="#results">Hardware results</a>
+<a href="#crossings">24 measured changes</a>
 <a href="#boundary">Two extra rows</a>
 <a href="#slots">Follow a block</a>
-<a href="#change">All 24 crossings</a>
+<a href="#change">All forecasts</a>
 <a href="#inputs">Why values matter</a>
 <a href="#clocks">The clock rules</a>
 <a href="#cases">All 249 shapes</a>
-<a href="#protocol">How to score</a>
+<a href="#protocol">Scoring protocol</a>
 <a href="#code">Reproduce</a>
 <div class="aside"><a href="../#radix">One-bit experiment ↗</a><a href="../attention/#frontier">Attention results ↗</a><a href="../scheduling/#release">Block refill ↗</a><a href="../benchmarks/">All benchmarks ↗</a></div>
 </nav>
@@ -32,17 +34,45 @@
 <header class="hero" id="overview">
 <div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; FlashInfer top-k</div>
 <h1>Virtual B300 <span>·</span> What do two extra rows cost?</h1>
-<p>The kernel finds the eight largest scores in every row. At 4,096 scores per row, going from 147 to 149 rows adds just 1.4% more simulated instructions. One model predicts a 92% slowdown. Another predicts 59%. They disagree about when the last block can start.</p>
+<p>At 4,096 scores per row, adding two rows took board B from 5.600 to 8.352 µs. Waiting for a whole wave predicted 6.741 µs for the larger grid. Refilling each SM independently predicted 5.575 µs. Both missed the runtime, but refill came closer to the measured 49% increase.</p>
 <div class="badges"><span class="badge teal">No timing fit</span><span class="badge blue">48 new shapes</span><span class="badge purple">Lean 4.37.1</span></div>
 </header>
-<p class="note" id="rk-status"><b>Predictions fixed before measurement.</b> All times and block assignments on this page come from the simulator. We will use the same input bytes on the B300. The <a href="#protocol">score and exclusion rules</a> are in the forecast archive.</p>
-<div class="kpis">
-<a href="#inputs"><span>Distinct input rows</span><b class="teal">60,857</b><small>318,937,600 FP32 scores</small></a>
-<a href="#cases"><span>Ten forecasts per shape</span><b class="blue">2,490</b><small>201 familiar and 48 new shapes</small></a>
-<a href="#slots"><span>Simulated block visits shown</span><b class="purple">42,624</b><small>Four schedules per new shape</small></a>
-</div>
-<div id="rk-wait" role="status">Checking all schedules and forecasts…</div>
+<p class="note" id="rk-status"><b>Hardware results.</b> Each launch selects the eight largest scores in every row. We <a href="rank-predictions.zip" download>fixed the forecasts</a> before running the same inputs on a B300. All 249 shapes passed the launch and output checks. Every SM assignment below is simulated.</p>
+<div id="rk-wait" role="status">Checking the forecasts and individual timings…</div>
 <div id="rk-interactive" hidden>
+<section id="results">
+<div id="rr-panel">
+<label>Measurements <select id="rr-board"></select></label>
+<span id="rr-caption" class="muted"></span>
+</div>
+<div class="kpis" id="rr-kpis"></div>
+<h2>Which schedule fits the B300?</h2>
+<p id="rr-summary" aria-live="polite"></p>
+<div class="scroll"><table><thead><tr><th>Mean absolute error</th><th>Cases</th><th>Waves</th><th>Refill</th><th>Closer</th><th>Waves minus refill · bounds</th></tr></thead><tbody id="rr-table"></tbody></table></div>
+<p class="muted">For runtimes and ratios, errors are relative to the measurement. A positive difference favors refill. The last column allows every target to vary independently across its measured range. Bounds round outward. “pp” means percentage points.</p>
+<details>
+<summary>How can the rankings disagree?</summary>
+<p>Suppose a forecast misses a common fraction of the time on both sides of a boundary. That factor cancels when we divide after by before. A common fixed delay cancels when we subtract. The main score uses the total runtime of each shape. A better ratio or difference does not guarantee a better total.</p>
+<p>We score 201 familiar dimensions with new data and 48 previously unseen dimensions. The latter form 24 pairs. For a time ratio, we divide the predicted ratio by the measured ratio and take the absolute deviation from one. For extra time, we compare the two differences in nanoseconds. We added the extra-time analysis after seeing board B. It handles zero and negative changes.</p>
+<p>Lean checks bounds on the mean error difference for any rational targets in the observed intervals. The numerator and denominator of a ratio can each range from the fastest to the slowest observation for their shape. These bounds cover these observations. They give no confidence level for a new run.</p>
+</details>
+</section>
+<section id="crossings">
+<h2>What happens at the next block?</h2>
+<p>The 148th row fills the last free SM. The next row has to wait. Select a boundary and a unit, then choose a width to inspect the corresponding blocks below.</p>
+<div class="card">
+<div class="controls" id="rr-controls">
+<label>Crossing<select id="rr-bound"><option value="148">147 → 149 rows</option><option value="296">295 → 297 rows</option></select></label>
+<label>Compare<select id="rr-mode"><option value="ratio">Percentage change</option><option value="extra">Extra time in nanoseconds</option></select></label>
+</div>
+<p id="rr-chart-text" aria-live="polite"></p>
+<div class="rk-key"><span class="rr-c0">B300 median</span><span class="rr-c1">Whole waves</span><span class="rr-c2">Refill</span></div>
+<div class="rr-columns"><span>Width</span><span id="rr-unit"></span><span>Measured</span></div>
+<div id="rr-plot" role="group" aria-label="Choose the scores per row"></div>
+<p id="rr-chosen" aria-live="polite"></p>
+<p class="muted">The pale band shows all changes consistent with the two sample ranges. Both forecasts here share the memory link. The plot shows the change in time. The ratio score above uses the ratio itself.</p>
+</div>
+</section>
 <section id="boundary">
 <h2>When does a new wave start?</h2>
 <p>Each row gets one block of 512 threads. The launch metadata allows one resident block per streaming multiprocessor (SM). There are 148 SMs. The 149th block has to wait, but for how long?</p>
@@ -68,7 +98,7 @@
 <div class="rk-key"><b id="rk-count"></b><span class="rk-p1">One pass</span><span class="rk-p2">Two</span><span class="rk-p3">Three</span><span class="rk-focus">Selected</span></div>
 <div class="rk-charts" id="rk-charts"></div>
 <p id="rk-description" class="eq" aria-live="polite"></p>
-<p class="muted">Click a bar or use the slider. The first block is #0. These are simulated SM assignments. Idle share divides unoccupied SM ticks by 148 times the total tick count. A resident block stalled on a dependency still occupies an SM.</p>
+<p class="muted">Click a bar or use the slider. The first block is #0. These are simulated SM assignments. The four original schedules for each of the 48 new shapes contain 42,624 block visits. Idle share divides unoccupied SM ticks by 148 times the total tick count. A resident block stalled on a dependency still occupies an SM.</p>
 </div>
 </section>
 <section id="change">
@@ -91,20 +121,26 @@
 <p>Across 1,115,713,561 warp instructions for distinct rows, moving the virtual arrays changed no service request. Reversing the traversal changed the byte count on 1,564 stores, each from 32 to 64 bytes or vice versa. Total traffic changed in 217 shapes. All 249 launch times stayed identical across those changes for each link setting. These checks do not cover all possible execution orders.</p>
 </details>
 <details>
+<summary>Can wider stores explain the missing time?</summary>
+<p>In the whole-wave model we allowed each one-tick global store to request any integer number of bytes from 32 through 128. We kept its local service time and the input instruction paths fixed. The test covers 1,183,432 independent choices across 623 distinct waves.</p>
+<p>Individual memory completions could shift by up to ten ticks. All 118,004 completions that could affect the scheduler stayed fixed. So did each final drain. The predicted launch time stayed the same on every shape, even though the total traffic across launches could vary by 619 MB.</p>
+<p>Lean proves the interval argument for the stated feedback rule. A C++ checker evaluates the two extremes and checks every feedback event. This rules out changing only those request sizes as a repair to this simulator. It leaves cache service, dependency latencies and scheduling open.</p>
+</details>
+<details>
 <summary>Can an extra constraint ever finish earlier?</summary>
 <p>In six of the 249 cases the whole-wave model finishes earlier with the shared link. A wait can change which ready warp wins a resource next. This is a property of the scheduling rule. Lean checks a nine-SM example in <code>LinkOrder.lean</code> where adding the queue changes the finish from 11 ticks to seven. This says nothing about whether adding a physical bottleneck makes a GPU faster.</p>
 </details>
 </section>
 <section id="cases">
-<h2>Inspect every prediction</h2>
+<h2>Inspect all 249 measurements</h2>
 <div class="card">
 <div class="controls">
 <label>Scores per row<select id="rk-filter"><option value="0">All widths</option></select></label>
 <label>Input shape<select id="rk-subset"><option value="all">All shapes</option><option value="new">New shapes</option><option value="archive">Familiar shapes</option></select></label>
 <span id="rk-shown" aria-live="polite"></span>
 </div>
-<p class="muted">Pass counts give the numbers of one-, two- and three-pass rows. The table shows four timing rules. The six sensitivity checks and all ticks are available in the download.</p>
-<div class="scroll"><table><thead><tr><th>Width</th><th>Rows</th><th>Shape</th><th>Pass counts</th><th>Warp instructions</th><th>Waves · link</th><th>Waves · local</th><th>Refill · link</th><th>Refill · local</th></tr></thead><tbody id="rk-table"></tbody></table></div>
+<p class="muted">Pass counts give the numbers of one-, two- and three-pass rows. Measured times show the median and range. Relative errors use the shared link. The table shows four timing rules. The six sensitivity checks and all ticks are available in the download.</p>
+<div class="scroll"><table><thead><tr><th>Width</th><th>Rows</th><th>Shape</th><th>Pass counts</th><th>Warp instructions</th><th>B300</th><th>Waves error</th><th>Refill error</th><th>Waves · link</th><th>Waves · local</th><th>Refill · link</th><th>Refill · local</th></tr></thead><tbody id="rk-table"></tbody></table></div>
 </div>
 </section>
 </div>
@@ -114,12 +150,17 @@
 <p>We also compare the timing ratios across the 24 crossings and record whether the two sample ranges overlap. The GPU experiment receives the input generator and launch plan. It receives no predicted time. A finite comparison can reject a timing rule. It cannot establish universal optimality or hardware equivalence.</p>
 </section>
 <section id="code">
-<h2>Reproduce the forecasts</h2>
+<h2>Reproduce the comparison</h2>
+<div class="downloads">
+<div><a href="rank-results.zip" download>Measurements, programs and proofs ↓</a><p>Includes all individual activities, dispatch and output digests, the unchanged forecast files and the store-width checks.</p><code>python3 -BSu results.py --lean</code></div>
+<div><a href="rank-results.json" download>Samples, scores and intervals ↓</a><p>Use Python 3.11 or newer to verify the comparison. Add Lean 4.37.1 for the proofs. To rebuild one width from input values, use NumPy, Node.js and g++.</p><code>python3 -Bu results.py --width 2560</code></div>
+</div>
+<h2>Original forecast</h2>
 <div class="downloads">
 <div><a href="rank-predictions.zip" download>Programs, predictions, scorer and Lean checks ↓</a><p>The quick audit uses Python 3.11 or newer. Add Lean 4.37.1 for the proofs.</p><code>python3 -BSu rank_replay.py --lean</code><p>For a full example, use NumPy, Node.js and a C++20 compiler on Linux.</p><code>python3 -Bu rank_replay.py --width 2560</code></div>
 <div><a href="rank.json" download>249 shapes and ten forecasts ↓</a><p>Includes ticks, service counts, input hashes and timing floors.</p><a href="slots.json" download>All 192 schedules in the chart ↓</a><p>Times are in SM ticks. Each row contains the SM number, start and completion.</p></div>
 </div>
-<details><summary>SHA-256 digests</summary><p>Prediction and scoring manifest</p><code class="hash" id="rk-lock"></code><p>Download</p><code class="hash" id="rk-archive"></code></details>
+<details><summary>SHA-256 digests</summary><p>Prediction and scoring manifest</p><code class="hash" id="rk-lock"></code><p>Prediction archive</p><code class="hash" id="rk-archive"></code><p>Selected board’s observation file</p><code class="hash" id="rr-digest"></code></details>
 </section>
 </main>
 </div>

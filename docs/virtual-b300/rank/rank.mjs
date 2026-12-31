@@ -1,3 +1,4 @@
+import {readings,boardSummary,crossing} from './measured.mjs'
 import {fmt,pc,signed,us,stats,pair,lane,widths,clocks,validate} from './schedules.mjs'
 const $=id=>document.getElementById(id)
 const hours=['Wait for a wave','Refill each SM']
@@ -6,13 +7,15 @@ export function overview(rows,d,n,link){
   const cases=pair(rows,d,n)
   const [x,y]=cases
   const arm=[link+'0',link+'R']
-  const max=Math.max(...cases.flatMap(r=>arm.map(k=>r.ns[k])))
+  const measured=cases.every(r=>r.time>0)
+  const max=Math.max(...cases.flatMap(r=>[...arm.map(k=>r.ns[k]),r.time||0]))
   const html=arm.map((k,i)=>{
     const cls=i?'teal':'purple'
     return '<div class="rk-row"><div class="rk-label"><strong class="'+cls+'">'+hours[i]+'</strong><b>'+signed(y.ns[k]/x.ns[k]-1,1)+'</b></div>'+
       cases.map(r=>'<span>'+r.t+' rows</span>'+bar(r.ns[k],max,cls)+'<b class="'+cls+'">'+us(r.ns[k])+'</b>').join('')+'</div>'
   }).join('')
-  return html+'<p class="eq">Two extra rows add <b>'+fmt(y.issues-x.issues)+' warp instructions</b> ('+signed(y.issues/x.issues-1)+'). The wave count goes from '+Math.ceil(x.t/148)+' to '+Math.ceil(y.t/148)+'.</p>'
+  const obs=measured?'<div class="rk-row"><div class="rk-label"><strong>Measured</strong><b>'+signed(y.time/x.time-1,1)+'</b></div>'+cases.map(r=>'<span>'+r.t+' rows</span>'+bar(r.time,max,'rr-observed')+'<b>'+us(r.time)+'</b>').join('')+'</div>':''
+  return html+obs+'<p class="eq">Two extra rows add <b>'+fmt(y.issues-x.issues)+' warp instructions</b> ('+signed(y.issues/x.issues-1)+'). The wave count goes from '+Math.ceil(x.t/148)+' to '+Math.ceil(y.t/148)+'.</p>'
 }
 export function figure(entry){
   const {r,traces,id,max,passes}=entry
@@ -53,10 +56,21 @@ export function distribution(rows){
 export function table(rows,d,group){
   const a=rows.filter(r=>(!d||r.d===d)&&(group==='all'||r.fresh===(group==='new')))
   return a.map(r=>'<tr><th>'+fmt(r.d)+'</th><td>'+fmt(r.t)+'</td><td>'+(r.fresh?'New':'Familiar')+'</td><td>'+r.passes.map(fmt).join(' / ')+'</td><td>'+fmt(r.issues)+'</td>'+
+     (r.time?'<td><b>'+us(r.time)+'</b><small>'+us(r.lo)+'–'+us(r.hi)+'</small></td><td class="purple">'+pc(Math.abs(r.ns.stream0/r.time-1))+'</td><td class="teal">'+pc(Math.abs(r.ns.streamR/r.time-1))+'</td>':'')+
      clocks.slice(0,4).map((k,i)=>'<td class="'+(i===0?'purple':i===2?'teal':'')+'">'+us(r.ns[k])+'</td>').join('')+'</tr>').join('')
 }
-function start(data,visits){
-  const rows=validate(data,visits)
+function start(data,visits,report){
+  validate(data,visits)
+  const set=readings(data,report),board=$('rr-board'),mode=$('rr-mode'),at=$('rr-bound')
+  for(const id of Object.keys(set))board.add(new Option('B300 · board '+id,id))
+  let selected=set[board.value],rows=selected.rows
+  function updateCross(){
+    const x=crossing(selected,+at.value,mode.value,+width.value)
+    $('rr-plot').innerHTML=x.plot
+    $('rr-chart-text').innerHTML=x.note
+    $('rr-chosen').innerHTML=x.detail
+    $('rr-unit').textContent=mode.value==='extra'?'Extra nanoseconds':'Change in time'
+  }
   const width=$('rk-width'),cut=$('rk-cut'),end=$('rk-end'),link=$('rk-link'),block=$('rk-block'),filter=$('rk-filter'),subset=$('rk-subset')
   for(const d of widths)for(const select of [width,filter])select.add(new Option(fmt(d),String(d)))
   width.value='4096'
@@ -81,8 +95,19 @@ function start(data,visits){
     if(node){block.value=node.dataset.row;draw()}
   })
   $('rk-last').onclick=()=>{block.value=block.max;draw()}
-  for(const a of [end,cut])a.onchange=()=>refresh()
-  for(const a of [width,link])a.onchange=()=>refresh(false)
+  end.onchange=()=>refresh()
+  cut.onchange=()=>{at.value=cut.value;refresh();updateCross()}
+  at.onchange=()=>{cut.value=at.value;refresh();updateCross()}
+  mode.onchange=updateCross
+  width.onchange=()=>{refresh(false);updateCross()}
+  link.onchange=()=>refresh(false)
+  $('rr-plot').addEventListener('click',e=>{
+    const node=e.target.closest('[data-width]')
+    if(!node)return
+    width.value=node.dataset.width
+    refresh();updateCross()
+    $('rr-plot').querySelector('[data-width="'+width.value+'"]').focus({preventScroll:true})
+  })
   const render=()=>{
     $('rk-table').innerHTML=table(rows,+filter.value,subset.value)
     $('rk-shown').textContent=$('rk-table').rows.length+' shapes'
@@ -92,7 +117,17 @@ function start(data,visits){
   $('rk-distribution').innerHTML=distribution(rows)
   $('rk-lock').textContent=data.seal
   $('rk-archive').textContent=data.archive
-  refresh();render()
+  function chooseBoard(){
+    selected=set[board.value];rows=selected.rows
+    const s=boardSummary(selected)
+    $('rr-kpis').innerHTML=s.kpis
+    $('rr-table').innerHTML=s.table
+    $('rr-summary').innerHTML=s.txt
+    $('rr-digest').textContent=selected.source
+    $('rr-caption').textContent='Board '+selected.id+' · 249 shapes · '+fmt(selected.trials)+' timed launches'
+    refresh();render();updateCross()
+  }
+  board.onchange=chooseBoard;chooseBoard()
   $('rk-wait').hidden=true;$('rk-interactive').hidden=false
   const entries=[...document.querySelectorAll('.rail a[href^="#"]')]
   const track=()=>{
@@ -103,6 +138,6 @@ function start(data,visits){
   addEventListener('scroll',track,{passive:true});track()
 }
 if(typeof document!=='undefined'){
-  Promise.all(['rank.json','slots.json'].map(f=>fetch(f).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()})))
-  .then(x=>start(...x)).catch(e=>{$('rk-wait').textContent='Could not verify all forecasts. Refresh this page or use the offline replay.';console.error(e)})
+  Promise.all(['rank.json','slots.json','rank-results.json'].map(f=>fetch(f).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()})))
+  .then(x=>start(...x)).catch(e=>{$('rk-wait').textContent='Could not verify the forecasts and hardware measurements. Refresh this page or use the offline replay.';console.error(e)})
 }
