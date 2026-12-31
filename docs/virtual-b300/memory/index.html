@@ -25,6 +25,7 @@
 <a href="#traffic">Required traffic</a>
 <a href="#wide">Wider inputs</a>
 <a href="#order">When more reads win</a>
+<a href="#histories">Five address histories</a>
 <a href="#replay">Code and proofs</a>
 <div class="aside"><a href="../benchmarks/">Kernel timings ↗</a><a href="../decode/">Decode cache ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../#rules">The step rule ↗</a></div>
 </nav>
@@ -166,6 +167,21 @@
 <p>Each column is measured in simulated core ticks. Lean proves that removing repeated transfers from a fixed sequence of local steps and link requests can never delay any completion. The last column relaxes earliest-ready arbitration. It can serve a later request first. The effect is a change in schedule in the model, with no claim that reducing physical cache makes a B300 faster.</p>
 </section>
 
+<section id="histories">
+<h2>Does the order of recent addresses matter?</h2>
+<p>We fixed a new test for <strong>44 operators at four sizes</strong>. It reuses these operator shapes and changes what runs between two calls to the same kernel. Each of the 176 inputs has five address histories. We will score the last call in every trial.</p>
+<p>Each trial has 22 steps. Ten scratch calls run before the first target and ten between the targets. Each scratch call reads 8 MiB and writes 8 MiB. Every order uses the same calls with the same frequencies. The last scratch call always touches the same buffer.</p>
+<div class="scroll"><table>
+<thead><tr><th>Scratch pairs between targets</th><th>Distinct bytes</th><th>Inputs predicted local</th></tr></thead>
+<tbody><tr><td>1 pair</td><td>16 MiB</td><td>172 / 176</td></tr>
+<tr><td>5 pairs · either order</td><td>80 MiB</td><td>137 / 176</td></tr>
+<tr><td>7 pairs</td><td>112 MiB</td><td>93 / 176</td></tr>
+<tr><td>10 pairs</td><td>160 MiB</td><td>0 / 176</td></tr></tbody>
+</table></div>
+<p>The rule adds the target’s declared input and output bytes to the distinct scratch bytes. If the sum fits in 126.5 MiB, the model uses its local time. Otherwise it uses the streaming time. This assumes a cyclic scan with a fully associative cache. The two five-pair orders reverse the first nine scratch calls after the prime and keep the tenth fixed. The rule must give both orders the same answer.</p>
+<p>One check asks whether <em>any</em> shared capacity could work, allowing every input its own pair of hypothetical times. Lean proves that two conflicting pairs of observations can rule out all capacities at a given tolerance. Those times never enter the predictions.</p>
+<p><a href="sequence-predictions.zip" download>Download the 880 predictions and Lean test</a> · Run <code>python3 -BSu sequence_verify.py --synthetic --lean</code> after extraction. Physical measurements are pending.</p>
+</section>
 <section id="replay">
 <h2>Code and proofs</h2>
 <div class="downloads">
