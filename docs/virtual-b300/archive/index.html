@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · 6,052 archived inputs</title>
+<meta name="description" content="Replay an uncalibrated GPU timing model for 5,394 inputs in the browser. Compare 150,552 recorded trials across 44 operators and inspect two verified limits on accuracy.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="archive.css">
+<script type="module" src="archive.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#explore">Skip to simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#summary">Archive results</a>
+<a href="#explore">Run a program</a>
+<a href="#gap">Identical programs</a>
+<a href="#scatter">Errors by operation</a>
+<a href="#coverage">What was simulated</a>
+<a href="#proof">Lean checks</a>
+<a href="#download">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a><a href="../benchmarks/">Benchmark report ↗</a>
+<a href="../benchmarks/#challenge">Unseen operators ↗</a>
+<a href="../memory/#histories">Memory history ↗</a>
+<a href="../attention/">Causal attention ↗</a><a href="../rank/">Top-k selection ↗</a>
+<a href="../decode/">MLA decode ↗</a><a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="summary">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Timing archive</div>
+<h1>How much of kernel time can the program explain?</h1>
+<p>Inspect 6,052 inputs across PyTorch, vLLM and FlashInfer. Recompute a prediction from the instructions or matrix tiles, then compare it with every recorded B300 trial.</p>
+<div class="badges"><span class="badge green">No timing calibration</span><span class="badge blue">One B300 · board A</span><span class="badge teal">150,552 trials</span><span class="badge purple">Retrospective</span></div>
+</header>
+<section aria-labelledby="headline">
+<h2 id="headline">The model finishes early on 4,006 of 5,851 inputs</h2>
+<div class="kpis">
+<a href="#explore"><span>Mean absolute percentage error</span><b class="orange">32.83%</b><small>28.29% median absolute error</small></a>
+<a href="#coverage"><span>Within 10% of the GPU median</span><b>1,047 <i>/ 5,851</i></b><small>43 operators · 145,711 trials</small></a>
+<a href="#gap"><span>Worst error forced by identical inputs</span><b class="purple">≥ 5.12%</b><small>One clock for two different medians</small></a>
+</div>
+<p>The main score counts each distinct operation and shape once. Changing the reference from the median to the most favorable duration inside each observed range still leaves <b>at least 31.668% mean error</b>. We need more than a different way of picking the timing sample.</p>
+<p class="note">The remaining <a href="#explore" data-group="radix">201 top-k inputs</a> use replacement data because their original random values were lost. We report them separately. All these measurements existed during model development. For generalization, see the <a href="../benchmarks/#challenge">35-operator held-out test</a>.</p>
+<div class="actions"><a class="primary" href="#explore">Run a case ↓</a><a href="#gap">Inspect a counterexample ↓</a><a href="archive-replay.zip" download>CPU replay and Lean proofs ↓</a></div>
+</section>
+<section id="explore">
+<h2>Run a program</h2>
+<p>Both axes use logarithmic time in microseconds. Select a point or a case number. Points below the diagonal finish too early. The band marks predictions within 10%.</p>
+<div class="card explorer">
+<div class="controls">
+<label>Selection<select id="group">
+<option value="matched">Main score · 5,851</option><option value="browser">Browser replay · 5,394</option>
+<option value="wave">Repeated paths · 2,673</option><option value="routes">Expanded paths · 2,153</option>
+<option value="tile">FP8 tiles · 546</option><option value="exchange">Cluster exchange · 22</option>
+<option value="attention">Causal attention · 255</option><option value="decode">MLA decode · 202</option>
+<option value="radix">Top-k proxies · 201</option>
+</select></label>
+<label>Clock<select id="mode"><option value="stream">Streaming</option><option value="local">Local service</option></select></label>
+<label>Operation<select id="op"><option value="">All operations</option></select></label>
+<label class="search">Input filter<input type="search" id="q" placeholder="SiLU, 4096 or #436"></label>
+<button id="reset">Reset</button>
+</div>
+<div class="stats" id="overview" aria-live="polite">Reading the archive…</div>
+<p id="error" role="alert" class="warning" hidden></p>
+<noscript>The interactive charts require JavaScript. The case counts, results and CPU download are below.</noscript>
+<div class="plotarea">
+<div class="plotcell">
+<div id="plot"><canvas width="620" height="478" id="chart" role="img" aria-label="Observed and simulated duration, in microseconds"></canvas><div id="tip" hidden></div></div>
+<div class="legend"><span><i class="blue"></i>PyTorch</span><span><i class="teal"></i>FlashInfer</span><span><i class="purple"></i>vLLM</span><span><i class="green"></i>Within 10% band</span></div>
+<p class="muted" id="hint">Choose a point with the mouse or use the list of inputs. Arrow keys step through the list.</p>
+</div>
+<div class="detail">
+<label>Input · shape keys t and d<select id="pick" aria-describedby="hint"></select></label>
+<div id="card"></div>
+<div id="replay" hidden>
+<button class="primary" id="run">Run both clocks</button>
+<div id="result" role="status" aria-live="polite"></div>
+<details id="source" hidden><summary>Inspect or save the virtual program</summary><pre></pre><a id="save" download>Save program ↓</a></details>
+</div>
+</div>
+</div>
+</div>
+<p class="muted">The worker receives a case number. It retrieves the anonymous program, checks its SHA-256 digest and runs both clocks without reference times. The chart checks the output afterward. A first run loads a 5 MB program library. Attention, MLA and top-k have separate CPU replays.</p>
+</section>
+<section id="gap">
+<h2>One program, two different GPU times</h2>
+<p>Two PyTorch SiLU inputs have the same 8,388,608 elements. Their virtual programs are identical down to the last byte. Both predict <b>6,413 ns</b>. The shorter run never exceeded <b>8,032 ns</b>, and the longer run never fell below <b>8,831 ns</b>.</p>
+<div class="card">
+<div class="controls">
+<label class="search">Comparison<select id="pair"></select></label>
+<label>Reference<select id="basis"><option value="ranges">Full trial ranges</option><option value="medians">Medians</option></select></label>
+</div>
+<div id="pairview"></div><div id="pairnote" class="eq"></div>
+</div>
+<p>Among 5,394 programs, there are 4,883 distinct byte strings. Of 311 groups with repeats, 220 have different medians and nine have disjoint trial ranges for at least one pair. The strongest pair forces <b>5.1233%</b> maximum error on the medians. Allowing any reference in each range still forces <b>4.7381%</b>.</p>
+<p>These bounds apply to every deterministic predictor that sees only those bytes. The inputs could differ in alignment, prior memory traffic or other unrecorded state. The archive cannot tell us which. The two worst cases came from different collection batches. A <a href="#gap" id="same">same-batch pair</a> still forces more than 4.73% error even with the full ranges.</p>
+</section>
+<section id="scatter">
+<h2>Errors by operation</h2>
+<p>Each row uses all archived shapes for one operator. Select one to inspect its predictions. Giving each of the 43 main operators one vote puts mean error at <b>34.55%</b>. The largest error on average is PyTorch layer normalization.</p>
+<div class="controls"><label>Order by<select id="order"><option value="mape">Streaming error</option><option value="local">Local error</option><option value="count">Input count</option><option value="name">Name</option></select></label></div>
+<div class="scroll"><table class="optable"><thead><tr><th>Operator</th><th>Inputs</th><th>Streaming MAPE</th><th>Local MAPE</th><th>Early</th><th>Within 10%</th></tr></thead><tbody id="ops"></tbody></table></div>
+<p class="muted">Early and within 10% refer to streaming, the primary rule. Local service is a separate assumption for the same workloads. We never choose the better clock after seeing an individual measurement.</p>
+</section>
+<section id="coverage">
+<h2>What was simulated</h2>
+<p>The first study covered 3,219 inputs using repeated paths or matrix tiles. We added 2,632 inputs using explicit paths, cluster messages and attention models. Another 201 shapes have a top-k estimate for replacement data.</p>
+<div class="scroll"><table><thead><tr><th>Representation</th><th>Inputs</th><th>Trials</th><th>MAPE</th><th>Within 10%</th></tr></thead>
+<tbody>
+<tr><th><a href="#explore" data-group="wave">Repeated paths</a></th><td>2,673</td><td>68,343</td><td>33.29%</td><td>408</td></tr>
+<tr><th><a href="#explore" data-group="routes">Expanded paths</a></th><td>2,153</td><td>52,703</td><td>30.54%</td><td>560</td></tr>
+<tr><th><a href="#explore" data-group="tile">FP8 matrix tiles</a></th><td>546</td><td>13,326</td><td>44.24%</td><td>39</td></tr>
+<tr><th><a href="#explore" data-group="exchange">Cluster exchange</a></th><td>22</td><td>502</td><td>55.31%</td><td>0</td></tr>
+<tr><th><a href="#explore" data-group="attention">PyTorch causal attention</a></th><td>255</td><td>5,975</td><td>23.09%</td><td>40</td></tr>
+<tr><th><a href="#explore" data-group="decode">vLLM MLA decode</a></th><td>202</td><td>4,862</td><td>30.20%</td><td>0</td></tr>
+<tr class="total"><th>Main score</th><td>5,851</td><td>145,711</td><td>32.83%</td><td>1,047</td></tr>
+<tr><th><a href="#explore" data-group="radix">Top-k · separate</a></th><td>201</td><td>4,841</td><td>23.31%</td><td>0</td></tr>
+</tbody></table></div>
+<div class="two"><div class="card">
+<h3>Machine state</h3>
+<p>The instruction machine advances dependency slots, execution pipes, warp issue, barriers and memory requests. A wave starts from reset. Cluster programs can send data to other blocks. Tiles, attention and top-k use specialized summaries of work. Read the <a href="../#rules">step rule</a>.</p>
+</div><div class="card">
+<h3>Timing assumptions</h3>
+<p>We assume 148 SMs and 2,032 MHz. The nominal 7,680-bit interface at 3,996 MHz gives 7.67232 TB/s with two transfers per cycle. The primary rule charges external requests to this link. The alternative supplies them locally. Neither clock uses a fitted delay.</p>
+</div></div>
+<p>Timing starts at the first kernel and ends at the last completion. There are 34 two-kernel attention inputs. Each other graph contains one kernel. The eight collection batches contribute 21, 31 or 41 retained trials per input. We compare the archived launch descriptions, with assumptions about paths, addressing and active lanes. They do not identify every original data value or initial chip state.</p>
+</section>
+<section id="proof">
+<h2>What Lean checks</h2>
+<p><b>Mean error.</b> For each input Lean checks the middle duration against equal-sized lower and upper halves. It bounds the exact relative error by a rational interval with width 10<sup>−8</sup> and sums all intervals. At the medians the mean is 32.832072% to six decimals by exact arithmetic. Replacing each median with any integer duration in its observed range puts the mean between <b>31.668% and 33.919%</b>.</p>
+<p><b>Identical programs.</b> Suppose a shorter duration cannot exceed <i>a</i> and a longer duration cannot fall below <i>b</i>. A single prediction at relative tolerance <i>e</i> must lie between (1 − <i>e</i>)<i>b</i> and (1 + <i>e</i>)<i>a</i>. This requires <i>e</i> ≥ (<i>b</i> − <i>a</i>) / (<i>b</i> + <i>a</i>). Lean also checks that the largest pairwise limit is attainable across all 4,883 groups if every distinct program may choose any rational clock. This is an information limit. The simulator never uses those choices.</p>
+<p class="warning">The statements assume the supplied programs, grouping and measurements. Python checks the groupings by decompressing and comparing bytes. The proofs establish arithmetic consequences for this archive. They do not establish the physical scheduling policy, the completeness of the machine or the optimality of arbitrary B300 kernels.</p>
+</section>
+<section id="download">
+<h2>Reproduce the results</h2>
+<div class="downloads">
+<div><a href="archive-replay.zip" download>Simulator, trials and proofs ↓</a><p>Extract the ZIP. Run a case with Node.js 22 or audit every score with Python 3.11. Lean 4.37.1 checks all 71 proof files.</p><pre>node simulate.mjs 436
+python3 -BSu audit.py
+python3 -BSu geometry_lean.py . 2</pre></div>
+<div><a href="rows.json" download>6,052 forecasts and all trials ↓</a><p>The full CPU run checks 10,788 clocks against the saved predictions. It may take several minutes.</p><pre>node simulate.mjs --all &gt; output.jsonl
+python3 -BSu audit.py output.jsonl</pre></div>
+</div>
+<p class="muted">Run your own virtual input with <code>node simulate.mjs --from input.txt</code> after exporting a program. The README explains the grammar and the separate <a href="../attention/attention-replay.zip">attention</a>, <a href="../decode/capacity-replay.zip">MLA</a> and <a href="../rank/rank-predictions.zip">top-k</a> packages.</p>
+<details><summary>Files and checksums</summary><p><a href="sha256.txt">Archive contents</a> · <a href="gap.json">Conflicting pairs</a> · <a href="totals.json">Lean totals</a></p><p>SHA-256 of the ZIP</p><code class="hash">57df1f6be65abad7b64ca5700f69b54b9689f1826ac14f94679890933b0afcb0</code></details>
+</section>
+</main>
+</div>
+</body>
+</html>
