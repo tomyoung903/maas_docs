@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Two tests for eight timing rules</title>
+<meta name="description" content="Choose one GPU instruction test from the result of another. Check sharp noise limits in Lean and run all 290 simulated B300 probes in your browser.">
+<link rel="icon" type="image/svg+xml" href="../mark.svg">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="clocks.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#choose">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Instruction timing</a>
+<a href="#choose">Try two readings</a>
+<a href="#limits">Why these limits?</a>
+<a href="#simulate">Run a block</a>
+<a href="#models">Eight timing rules</a>
+<a href="#measure">Test the hardware</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../benchmarks/">Measurements ↗</a>
+<a href="../vectors/">Vector operators ↗</a>
+<a href="../forward/">Blind test 2 ↗</a>
+<a href="../refill/">Block admission ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Instruction timing</div>
+<h1>What can two GPU tests tell us?</h1>
+<p>One instruction can start before the previous result is ready. To tell those two delays apart, try a chain of dependent operations and then many independent ones. Choosing the second test after the first reading makes eight candidate rules easier to distinguish.</p>
+<div class="badges"><span class="badge blue">290 test settings</span><span class="badge teal">No fitted timings</span><span class="badge purple">Lean checked</span><span class="badge orange">GPU measurements pending</span></div>
+<div class="actions"><a class="primary" href="#choose">Try the decision rule ↓</a><a href="#simulate">Step through a warp ↓</a><a href="instructions.zip" download>Download proof kit ↗</a></div>
+</header>
+<div class="kpis" aria-label="Maximum guaranteed error per reading">
+<a href="#choose" data-design="fixed">Two tests chosen in advance<b class="blue">±109 <i>cycles</i></b><small>At ±110 two rules can coincide.</small></a>
+<a href="#choose" data-design="adaptive">Second test chosen after the first<b class="teal">±782 <i>cycles</i></b><small>At ±783 every two-test strategy can fail.</small></a>
+<a href="#choose" data-design="three">Three tests chosen in advance<b class="purple">±1,673 <i>cycles</i></b><small>At ±1,674 even all 290 can fail.</small></a>
+</div>
+<p class="note">These are exact limits <b>if one of the eight rules describes the device</b> and the error in each reported duration stays inside its bound. All numbers below are predictions or worked examples. A hardware reading can rule out all eight.</p>
+<noscript><p class="warning">The examples and proofs are available in the CPU kit. Enable JavaScript to change inputs here.</p></noscript>
+<p id="fault" role="alert" class="warning" hidden></p>
+<section id="choose">
+<h2>1. Choose the next test</h2>
+<p>Start with the predicted readings for <b>Pipe</b>. Change the first reading past 11,000 cycles to see the next program change, or try the closest ambiguous example.</p>
+<div class="card">
+<div class="controls">
+<label>Strategy<select id="design" disabled><option value="adaptive">Two · adaptive</option><option value="fixed">Two · fixed</option><option value="three">Three · fixed</option></select></label>
+<label>Example timing rule<select id="sample" disabled></select></label>
+<label>Error ± cycles<input id="err" type="number" min="0" max="100000" step="1" value="782" required disabled></label>
+<button type="button" id="use" disabled>Use prediction</button>
+<button type="button" id="tie" disabled>Show first ambiguity</button>
+<button type="button" id="none" disabled>Show no match</button>
+</div>
+<div id="tests" class="readings"></div>
+<p id="explain" class="muted">Loading the frozen predictions…</p>
+<div id="verdict" class="decision" role="status" aria-live="polite">Analyzing eight possible rules</div>
+<div class="scroll">
+<table id="compare"><thead></thead><tbody></tbody></table>
+</div>
+<p class="muted">Each rule must match every supplied reading. The largest absolute difference must be at most the chosen error. The examples fill in simulated cycles. Editing a reading never changes the predictions. A zero-match result can also mean that the error allowance is too small.</p>
+</div>
+</section>
+<section id="limits">
+<h2>2. Why the limits are sharp</h2>
+<div class="two">
+<div class="card">
+<h3>A fixed pair can miss one difference</h3>
+<p>Consider Legacy vs Wait, Merge vs Pipe and Own vs Pipe. On each of the 290 tests, at least two of these three pairs differ by 220 cycles or less. Any two tests have at least one such pair in common. An error of ±110 can hide it on both tests.</p>
+<p>One test is insufficient even with perfect clocks. On each setting, either Merge or Own predicts exactly the same duration as Pipe.</p>
+</div>
+<div class="card">
+<h3>The first answer can change the question</h3>
+<p>The adaptive strategy starts with EX2 and packed BF16 on independent registers. A low reading calls for alternating EX2 and LG2. A high reading calls for a dependent reciprocal chain.</p>
+<p>At ±783, every possible first test leaves a group of three rules with a common reading. Whatever test comes next, two members of that group still have overlapping intervals.</p>
+</div>
+</div>
+<p>Why stop at three? Merge and Pipe differ by at most <strong>3,347 cycles</strong> on the entire menu. At ±1,674 an adversary can give the same answer for both on every query, even if the choices adapt to all preceding readings. Repeating cannot resolve this ambiguity without a stronger noise assumption.</p>
+<p class="muted">Lean checks the positive strategies, the obstructions and the integer endpoints. The pairs and triples used to rule out strategies may vary with the selected tests. The proof allows correlated, adversarial errors.</p>
+</section>
+<section id="simulate">
+<h2>3. Run one block on a simulated SM</h2>
+<p>The same 512 instructions can be limited by how often the unit accepts new work or by how long one result takes. Try the three presets. The first runs a single chain, the second exposes independent work, and the third tests whether two instructions share a pipeline.</p>
+<div class="card">
+<div class="controls" id="presets">
+<button type="button" data-probe="ex_1_512_1" disabled>Dependent EX2</button>
+<button type="button" data-probe="ex_16_512_32" disabled>Parallel EX2</button>
+<button type="button" data-probe="xr_16_512_32" disabled>EX2 + reciprocal</button>
+</div>
+<div class="controls">
+<label>Program<select id="family" disabled></select></label>
+<label>Chains per thread<select id="chains" disabled></select></label>
+<label>Operations per warp<select id="ops" disabled><option>128</option><option selected>512</option></select></label>
+<label>Warps in block<select id="warps" disabled><option>1</option><option>4</option><option>8</option><option>16</option><option selected>32</option></select></label>
+</div>
+<div class="stats" id="blockmeta"></div>
+<div class="plotarea">
+<div class="plotcell">
+<div class="kicker">First start to last stop · cycles</div>
+<div id="bars"></div>
+<p class="muted">Choose any bar to simulate its instruction sequence locally. All bars start at zero.</p>
+</div>
+<div class="detail" id="focus">
+<div class="kicker" id="rulename">Pipe</div>
+<div id="clockval"></div>
+<p id="ruledesc"></p>
+<p id="check" class="muted" role="status"></p>
+</div>
+</div>
+<h3>Inspect one warp</h3>
+<div class="controls">
+<label>Warp index<select id="warp" disabled></select></label>
+<button type="button" id="prev" aria-label="Previous instruction" disabled>←</button>
+<button type="button" id="next" aria-label="Next instruction" disabled>→</button>
+<button type="button" id="start" disabled>First target</button>
+<span id="idx"></span>
+</div>
+<label class="scrub">Instruction index<input type="range" id="step" min="0" max="1" value="0" disabled></label>
+<div id="plot" role="img" aria-label="Service and result times around the selected instruction"></div>
+<div class="legend"><span><i class="teal"></i>Unit occupied</span><span><i class="purple"></i>Waiting for result after release</span><span><i class="orange"></i>Result available</span></div>
+<p id="tick" class="eq"></p>
+<p class="muted">The strip shows the selected instruction and its neighbors. A unit can remain occupied after the modeled result is available. The first and last clock reads determine the block span. Argument loads, reduction and synchronization inside the bracket are included.</p>
+</div>
+</section>
+<section id="models">
+<h2>4. Eight candidate rules</h2>
+<p>Each scheduler partition can issue at most one instruction per tick. Four partitions share a block barrier. A register chain must wait for its last result in the rules with explicit dependencies. All rules respect the encoded issue gaps and scoreboard waits. None uses a kernel name as a timing parameter.</p>
+<div class="scroll">
+<table class="params"><thead><tr><th>Rule</th><th>EX2 issue / result</th><th>What changes</th></tr></thead><tbody>
+<tr><th>Legacy</th><td>8 / 8</td><td>All special functions use the same pipeline. Only encoded waits constrain consumers.</td></tr>
+<tr><th>Rate</th><td>4 / 4</td><td>EX2 uses half as many cycles as in Legacy.</td></tr>
+<tr><th>Wait</th><td>8 / 38</td><td>Add explicit data dependencies. Separate the result delay from the issue interval.</td></tr>
+<tr><th>Pipe</th><td>4 / 38</td><td>Combine faster EX2 issue with longer dependent waits. This is the primary alternative.</td></tr>
+<tr><th>Own</th><td>4 / 38</td><td>EX2, LG2, reciprocal and inverse square root each use a separate pipeline.</td></tr>
+<tr><th>Merge</th><td>4 / 38</td><td>Make all target operations share a single pipeline in each partition.</td></tr>
+<tr><th>Slow pack</th><td>4 / 38</td><td>In Pipe, change the packed conversion issue interval from two to eight cycles.</td></tr>
+<tr><th>Scalar pack</th><td>4 / 38</td><td>Use sixteen cycles for a packed conversion, treating the pair as two scalar outputs.</td></tr>
+</tbody></table>
+</div>
+<p>In Pipe, one partition accepts a warp of EX2 every four cycles, or 32 scalar results per cycle across four partitions at full utilization. A second EX2 on the same chain must wait 38 cycles. The other candidates for result delay are 38 for LG2, 42 for reciprocal, 40 for inverse square root and four for packed conversion and FFMA.</p>
+<p>The <a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#arithmetic-instructions">NVIDIA arithmetic guide</a> groups special functions together. A <a href="https://arxiv.org/pdf/2612.19167#page=46">B300 study in Table 52</a> reports a higher EX2 rate. Its 38.1-cycle measurement combines EX2 and LG2. Using 38 cycles for EX2 alone is a testable assumption. The <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html">PTX specification</a> defines arithmetic and clock instructions. It does not establish this schedule.</p>
+</section>
+<section id="measure">
+<h2>5. What hardware could rule out</h2>
+<p>Suppose all counted operations fall inside the true clock bracket on one SM. If either endpoint can be off by 64 cycles, add 128 to the observed span before testing a lower bound. The hardware tests below use this allowance as a sensitivity check. The identification limits above apply to the error of the <em>entire span</em>.</p>
+<div class="card">
+<div class="controls">
+<label>Hardware hypothesis<select id="bound" disabled><option value="port">EX2 · four ports, eight cycles</option><option value="count">EX2 · 16 scalar results per tick</option><option value="fast">EX2 · four ports, four cycles</option><option value="depth">EX2 · 38-cycle gap</option><option value="mixed">Shared EX2 + reciprocal</option></select></label>
+<label>Example span<input id="span" type="number" value="16573" min="0" max="10000000" step="1" required disabled></label>
+<label>Error per endpoint<input id="jitter" type="number" value="64" min="0" max="10000000" step="1" required disabled></label>
+<button type="button" id="edge" disabled>Try the first allowed span</button>
+</div>
+<p class="eq" id="math"></p>
+<p id="result" role="status"></p>
+<p id="reason" class="muted"></p>
+</div>
+<p><b>No measurement has been entered here.</b> The default examples use Pipe predictions. We subtract no estimated overhead. A lower limit can disprove a timing assumption. A slow run cannot establish a maximum speed, a guaranteed delay or a rule for scheduling every B300 kernel.</p>
+<p>We compiled 58 straight-line programs twice and verified the same binary each time. We will run two input sets at five warp counts, check two warmups and score 21 repetitions in a fixed shuffled order. Each board must pass all 13,340 launches, including every result word, clock and placement check. An invalid run stays visible. All 290 settings test whether any rule survives beyond the few measurements needed to tell the candidates apart.</p>
+</section>
+<section id="verify">
+<h2>6. Reproduce the result</h2>
+<div class="downloads">
+<div><a href="instructions.zip" download>Programs, verifier and Lean proofs ↗</a><p>29 files · 416 KiB. Includes the PTX, disassembly, clock predictions and numerical checks.</p></div>
+<div><a href="seal.json">Frozen protocol ↗</a><p>31 Dec 2026 at 20:38 UTC. Inspect the <a href="menu.json">290 × 8 duration table</a> or the independent <a href="clock.mjs">browser simulator</a>.</p></div>
+</div>
+<pre><code>python3 -BSu micro_recheck.py
+python3 -BSu micro_recheck.py --node --lean</code></pre>
+<p>Use Python 3.12. Node 22 and Lean 4.37.1 are optional. The two CPU implementations agree on 9,747,312 simulated grants and all 2,320 durations. The numerical checker compares 908 terminal values with high-precision arithmetic. The CPU mock exercises all 40,765,568 planned output words per board.</p>
+<p>Lean starts with the integer predictions and explicit timing assumptions. It verifies the identification limits, port credits, chain inequalities and sensitivity thresholds. The compiler, binary extraction, device clock and physical scheduling remain outside that proof.</p>
+<p class="muted">Archive SHA-256<code class="hash">f2e31fd09c70ad388563de2bbc61f42d8e66265b55797aa53d13458fc0be5e7e</code></p>
+<p class="muted">Protocol SHA-256<code class="hash">91e007defb6f7349516921f88c08f1f36ac5a1304a6ae426299aa44961230806</code></p>
+<p><a href="../forward/">Run the separate blind test of 81 PyTorch variants ↗</a></p>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/instructions/"></script>
+</body>
+</html>
