@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · When two schedules finish together</title>
+<meta name="description" content="Replay 202 vLLM decode programs, inspect scheduling decisions and design a test that separates 20 candidate GPU timing rules. Compare 4,862 physical B300 trials.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="feed.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#replay">Skip to simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#summary">Matrix operands</a>
+<a href="#replay">Compare decisions</a>
+<a href="#design">Design a test</a>
+<a href="#accuracy">Error by rule</a>
+<a href="#progress">Guaranteed service</a>
+<a href="#evidence">Limits of the proof</a>
+<a href="#reproduce">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a><a href="../archive/">Timing archive ↗</a>
+<a href="../benchmarks/#challenge">Held-out operators ↗</a>
+<a href="../decode/">MLA decode ↗</a>
+<a href="../readers/">Tensor Memory ↗</a>
+<a href="../progress/">Warp progress ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="summary">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Shared memory</div>
+<h1>Two schedules. The same finish time.</h1>
+<p>Do direct copies compete with matrix instructions for shared memory? On 202 archived vLLM decode programs, switching that rule never changed the final time. It did change which warps ran when. Inspect the decisions and build a test that reveals the difference.</p>
+<div class="badges"><span class="badge green">No timing calibration</span><span class="badge blue">vLLM · CUTLASS MLA</span><span class="badge teal">4,862 B300 trials</span><span class="badge purple">Retrospective</span></div>
+<div class="actions"><a class="primary" href="#replay">Replay two schedules ↓</a><a href="#design">Choose the fewest tests</a><a href="#reproduce">Download code and proofs</a></div>
+</header>
+<div class="kpis">
+<a href="#accuracy">Mean error on 202 shapes<b class="teal">24.38% <i>from 30.20%</i></b><small>All 20 variants still finish early</small></a>
+<a href="#replay">Different decision streams<b class="purple">364 <i>/ 808 pairs</i></b><small>All 808 finish on the same tick</small></a>
+<a href="#design">Tests to identify a rule<b class="green">2 <i>at ±50 ns</i></b><small>3 at ±51 ns · model only</small></a>
+</div>
+<div class="warning"><strong>What changed?</strong> Charging for the data that feeds the matrix units improves the model on every shape. Charging direct copies to the same port makes no further difference to these durations. Even the closest primary prediction falls more than 13% short of its fastest B300 trial.</div>
+<noscript><p>Enable JavaScript to run the simulator. The results, assumptions, proofs and downloads remain available below.</p></noscript>
+<p id="notice" role="alert" hidden></p>
+<section id="replay">
+<h2>Where do the decisions first disagree?</h2>
+<p>Each replay executes one paired block program twice. Both runs share the port between matrix reads, scalar reads and regular stores. Only the second also reserves the port when a direct copy issues. The worker receives the program ID and resource choices. The page compares predictions with recorded data after execution.</p>
+<div class="card">
+<div class="controls">
+<label class="shape">Case · batch × tokens<select id="case" disabled></select></label>
+<label>External transfers<select id="link"><option value="stream">Shared link</option><option value="local">Local only</option></select></label>
+<label>Tensor Memory<select id="ports"><option value="split">4 × 256 B</option><option value="shared">1 × 512 B</option></select></label>
+<button class="primary" id="start" disabled>Run both</button>
+</div>
+<div class="actions shortcuts"><span class="muted">Try</span><button class="word" data-pick="1067">#1067 · divergent</button><button class="word" data-pick="22">#22 · identical</button><button class="word" data-pick="4587">#4587 · long</button><a id="permalink" href="#replay">Link to case</a></div>
+<div id="caseSummary" hidden>
+<div class="stats" id="times"></div>
+<div id="comparison"></div>
+<details><summary id="trialSummary">Individual samples</summary><p id="readings"></p></details>
+</div>
+<p class="muted">The replay checks the SHA-256 of the program and port layout. The first run fetches a compressed section of a public archive. Some networks return the full 34.2 MB file.</p>
+<p id="status" class="note" role="status">Loading verified cases…</p>
+<div id="execution" hidden>
+<h3 id="change"></h3>
+<p id="story"></p>
+<div id="timeline" aria-label="Changed decisions in 64 equal portions of the trace"></div>
+<div class="tickRow"><span>First grant</span><span id="peak"></span><span>Last grant</span></div>
+<p class="muted" id="histHelp">Higher bars mean more changed grants. Choose a colored bar to inspect its first difference.</p>
+<div class="controls">
+<label>Grant number · starts at 0<input id="ordinal" type="number" min="0" step="1" value="0"></label>
+<button id="go">Inspect</button>
+<button id="first">First change</button><button id="last">Last change</button>
+<button id="marker" hidden>Check marker</button>
+</div>
+<p class="muted" id="range" role="status"></p>
+<div class="scroll" tabindex="0" role="region" aria-label="Seven consecutive grants">
+<table id="grants">
+<thead><tr><th scope="col" rowspan="2">Grant</th><th colspan="4" scope="colgroup" class="blue">Copies separate</th><th colspan="4" scope="colgroup" class="teal">Copies share</th></tr>
+<tr><th>Warp</th><th>PC</th><th>Issue</th><th>Done</th><th>Warp</th><th>PC</th><th>Issue</th><th>Done</th></tr></thead>
+<tbody></tbody></table>
+</div>
+<p id="grantInfo"></p>
+<p class="muted">A grant records the selected warp, its instruction index (PC), issue and finish ticks, next hazard release, external bytes and local finish. Orange marks a difference in any of those seven fields. The selected grant has a purple edge. All clocks here are simulated.</p>
+<details><summary>Execution hashes and reservations</summary><div id="evidenceHashes"></div></details>
+</div></div>
+<p>At the fixed grant <strong>30,189</strong> in #1067, one bit is enough to tell these two rules apart. The warp is 5 with shared copies and either 6 or 15 with separate copies, under all four link and Tensor Memory combinations. This marker is an internal simulator observation. A device timer cannot read it.</p>
+</section>
+<section id="design">
+<h2>How few timings identify all 20 rules?</h2>
+<p>Assume one of the 20 candidate models generated the answers. Each reported time can differ from its integer prediction by up to <em>q</em> ns, independently and in either direction. A pair of models is distinguishable if at least one test separates them by <strong>more than 2q</strong>.</p>
+<div class="card">
+<div class="controls">
+<label>Allowed error <output for="q" id="noise">±50 ns</output><input type="range" id="q" min="0" max="200" value="50" step="1"></label>
+<button data-q="0">Exact</button><button data-q="50">50 ns</button><button data-q="51">51 ns</button><button data-q="150">150 ns</button><button data-q="151">151 ns</button>
+</div>
+<p id="answer" role="status" class="eq"></p>
+<div class="controls">
+<label class="shape">Archive A<select id="probeA"></select></label>
+<label class="shape">Archive B<select id="probeB"></select></label>
+<label>Copy test length <em>k</em><input type="number" id="k" min="0" max="64" step="1" value="2"></label>
+<button class="primary" id="choose">Use proven design</button>
+</div>
+<div id="scheme" aria-live="polite">
+<div class="stats" id="separation"></div><div id="stress"></div>
+<p id="reason"></p>
+<div class="scroll" tabindex="0" role="region" aria-label="Tightest pair of model timings">
+<table><thead><tr><th>Test</th><th>First rule · ns</th><th>Second · ns</th><th>Gap · ns</th><th>Common answer?</th></tr></thead><tbody id="nearest"></tbody></table>
+</div></div>
+<p class="muted">Use 0 to omit the copy test. Each change runs the symbolic program under all 20 rules and checks all 190 pairs. The archive columns come from the committed forecasts. The lower bound includes adaptive choice of the next test.</p>
+</div>
+<p>Even exact timings on all 202 archived programs together leave four pairs tied. The new symbolic program puts <em>4k</em> matrix operations on one warp and <em>36k</em> direct copies on another. With separate copies it takes <strong>144k + 8</strong> ticks. With shared copies it takes <strong>272k + 8</strong> ticks. We checked all 64 lengths in both executors. These are synthetic programs with no B300 measurements.</p>
+<div class="two">
+<article class="card"><h3 class="green">Up to ±50 ns</h3><p>Run #2286 and the copy test at <em>k</em> = 2. The smallest separating gap is 102 ns. No single test identifies every rule.</p></article>
+<article class="card"><h3 class="blue">±51 to ±150 ns</h3><p>Run #22, #4587 and the copy test at <em>k</em> = 5. The smallest separating gap is 302 ns. An adversary can keep two models consistent after any two questions.</p></article>
+</div>
+<p>From <strong>±151 ns</strong>, the two local, separate-copy rules that differ only in Tensor Memory ports can always return a common midpoint. This holds over all 266 programs. The error budget describes a hypothetical observer of model outputs. It does not bound the error on silicon.</p>
+</section>
+<section id="accuracy">
+<h2>How much does the new rule explain?</h2>
+<p>The starting model accounted for matrix computation but let other operations use the shared memory port while operands arrived. The new primary model reserves the port on both cooperating SMs. It also splits the Tensor Memory path across four warp partitions. There is no fitted latency or per-kernel correction.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Changes to the model">
+<table><thead><tr><th>Change one rule at a time</th><th>Mean absolute percentage error</th><th>Change in points</th></tr></thead><tbody>
+<tr><th scope="row">Reference · no contention with matrix reads</th><td>30.1958%</td><td>—</td></tr>
+<tr><th scope="row">Split Tensor Memory into four paths</th><td>30.4294%</td><td class="orange">+0.2336</td></tr>
+<tr><th scope="row">Reserve matrix reads against scalar reads</th><td>24.5698%</td><td class="green">−5.8596</td></tr>
+<tr><th scope="row">Include regular stores</th><td>24.3761%</td><td class="green">−0.1937</td></tr>
+<tr class="focus"><th scope="row">Include direct copies · primary</th><td>24.3761%</td><td>0.0000</td></tr>
+</tbody></table>
+</div>
+<p>We compare each prediction with the median of its 21, 31 or 41 B300 trials. Mean absolute percentage error gives every input equal weight. Across the primary model’s 202 shapes, median absolute percentage error is 20.13% and the worst is 57.31%. None land within 10%.</p>
+<p>Lean checks that the gain over the reference is between <strong>5.7902 and 5.8429 percentage points</strong> even if the target for each shape is any rational value between its fastest and slowest trial. All 4,040 forecasts undershoot their entire measured range. Simply adding more delay can look better under that condition.</p>
+<h3>All 20 combinations</h3>
+<p class="muted">Rows vary who shares the matrix operand path. Columns vary the external link and Tensor Memory ports. Each cell reports mean absolute percentage error. The purple cell is the planned primary. The last row also forces reads and matrix compute to run in sequence.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="All 20 timing rules">
+<table class="matrix"><thead><tr><th>Competing operations</th><th>Local · 1 port</th><th>Local · 4 ports</th><th>Link · 1 port</th><th>Link · 4 ports</th></tr></thead>
+<tbody id="errors"></tbody></table>
+</div>
+<p>Local removes the shared external queue. Link queues external bytes at the specified bandwidth. One port serves 512 bytes per tick per SM. Four ports each serve 256 bytes per tick per partition. Those two layouts are hypotheses for <a href="../readers/">Tensor Memory service</a>. Both use the same 128-byte shared memory assumption for matrix inputs.</p>
+<h3>What if each pair runs independently?</h3>
+<p>The main executor advances a representative pair of blocks and multiplies its traffic by the number of pairs. A follow-up gives each pair its own 16 warp states and an independent issue schedule, while retaining a common link. All pairs start at tick zero. The last to finish sets the prediction.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Independent pair results">
+<table><thead><tr><th>Priority on the common link</th><th>Reference</th><th>With matrix reads</th></tr></thead>
+<tbody>
+<tr><th>Grouped · single controller</th><td>30.1958%</td><td>24.3761%</td></tr>
+<tr><th>Ascending pair number</th><td>30.2128%</td><td>24.3938%</td></tr>
+<tr><th>Rotate starting pair each tick</th><td>30.2142%</td><td>24.3945%</td></tr>
+</tbody></table>
+</div>
+<p>Independent controllers made the primary simulation finish earlier on 154 shapes and left 48 unchanged under ascending priority. Even the direction of the change works against the timing gap. C++ and JavaScript agreed on 31,182 pair summaries across the seven follow-up configurations, including a local control.</p>
+</section>
+<section id="progress">
+<h2>When can a competing request still run?</h2>
+<p>The two matrix instructions use <em>M</em> = 128, <em>K</em> = 16 and <em>N</em> = 128 or 256. Each operand element occupies two bytes. The rule divides both operands equally across two SMs, reads 128 bytes per SM per tick, and overlaps reads with computation. The model assumes full reads each time, without collector reuse.</p>
+<div class="eq">Bytes per SM = (128 + N) × 16 × 2 / 2<br>Matrix work = 2 × 128 × N × 16 operations<br>Compute ticks = ⌈work × 148 SMs × 2.032 GHz / (2.25 × 10¹⁵ operations/s × 2 SMs)⌉</div>
+<div class="card" id="portFigure">
+<h3>One matrix reservation, in ticks</h3>
+<div class="bands"><b>128 columns</b><div><span style="width:45.0704%">32 read</span><em style="width:5.6338%">4</em></div><b>36 total</b></div>
+<div class="bands"><b>256 columns</b><div><span style="width:67.6056%">48 read</span><em style="width:32.3944%">23 free</em></div><b>71 total</b></div>
+<p class="muted">A following matrix command cannot start until computation finishes. Blue marks the reservation. Green is the time another client could use the port during compute.</p>
+</div>
+<p>A request for four consecutive ticks always finds space in this calendar. The worst wait is exactly <strong>51 ticks</strong>. A 48-tick reservation starting at tick 3 leaves only three initial ticks free. A four-tick request at tick 0 must wait until tick 51. The longest comparable extra wait recorded in the primary simulation was 32 ticks.</p>
+<div class="card">
+<h3>Change the service requirement</h3>
+<div class="controls"><label>Transfer length in ticks <output for="width" id="length">5</output><input type="range" id="width" min="1" max="64" value="5" step="1"></label>
+<button data-width="4">4 ticks</button><button data-width="5">5 ticks</button><button data-width="64">64 ticks</button></div>
+<div id="guarantee" class="stats" role="status"></div>
+<p id="queueText"></p>
+</div>
+<p>A stream of 32 busy ticks and four free ticks can starve a request needing five consecutive ticks forever. If each free tick can instead transfer one beat, a request for <em>d</em> positive beats finishes within <strong>d + 48 + 32 ⌊(d − 1) / 4⌋</strong> ticks. The bound is attainable for the two specified commands. These statements consider matrix reservations alone, once other hazards have cleared. They do not establish that the device schedules every warp fairly.</p>
+</section>
+<section id="evidence">
+<h2>What is proved, and what is still missing?</h2>
+<div class="two">
+<article class="card">
+<h3 class="green">Mathematical consequences</h3>
+<p>Lean proves the earliest slot, the starvation boundary and the split transfer bound from the stated rules. It also checks the finite timing comparisons and the exact number of tests needed to identify a policy.</p>
+</article>
+<article class="card">
+<h3 class="teal">Execution checks</h3>
+<p>Separate event and tick executors matched on 1,226,384,830 grants and 45,506,312 reservations. For the copy comparison, a separate pass compared all 490,538,680 grant records directly. Of 245,269,340 aligned decisions, 1,573,201 differed (0.6414%). This tests the implementations on finite inputs.</p>
+</article>
+</div>
+<div class="warning"><strong>Hardware remains unresolved.</strong> The measurement gap rules out exact timing for these policies. The observations do not identify the real arbitration rule, operand reuse, latency, initial machine state or physical progress guarantee. Finite agreement would still leave untested programs open.</div>
+<p>Even allowing a common nonnegative rational multiplier and offset after the fact, the primary schedule has a worst-case error of at least <strong>13.5988%</strong> against the full trial ranges. The best possible such bound over the 20 fixed choices still exceeds 6.0685%. This is an impossibility check. The simulator applies neither adjustment.</p>
+<p>The <a href="https://arxiv.org/pdf/2612.19167#page=5">Blackwell microbenchmark study, page 5</a> reports a 128-byte shared memory limit per SM per cycle for the tested operand patterns. We use it as a hypothesis for this different workload. NVIDIA’s <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#tcgen05-mma">PTX matrix instructions</a> describe operand and synchronization semantics. The calendars here are model choices.</p>
+</section>
+<section id="reproduce">
+<h2>Reproduce the study</h2>
+<p>Run locally on a CPU with Python 3.12, Node.js 22, C++20 and Lean 4.37.1. The archive includes all 202 projected programs, 64 synthetic inputs, measurements, executors and 12 Lean modules. It starts from the per-warp inputs. The original CUDA kernel build is outside the package.</p>
+<div class="downloads">
+<div><h3><a href="https://raw.githubusercontent.com/tomyoung903/maas_docs/0eec53d8cb7284552d3d3b13111cb6a0e65df152/tools/virtual_b300/packages/feed-266-0bf72aa22dac114a.zip">CPU replay and proofs ↓</a></h3><p>ZIP · 15.44 MB · pinned revision</p><code class="hash">0bf72aa22dac114ace694167a10ff458910556e5d89591784a3239cc4753c2a3</code></div>
+<div><h3>Start with one shape</h3><code>python3 -BSu check.py one</code><br><code>python3 -BSu check.py design</code><br><code>python3 -BSu check.py proofs</code><p>Use <code>check.py all --jobs 2</code> for the full run. Allow several hours.</p></div>
+</div>
+<p class="muted">The study plan has SHA-256 <code>98bcdece9246d692c7b4031fc4bacc6cabba628f1240ed802f3b389bc7ccebb1</code>. The cases predate the study. Fresh operator tests are tracked separately on the <a href="../benchmarks/#challenge">held-out benchmark</a>.</p>
+<div class="actions"><a href="audit.json" download>Timing table ↓</a><a href="ports.json" download>Port layouts ↓</a><a href="mma-feed.mjs" download>Executor ↓</a><a href="copy-probe.mjs" download>Symbolic program ↓</a><a href="../archive/">All 6,052 inputs ↗</a><a href="#summary">Back to top ↑</a></div>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/feed/"></script>
+</body>
+</html>
