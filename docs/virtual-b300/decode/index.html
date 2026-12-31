@@ -14,6 +14,8 @@
 <script type="module" src="decode.mjs"></script>
 <script type="module" src="paired.mjs"></script>
 <script type="module" src="window.mjs"></script>
+<link rel="stylesheet" href="stride.css">
+<script type="module" src="stride.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#overview">Skip to results</a>
@@ -32,6 +34,8 @@
 <a href="#full">Rerun the kernel</a>
 <a href="#bounds">Every byte capacity</a>
 <a href="#tensor">Tensor Memory</a>
+<a href="#length">Tensor Memory rates</a>
+<a href="#third">Twelve readers</a>
 <a href="#model">Inside the model</a>
 <a href="#proofs">Code and proofs</a>
 <div class="aside"><a href="../benchmarks/">Kernel timings ↗</a><a href="../memory/">FP8 memory ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../#rules">The step rule ↗</a></div>
@@ -271,10 +275,45 @@
 <div class="actions"><a href="tmem-predictions.zip" download>Test plan, decoded loops and Lean proofs ↓</a> <code>python3 -BSu tmem_verify.py --lean</code></div>
 <p>Board B completed 8,925 trials. All labels were stable between the two reads. <b>4,935 trials were too fast for 512 bytes per tick.</b> With all eight warps reading at width 32, the inclusive interval was 32,687 ticks in each of seven runs. The interior reads required an average of about 1,018.52 bytes per tick if they all completed within this window.</p>
 <p>The proposed four pairs had longer durations than every other pair, even comparing each pair’s fastest repetition with the other pair’s slowest. That held for all five instruction widths. The comparison identifies a pattern in the data. It leaves the physical explanation open. <a href="../tensor/">Try all 255 masks and see why 17 runs preserve every integer bound.</a></p>
-<h3 id="length">Can a longer run distinguish adjacent rates?</h3>
-<p>We designed a second experiment after seeing board B’s results. It keeps the same compiled loops and changes the trip count from 1 to 65,536. A rate of 1,023 bytes per tick over 32,687 ticks still permits the observed byte count. Over a longer interval, the same allowance of two unfinished rounds matters much less.</p>
-<p>For each of 15 warp subsets, each width and each adjacent pair of lengths, we compare two ideal increments. Four independent paths at 256 bytes per tick predict another 64 ticks per iteration, or 128 when two readers share. One pooled path at 1,024 predicts 16 ticks per active warp. The comparison assumes unchanged overhead and full utilization. Separately, we test necessary capacity bounds even if those timing predictions fail.</p>
-<div class="actions"><a href="stride-predictions.zip" download>6,375 runs per board, fixed predictions and Lean checks ↓</a> <code>python3 -BSu stride_verify.py --synthetic --lean</code></div>
+</section>
+<section id="length">
+<h2>How fast must Tensor Memory deliver data?</h2>
+<p>In a longer test on board B, <b>1,024 bytes per tick</b> was the smallest integer rate consistent with all measured windows. Under the four-path hypothesis, each path needs at least <b>256 bytes per tick</b>. These are conditional lower bounds on the logical data delivered to registers. We have not established a physical maximum.</p>
+<p>Each of 15 warp subsets ran at five instruction widths and 17 lengths from 1 to 65,536 rounds. Each active warp requests 16,384 bytes per round. Divide the bytes that must arrive between the clock reads by the inclusive duration. The highest ratio, rounded up, gives the minimum integer rate. The first and last reads may straddle a boundary, so the original test omits two rounds per active warp.</p>
+<div class="card sr-test">
+<div id="sr-wait" role="status">Checking the individual clock windows…</div>
+<div id="sr-evidence" hidden>
+<div class="controls">
+<label>Hardware<select id="sr-board"></select></label>
+<label class="sr-range">Omitted rounds per warp <output id="sr-output" for="sr-loss"></output><input id="sr-loss" type="range" min="0" max="300" step="1" value="2"></label>
+</div>
+<div class="sr-options"><button data-omit="0">Count all</button><button data-omit="2">Original test · 2</button><button data-omit="64">64</button><button data-omit="65">65</button><button data-omit="256">256</button><button data-omit="257">257</button></div>
+<div id="sr-cards" class="sr-cards" aria-live="polite"></div>
+<p class="muted">Each count above is over all 6,375 windows on the selected board. The strongest witness is one measurement that requires the displayed integer rate. It can change as the allowance increases.</p>
+<p id="sr-verdict" class="eq"></p>
+<details>
+<summary>What is an adjacent change?</summary>
+<p>For a fixed width and set of active warps, compare neighboring iteration counts. A proposed increase passes if it can equal the difference between some duration inside each observed range. This checks full utilization and constant overhead together. A failure can come from other work in the loop.</p>
+<p>Four independent paths at 256 bytes per tick predict another 64 ticks per iteration, or 128 when two readers share. A single path at 1,024 bytes per tick predicts 16 ticks per active warp. The rate test only requires enough time to deliver the data.</p>
+</details>
+<h3>Why did some loops take 74 ticks per round?</h3>
+<p>On board B, the first load’s wait mask distinguished two groups of loops. Where one warp used each active path, the period was 74 ticks if the mask included the last load’s producer slot, and 64 otherwise. When two warps shared a path, all widths gave 128 ticks. The wait flag is a clue. Other differences in the compiled instructions could explain the pattern.</p>
+<div class="scroll sr-map"><table id="sr-periods" aria-label="Unique integer period in ticks, by mask and instruction width"></table></div>
+<p class="muted">Each row lists a hexadecimal mask and its active warp numbers. Columns show words per lane per load. A period must allow one straight line to cross all five observed ranges at 256, 1,024, 4,096, 16,384 and 65,536 rounds. “None” means no integer period fits.</p>
+</div>
+</div>
+<p>Lean verified the integer thresholds from all 6,375 summaries on board B. With one through 64 rounds omitted, the aggregate minimum stays at 1,024. The local minimum stays at 256 through 256 omitted rounds. Lean also verified uniqueness of the period in all 75 width and mask combinations on that board. We selected the period test after seeing these data and kept its numbers out of the forecasts.</p>
+<p class="warning"><b>What the test assumes.</b> The active warps must use the same SM clock. All counted words must reach registers within the window. The kernel checks the final result and inactive positions. Those checks cannot guarantee delivery in the earlier iterations. The local calculation also assumes the proposed assignment of warps to paths.</p>
+<div class="downloads">
+<div><a href="stride-results.zip" download>Clock windows and Lean checks ↓</a><p>Rebuild both rate bounds and the separate period test.</p><code>python3 -BSu results.py --synthetic --lean</code></div>
+<div><a href="stride-predictions.zip" download>Original test plan and predictions ↓</a><p>Includes the disassembly, input order and exclusion rules.</p><a href="stride-results.json" download>Window data used by the chart ↓</a></div>
+</div>
+</section>
+<section id="third">
+<h2>Does the rule hold with a third reader?</h2>
+<p>In the next test we add a third group of four warps. The four-path hypothesis now predicts 64, 128 or 192 ticks per fully utilized round, depending on the busiest path. At width 32 we will test all 4,095 nonempty masks, including 3,840 that use at least one of the new warps. The schedule contains 18,573 launches per board.</p>
+<p>We also chose six masks that could identify the four classes if each window is too short for any two active warps to share a path and at most four paths exist. Nine masks suffice to check every cross-class pair without assuming how many paths there are. The latter test leaves open whether a class can be split further.</p>
+<div class="actions"><a href="triple-predictions.zip" download>12-warp predictions and test designs ↓</a><code>python3 -BSu triple_verify.py --synthetic</code></div>
 </section>
 <section id="model">
 <h2>Inside the model</h2>

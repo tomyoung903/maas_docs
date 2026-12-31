@@ -28,10 +28,17 @@ def main(home,out,trial,boards):
     extra={
       'tmem':'TrafficWindow RegisterGrouping GroupCount CollisionTree RareColumn FixedCollision',
       'release':'RefillEvidence',
-      'stride':''
+      'stride':'TrafficTable LoopPeriod'
     }
     for k in extra[trial].split():
         f=k+'.lean';file(f,home/'step'/f)
+    if trial=='stride':
+        r=home/'frozen/strideReplication'
+        file('replication.json',r/'commit.json')
+        for k,h in json.loads(storage['replication.json'])['content'].items():
+            assert sha((r/k).read_bytes())==h
+            if k!='period.json':file(k,r/k)
+        assert 'B' in boards
     if trial=='release':file('refill_literals.py',home/'refill_literals.py')
     if trial=='tmem':
         for f in ('group_literals.py','tmem_tree.py','tmem_groups.py'):file(f,home/f)
@@ -39,7 +46,8 @@ def main(home,out,trial,boards):
         folder=home/'validation'/(trial+('1'if b=='A'else'1b'))
         for k in ('observed.json','scores.json'):
             file(f'{b}/{k}',folder/k)
-        for proof in {'tmem':['GroupCard','CapacityCard'],'release':['RefillCard'],'stride':['ServiceCard']}[trial]:
+        if trial=='stride':file(f'{b}/period.json',folder/'period.json')
+        for proof in {'tmem':['GroupCard','CapacityCard'],'release':['RefillCard'],'stride':['Stride','Period']}[trial]:
             k=proof+b+'.lean';file(k,home/'step'/k)
     with tempfile.TemporaryDirectory()as path:
         tmp=Path(path)
