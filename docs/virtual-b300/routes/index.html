@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Run a decode kernel</title>
+<meta name="description" content="Step through a vLLM CUTLASS MLA decode program in your browser. Compare cache reuse, output stores and scheduling with B300 measurements.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="routes.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Decode kernel</a>
+<a href="#run">Run a shape</a>
+<a href="#time">Inspect the timeline</a>
+<a href="#device">Compare with B300</a>
+<a href="#effect">What changed?</a>
+<a href="#rules">Step rule</a>
+<a href="#check">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../transfer/">Length experiment ↗</a>
+<a href="../feed/">Matrix operands ↗</a>
+<a href="../reuse/">Repeat time ↗</a>
+<a href="../benchmarks/">All operators ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div></nav>
+<main>
+<header id="top" class="hero">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Browser simulator</div>
+<h1>Which operation finishes last?</h1>
+<p>Run one token of vLLM’s BF16 CUTLASS MLA decoder. See when work issues, what the cache saves on the next call and whether the launch ends any sooner.</p>
+<div class="badges"><span class="badge teal">Runs on your CPU</span><span class="badge blue">No fitted timings</span><span class="badge orange">Research model</span><span class="badge purple">One split</span></div>
+</header>
+<noscript><p class="warning">The browser simulator requires JavaScript. You can read the results and download the CPU replay below.</p></noscript>
+<section id="run">
+<h2>Run a shape</h2>
+<form id="controls">
+<div class="fields">
+<label for="batch">Batch · even<input id="batch" type="number" min="2" max="74" step="2" value="74" required></label>
+<label for="length">Live tokens<input id="length" type="number" min="1" max="8192" step="1" value="129" required></label>
+<label for="map">Memory routing<select id="map"></select></label>
+<label for="free">Free service for<select id="free"></select></label>
+<button type="submit" class="primary" id="go">Run model</button>
+</div>
+<div class="shortcuts"><span>Try</span><button type="button" data-preset="74,129,inputs">Free inputs</button><button type="button" data-preset="74,129,output">Free output</button><button type="button" data-preset="4,127,frame">Small batch</button><button type="button" data-preset="74,2049,kv">Beyond cache</button><button type="button" data-preset="32,3840,inputs">Archive example</button></div>
+</form>
+<div class="status"><span id="message" role="status">Loading the simulator…</span><button type="button" class="word" hidden id="cancel">Cancel</button><a href="#check">Get the CPU kit ↓</a></div>
+<p class="warning" id="fault" role="alert" hidden></p>
+<div id="result" hidden>
+<p id="selection"></p>
+<div id="readout" class="split"></div>
+<p id="verdict" class="note"></p>
+<div class="actions"><button class="word" id="link" type="button">Copy run link</button><button class="word" id="save" type="button">Download run JSON ↓</button><a href="#device">Compare with hardware ↓</a></div>
+</div>
+<p class="muted">Choose an even batch from 2 to 74 and a uniform length from 1 to 8,192. Large shapes can take several seconds. Only an untimed program and fixed chip rules enter the calculation. All three runs execute locally in a worker.</p>
+</section>
+<section id="time">
+<h2>Follow the last completion</h2>
+<div id="chart" hidden class="card">
+<div class="pick"><div class="controls" role="group" aria-label="Timeline condition"><button type="button" data-arm="cold">First</button><button type="button" data-arm="repeat">Repeat</button><button type="button" data-arm="control">Free service</button></div>
+<span id="endTime"></span></div>
+<div id="ruler"></div>
+<div id="tracks"></div>
+<p class="muted">Each bar spans the first issue to the last completion in that group, including idle gaps. The short white line marks its last issue. The scale stays fixed across the three runs. Select a row to inspect its last completion.</p>
+<div id="detail"></div>
+<p id="tail"></p>
+</div>
+<div id="traffic" hidden>
+<h3>Requests and queue service</h3>
+<div class="scroll"><table>
+<thead><tr><th>Condition</th><th>Time</th><th>Warp issues</th><th>Hits</th><th>Pending</th><th>Read misses</th><th>Writes</th><th>Free sectors</th><th>Sent</th></tr></thead>
+<tbody id="sectors"></tbody></table></div>
+<p class="muted">Counts are 32-byte sectors. Pending reads share an unfinished fill. Free reads still allocate in the cache. Free writes still invalidate matching sectors. The last column counts bytes that actually enter a modeled queue.</p>
+<details><summary>Which buffers sent those bytes?</summary><div class="scroll"><table>
+<thead><tr><th>Buffer</th><th>First</th><th>Repeat</th><th>Free service</th></tr></thead><tbody id="buffers"></tbody></table></div>
+<p id="example"></p></details>
+</div>
+<p class="muted">The first call starts with empty tags. The repeat inherits the tags and resets the execution resources. The free-service run starts empty and removes queue time for the selected requests while keeping their instructions.</p>
+</section>
+<section id="device">
+<h2>Compare with B300 measurements</h2>
+<div id="actual" class="card"><p>Checking the separate measurement table…</p></div>
+<p>The primary address rule reduces repeat traffic on all 90 transfer shapes. It predicts the same time on every repeat. <strong>All 180 measured repeats were faster</strong> than their matching first calls on two B300s. For each comparison, even the slowest repeat beat the fastest first call.</p>
+<div class="scroll"><table>
+<thead><tr><th>Rule</th><th>First error</th><th>Repeat error</th><th>Combined</th><th>Faster</th><th>Tied</th><th>Slower</th><th>Archive error</th></tr></thead>
+<tbody id="ranking"></tbody></table></div>
+<p class="muted">Error is the mean absolute percentage difference from each measured median. First and repeat each include 90 shapes on two devices. The archive column compares the first model run against 202 earlier medians. Those trials used a separate protocol. The first row uses the earlier single link without a cache. Select a routing rule to rerun the current shape.</p>
+<p>With the primary folded address rule, combined error rises from <b>32.66% to 32.85%</b>. Routing by sector number across 256 queues gives 28.41% and correctly orders 70 of 180 pairs, but reverses 28. These are retrospective tests. The exact B300 mapping remains unknown.</p>
+</section>
+<section id="effect">
+<h2>Why do faster reads leave the clock unchanged?</h2>
+<p>For the 74-sequence, 129-token example, the repeat sends <strong>32,736,736 fewer bytes</strong> to the queues. There are 868 earlier completions. None advances the next instruction’s dependency time. The last log-sum-exp store still completes at tick 40,091.</p>
+<div class="two">
+<div class="card"><h3>Remove input service</h3><p>With the same batch and length, remove all service time for KV, lengths, query, RoPE and the page table. The model still finishes in <strong>19.730 μs</strong>.</p><button type="button" class="word" data-preset="74,129,inputs">Run the five-input test ↑</button></div>
+<div class="card"><h3>Remove output service</h3><p>Waive queue service for the main output stores instead. The last log-sum-exp store now drains by tick 23,916, before the last warp exits. The clock falls to <strong>11.893 μs</strong> with the same issue order.</p><button type="button" class="word" data-preset="74,129,output">Run the output test ↑</button></div>
+</div>
+<p>We checked 352 entries from the archive, the transfer set and the new length plan. Some share a program. We ran all 32 subsets of the five input buffers on each entry, for <strong>11,264 schedules</strong>. Every subset gave the same finish tick as its baseline. Making every input free advanced 1,280,283 completions in total, with zero changes to next-instruction readiness.</p>
+<div class="scroll"><table><thead><tr><th>Free queue service</th><th>Earlier finish</th><th>Same</th><th>Later finish</th><th>Tick difference</th></tr></thead>
+<tbody><tr><th>Five inputs</th><td>0</td><td>352</td><td>0</td><td>0</td></tr><tr><th>Output stores</th><td>302</td><td>50</td><td>0</td><td>−16,162 to 0</td></tr><tr><th>Local frame reads</th><td>273</td><td>0</td><td>79</td><td>−327 to +31</td></tr></tbody></table></div>
+<p>Faster local reads changed the issue path on all 352 entries. On 79, the new order actually delayed the finish. Faster requests can change which warp goes first, lengthening the launch.</p>
+<details><summary>What does the Lean proof cover?</summary>
+<p>A queue consumes a fixed price for a served sector. At zero price, the response is immediate and leaves the queue unchanged. For a fixed history, release times increase monotonically with prices. The scheduler checks candidates in priority order, including poll outcomes.</p>
+<p><code>RouteSandwich.anyDiscount</code> proves a conditional result. If the free and normal endpoints give identical decisions and final time, every intermediate price vector gives the same result in this model of the scheduler. The prices can vary independently by request. Equal finish times alone do not suffice.</p>
+<p>We compared the endpoint decisions and shared-port reservations byte for byte. Lean and C++ also executed the schedules independently. The theorem assumes the monotone release and priority rules. It does not verify the extraction or establish a physical B300 guarantee.</p></details>
+</section>
+<section id="rules">
+<h2>How the step rule works</h2>
+<div class="steps">
+<div><b class="blue">1 · Select a program</b><p>The uniform live length selects one of 64 untimed templates. A template contains instructions and dependencies for 16 warps, local port demands and relative memory addresses. It contains no measured durations or issue order across warps.</p></div>
+<div><b class="teal">2 · Issue one instruction</b><p>At the earliest eligible tick, choose the warp with the oldest previous issue, breaking ties by warp index. Check register dependencies, asynchronous groups, phases and barriers. Reserve ports and matrix operand windows as each instruction issues.</p></div>
+<div><b class="purple">3 · Wait for completion</b><p>Replay a memory request at every replica’s address. Route it by sector or cache line, and wait for the slowest response. Continue until all warps exit and the last request drains. Round up to whole nanoseconds.</p></div>
+</div>
+<details><summary>Which numbers are fixed?</summary>
+<div class="scroll"><table class="params"><thead><tr><th>Input or rule</th><th>Value</th><th>Interpretation</th></tr></thead><tbody>
+<tr><th>Device profile</th><td>148 SMs · 2,032 MHz</td><td>One nominal clock throughout. No measurement of the instantaneous frequency enters a prediction.</td></tr>
+<tr><th>External interface</th><td>7,680 bits · 3,996 MHz · DDR</td><td>7.67232 TB/s nominal. With R queues, one 32-byte sector occupies R × 2,032 / 239,760 ticks on its own queue.</td></tr>
+<tr><th>Cache</th><td>132,644,864 bytes</td><td>1,036,288 tags of 128 bytes with four separately valid sectors. Fully associative LRU, allocate on read, merge pending reads, write through and invalidate the touched sector.</td></tr>
+<tr><th>Local paths</th><td>128 B and 256 B per tick</td><td>Shared memory is contested by scalar operations, copies and matrix operand reads. Four independent Tensor Memory paths per SM.</td></tr>
+<tr><th>Matrix service</th><td>2.25 PFLOP/s</td><td>Nominal dense chip rate divided across pairs. Each projected matrix command takes 36 or 71 compute ticks. Its operand window occupies 32 or 48 ticks, with overlap allowed.</td></tr>
+<tr><th>Launch</th><td>Two blocks per sequence</td><td>Eight warps per block. One controller represents all identical pairs advancing in lockstep. The model uses a contiguous page table, 64 tokens per page, one split and one query token.</td></tr>
+</tbody></table></div>
+<p>These inputs combine device attributes with modeling assumptions. The 240 and 256 queues have equal aggregate nominal bandwidth. Their counts and address maps are alternative hypotheses. Every shape uses the same service rules. The calculation adds no fitted launch offset.</p></details>
+<details><summary>Why 303,104 shapes reduce to 2,368 cases</summary>
+<p>There are 37 allowed batch sizes and 8,192 lengths. The template model uses only batch size and the number of 128-token tiles. Lean checks that every input maps to one of 37 × 64 cases, each representing 128 lengths. It also proves the integer reciprocal used in grid relocation gives the right quotient for every covered block ID.</p>
+<p>Checking all 2,368 keys suffices for a property of a deterministic template evaluator. If all you can do is query an arbitrary Boolean table on those keys, no smaller set can certify every entry. A proof using the program structure can need fewer tests.</p>
+<p>This reduction is exact inside the model. It assumes the extracted path for each tile count applies to its whole length interval. The <a href="../transfer/#length">same-graph experiment</a> is designed to test that assumption on the device.</p></details>
+<p class="warning">The step rule models one decoder and a specific fast path. It leaves out independent progress among replicas, physical cache indexing, many sources of latency and interference from other work. It cannot certify a globally optimal B300 kernel.</p>
+</section>
+<section id="check">
+<h2>Reproduce on a CPU</h2>
+<div class="downloads">
+<div><h3><a href="routes.zip" download>Simulator and evidence ↓</a></h3><p>Download the kit, unzip it, and run this in its folder with Node.js 22.</p><code>node predict.mjs 74 129 --control output</code>
+<p id="command"></p><code class="hash">7ebb1bf42b37a587fd822c0a03bdf2999185d9ee7a8148cee1b3ea90834ebd7b</code></div>
+<div><h3>Cross-check all three implementations</h3><p>On Linux with Python 3.12, Node.js 22, a C++20 compiler and Lean 4.37.1, run</p><code>python3 -BSu verify.py one 74 129</code>
+<p>The checker builds in a temporary directory and compares the native traces byte for byte. JavaScript independently computes the corresponding digests.</p></div>
+</div>
+<p>We cross-checked the JavaScript, Lean and C++ engines on 2,128 runs covering <strong>386,427,484 warp instructions</strong> and 23,727,584 shared-port reservations. The timing comparisons use 12,422 existing B300 samples across two different protocols.</p>
+<p>The browser worker uses the same scheduling and memory code as the CLI. It downloads just the program for the requested tile count. Device measurements live in a separate file and never enter the worker.</p>
+<div class="actions"><a href="observations.json" download>Comparison data ↓</a><a href="assets/tiles.json">Template hashes ↗</a><a href="routed.mjs">Routing code ↗</a><a href="dispatch.mjs">Warp scheduler ↗</a><a href="../transfer/#check">Previous study ↗</a></div>
+</section>
+</main></div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/routes/"></script>
+</body></html>
