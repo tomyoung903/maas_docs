@@ -1,0 +1,21 @@
+# Timing and output checks for the second forward test
+
+## Sample definition
+
+The primary timing compares rule D with the median of 21 kernel activity durations on board A for each case. Keep board B as a separate replication. Keep the complete plan of 1,134 cases even if some fail. Report the number measured, the percentage of measured cases meeting each target and the count out of all 1,134 planned cases. The other timing rules and group comparisons follow Transfer.md. A kernel that does not match the plan has no usable timing. Never silently substitute another path.
+
+Generate 1,024 deterministic triples of dyadic numbers using the scalar code in unseen_math.py. Adjust domains before conversion for the selected mathematical operation. Round to the requested format first. The operator uses one to three separate arrays produced by repeating those represented values, each with 128-byte base alignment. The tensors have shape [blocks, 1,024]. Only full tiles are measured. These tests deliberately stress dispatch and cache edges. They do not sample production activations.
+
+Each GPU process uses the PyTorch 2.14.0+cu132 build at the pinned source revision. Use one stream and no gradient recording. Require one captured kernel with the committed symbol hash, 128 threads, the expected grid and register count, zero local and shared memory, no multi-block cluster and matching occupancy. Record the profiler name hash separately and match it to the offline demangled symbol. The launch check cannot establish exact byte identity between the running executable and the offline image.
+
+Profile 24 graph replays after four unprofiled replays, synchronizing the stream after every launch. Use only CUDA activities and require exactly one timing per replay. Discard the first three profiled replays. The profiler duration is converted from microseconds to integral ns by nearest rounding. Allow at most 2 ns apparent overlap between adjacent intervals to account for timestamp rounding. Reject invalid timestamp ordering. No GPU clock, utilization reading or duration enters the simulation.
+
+## Accuracy of the arithmetic
+
+There is no replacement arithmetic kernel here. The original is the direct PyTorch call. The candidate is a graph replay of the same call under the same settings. Require a finite 1,024-element tile, then bitwise equality of the entire output against that repeated tile on two direct evaluations and on the graph immediately before and after profiling. Timing eligibility requires this equality. A change is a failure even if both outputs might be numerically reasonable. The comparison includes the sign of zero. A stored output tile together with the checked repeat count is sufficient for exact pooling.
+
+Use independent scalar FP64 equations on the original represented inputs for all continuous outputs. In particular, divide by six in FP64 for the hard-sigmoid derivative. The reference is an approximation to real arithmetic. Check each reference value at 75 decimal digits and test direct binary64 conversion to FP16 and BF16 at every midpoint and its neighboring representable binary64 values. CPU PyTorch is used to check interface and semantics only. Its hard-sigmoid derivative forms one sixth as a float even with Double tensors. Preserve the independent FP64 reference.
+
+For each matched output report maximum absolute error, sum of squared errors and RMSE against the FP64 equation before any final cast. Pool the maximum over all elements and divide the total squared error by the total number of elements before taking a square root. Report the error metrics separately for the two formats and program groups. Direct and replayed outputs have identical errors whenever the bitwise test passes. An extra diagnostic counts values differing from nearest-even rounding of FP64, values outside the two adjacent 16-bit values bounding that reference, and the largest distance in representable steps. Also report exact rounded cases separately. Zero signs count as one value for numeric comparisons.
+
+None of these checks proves numerical equivalence for other inputs. No kernel performance results or model accuracy claims follow from testing only CPU references.

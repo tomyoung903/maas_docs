@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Predict before measuring</title>
+<meta name="description" content="A preregistered test of 81 FP16 and BF16 PyTorch programs. Run the uncalibrated virtual B300 in your browser and inspect the cache and scheduler predictions.">
+<link rel="icon" type="image/svg+xml" href="../mark.svg">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="forward.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Blind test 2</a>
+<a href="#run">Simulate a launch</a>
+<a href="#edge">Test the cache rule</a>
+<a href="#programs">Browse the programs</a>
+<a href="#rules">Inspect the machine</a>
+<a href="#test">Score the predictions</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../benchmarks/#challenge">First blind test ↗</a>
+<a href="../vectors/">35 measured operators ↗</a>
+<a href="../refill/">Block admission ↗</a>
+<a href="../benchmarks/#timestamps">Timing protocol ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Blind test 2</div>
+<h1>Predict kernel time before measuring it</h1>
+<p>Can one set of chip rules predict 81 PyTorch programs the simulator hasn’t been tested on? The model gets a compiled instruction path, a block count, a residency limit and an input count. It never sees the operator name or its measured time.</p>
+<div class="badges"><span class="badge blue">FP16 + BF16</span><span class="badge teal">No fitted timing terms</span><span class="badge purple">Lean proofs</span><span class="badge orange">GPU results pending</span></div>
+<div class="actions"><a class="primary" href="#run">Run a program ↓</a><a href="#test">How we’ll score it ↓</a><a href="forward.zip" download>Download test kit ↗</a></div>
+</header>
+<div class="kpis">
+<a href="#programs">New instruction paths<b class="blue">74 <i>across 81 variants</i></b><small>21 paired operators and 39 FP16 transfers</small></a>
+<a href="#test">Planned cases per board<b class="teal">1,134 <i>at 14 sizes</i></b><small>21 timed launches per matched case</small></a>
+<a href="#edge">Extra HBM traffic for one more block<b class="purple">+63.25 <i>MiB or more</i></b><small>At the predicted cache boundary only</small></a>
+</div>
+<p class="note" id="status">The <a href="registration.json">test plan</a> is frozen. We will publish all predictions before timing this panel. The figures here come from simulation. For measured errors see the <a href="../benchmarks/#challenge">first blind test</a>.</p>
+<noscript><p class="warning">Enable JavaScript to simulate programs or download the CPU kit below.</p></noscript>
+<p class="warning" id="fault" role="alert" hidden></p>
+<section id="run">
+<h2>1. Simulate a launch</h2>
+<div class="card">
+<form class="controls" id="controls">
+<label>PyTorch program<select id="op" disabled></select></label>
+<label>Timing rule<select id="rule" disabled></select></label>
+<label>Blocks<input type="number" id="size" min="1" max="32768" step="1" value="297" required></label>
+<button id="go" type="submit" class="primary" disabled>Run simulation</button>
+<button type="button" id="cancel" hidden>Cancel</button>
+</form>
+<p id="geometry" class="muted">Loading the frozen program descriptions…</p>
+<div class="plotarea">
+<div class="plotcell">
+<div class="legend"><span><i class="blue"></i>Warp instructions</span><span><i class="purple"></i>Read pending</span><span><i class="teal"></i>Write pending</span></div>
+<div id="timeline"></div>
+<div id="cursor" class="muted"></div>
+<input id="seek" type="range" min="0" max="1" value="0" aria-label="Select instruction within the first warp" disabled>
+</div>
+<div class="detail" id="out" aria-live="polite">
+<div class="kicker" id="tag">Simulation</div>
+<div id="duration">—</div>
+<div id="receipt"></div>
+</div>
+</div>
+<div id="quick" aria-label="Registered block counts"></div>
+<details><summary>Inspect the first warp and the complete launch totals</summary>
+<p>The timeline follows warp 0 of block 0. Drag the slider to read one issue. Other blocks can overlap a read stall. Timing starts with the first simulated handoff and ends when the last block retires. No launch overhead is added.</p>
+<div class="scroll" id="trace"><table><thead><tr><th>Index</th><th>Resource</th><th>Issue tick</th><th>Local end</th><th>Complete</th><th>Wait mask</th></tr></thead><tbody id="events"></tbody></table></div>
+<pre id="counts"></pre>
+</details>
+</div>
+<p class="muted">Pick a registered block count or enter any whole number from 1 to 32,768. Other sizes are exploratory. Large programs can take several seconds on your CPU. You can cancel without leaving the page.</p>
+</section>
+<section id="edge">
+<h2>2. Can one more block evict every read?</h2>
+<p>The model retains 126.5 MiB in a fully associative cache. It predicts that repeatedly scanning a grid just beyond this limit makes every read miss. The inputs change by one block, but all the old blocks now send their reads to HBM too.</p>
+<div class="card">
+<div class="controls"><label>Input arrays<select id="arity"><option value="1">1 + output</option><option value="2">2 + output</option><option value="3">3 + output</option></select></label>
+<button id="fit">Run last fitting size</button><button id="spill">Run one block more</button></div>
+<div id="edgechart"></div>
+<div class="legend"><span><i class="teal"></i>Output writes</span><span><i class="purple"></i>Input reads reaching HBM</span></div>
+<p id="impact" aria-live="polite"></p>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>Inputs</th><th>Last fit</th><th>First miss</th><th>Extra HBM bytes</th><th>Extra HBM service</th></tr></thead>
+<tbody id="edges">
+<tr><th>1</th><td>32,384</td><td>32,385</td><td>66,326,528</td><td>8.645 µs</td></tr>
+<tr><th>2</th><td>21,589</td><td>21,590</td><td>88,434,688</td><td>11.526 µs</td></tr>
+<tr><th>3</th><td>16,192</td><td>16,193</td><td>99,491,840</td><td>12.968 µs</td></tr>
+</tbody></table></div>
+<p>One 1,024-element block touches 2,048 bytes per array. The model charges every write to HBM and assumes 7.67232 TB/s of service. <strong>Service demand and elapsed time can differ</strong> because the machine overlaps memory and instruction execution. The two forced read rules isolate the effect at the same block count.</p>
+<details><summary>How two cases could rule out every cache capacity</summary>
+<p>Assume a cold scan of distinct 128-byte tags. Each launch resets every other state variable. A hot scan can reorder requests but introduces no new tags. Under deterministic scheduling and least-recently-used eviction, repeated scans hit throughout if the footprint fits and miss throughout otherwise. <a href="build/VectorCycle.lean">Lean proof</a></p>
+<p>For a given error tolerance, a case that passes only with hits forces capacity to be at least its footprint. One that passes only with misses forces it below its footprint. If both predictions fail, that case rules out all capacities. Otherwise the largest lower bound and smallest upper bound suffice. <a href="build/VectorEdge.lean">Lean verifies the pair test</a> for arbitrary finite lists.</p>
+<p>The test can reject this model even when capacity is unknown. It cannot identify the physical cause. A real B300 could show partial reuse, limited associativity, persistent scheduler state or other effects. The primary prediction always uses the original capacity.</p>
+</details>
+</section>
+<section id="programs">
+<h2>3. Browse all 81 variants</h2>
+<p>We screened 426 compiled symbols from a single PyTorch wheel. Of 156 eligible programs, 39 had appeared in earlier experiments and 36 were outside the callable panel. That leaves 81 new symbol identities with 74 distinct projected paths. Sizes can overlap earlier tests.</p>
+<div class="controls">
+<label class="search">Operator<input id="query" type="search" placeholder="Try gelu or backward"></label>
+<label>Transfer<select id="group"><option value="">Both groups</option><option value="paired">Paired operators</option><option value="dtype">New dtype</option></select></label>
+<label>Format<select id="dtype"><option value="">Both formats</option><option value="f16">FP16</option><option value="bf16">BF16</option></select></label>
+<label>Inputs<select id="inputs"><option value="">All</option><option>1</option><option>2</option><option>3</option></select></label>
+<button id="reset">Reset</button>
+</div>
+<div class="stats" id="total" aria-live="polite"></div>
+<div class="scroll" id="roster"><table><thead>
+<tr><th>Run operator</th><th>Format</th><th>Group</th><th>Inputs</th><th>Regs / thread</th><th>Blocks / SM</th><th>Issues / warp</th><th>Path ID</th></tr>
+</thead><tbody id="catalog"></tbody></table></div>
+<details><summary>Selection and scope</summary>
+<p>These are single-kernel vector programs with one to three inputs and a distinct output. Every thread moves eight 16-bit values per tensor. All 14 sizes use complete blocks. We excluded unsupported branches, partial transfers, unsupported numbers of inputs and kernels needing other machine resources. See the <a href="inputs/candidate-set.json">full inclusion ledger</a>.</p>
+<p>The paired group runs 21 operators in both formats. The other group tests 39 operators in FP16 after previous work in BF16. Duplicated paths share predictions at matching sizes and occupancy. The exposure check uses recorded symbols and cannot detect unlogged launches. There is no attention, matrix multiplication or multi-kernel fusion in this panel.</p>
+</details>
+</section>
+<section id="rules">
+<h2>4. What the machine assumes</h2>
+<div class="two">
+<div class="card"><h3>Block admission</h3><p>148 simulated SMs alternate between two distributors. Each sends up to two initial blocks per tick, then one replacement every two ticks. One warp per SM can enter each tick. A block holds its slot through its last completion.</p></div>
+<div class="card"><h3>Execution and memory</h3><p>Four schedulers per SM issue instructions subject to dependencies. Reads take at least 294 ticks on a hit and 434 ticks on a miss. The model allows 347 in-flight sectors per SM, uses 23 TB/s at L2 and runs at 2,032 MHz.</p></div>
+</div>
+<div class="scroll"><table class="params">
+<thead><tr><th>Rule</th><th>Admission</th><th>Memory</th></tr></thead>
+<tbody>
+<tr class="focus"><th>D · primary</th><td>Two distributors</td><td>Two queues, read delay and a sector limit</td></tr>
+<tr><th>W</th><td>Immediate</td><td>Same as D</td></tr>
+<tr><th>DS</th><td>Two distributors</td><td>All traffic to one peak HBM queue</td></tr>
+<tr><th>S</th><td>Immediate</td><td>Same as DS</td></tr>
+<tr><th>DC</th><td>Two distributors</td><td>Same as D with every read forced to miss</td></tr>
+<tr><th>DF</th><td>Two distributors</td><td>Same as D with every read forced to hit</td></tr>
+</tbody></table></div>
+<p>These constants include independent chip measurements and assumptions. No constant is fit to elapsed times in this test. The rule names apply to this experiment. In the earlier <a href="../vectors/">35-operator study</a>, D referred to a different cache size. The baseline W is the same in both.</p>
+<p>Lean verifies the full-block branch condition for all <a href="build/PanelHeaders.lean">156 projected headers</a>, including all 81 selected symbols. This proof assumes a faithful translation of the binary. Dispatch, contention, clocks, cache behavior and progress still need hardware evidence.</p>
+</section>
+<section id="test">
+<h2>5. How we’ll score the predictions</h2>
+<ol>
+<li><b>Commit first.</b> Run the six rule labels on 1,036 distinct workloads. Every case must have a prediction before the first GPU timing. Recheck 87 workloads by ordering every issue chronologically.</li>
+<li><b>Check dispatch and output.</b> Require a single captured kernel with the planned identity, grid, register count and occupancy. Check the entire output against direct execution before and after timing. Compare values separately with FP64 equations on identical represented inputs.</li>
+<li><b>Measure.</b> Use a fixed shuffle. Take 24 individually synchronized kernel activities after warmup, discard the first three, then report the median and full range of the remaining 21. Keep missing and mismatched cases visible.</li>
+<li><b>Report.</b> Score D on board A first. Use board B for replication. Report mean absolute percentage error, signed error, nanoseconds, counts within 3% and 10%, order on disjoint ranges and an average giving each path equal weight. Report every comparison rule even when it performs worse.</li>
+</ol>
+<p class="note">All 82,944 FP64 reference values rounded to the same 16-bit results as a separate 75-digit calculation. This is a CPU check on the reference. The GPU can still produce a different answer.</p>
+</section>
+<section id="verify">
+<h2>6. Reproduce the test</h2>
+<div class="downloads">
+<div><a href="forward.zip" download><b>Download the registration kit ↗</b></a><p>The <a href="README.md">guide</a>, frozen inputs, C++ and JavaScript simulators, seven short tests, Lean source, arithmetic checks and benchmark driver. CPU replay works without a GPU.</p></div>
+<div><a href="build/Transfer.md"><b>Read the test plan ↗</b></a><p>Inspect the <a href="build/ObservePanel.md">timing protocol</a>, <a href="build/step.mjs">browser simulator</a>, <a href="build/block_dispatch.cpp">C++ machine</a>, <a href="inputs/cases.json">1,134 cases</a> and <a href="plan.json">locked rule hashes</a>.</p></div>
+</div>
+<pre><code>python3 -BSu check.py
+python3 -BSu check.py --cpp --node --lean</code></pre>
+<p class="muted">SHA-256 of forward.zip</p><code class="hash">782a5737816a3c0a2b06b63fc2f98fca58d4d2187f34dd9f87e017fb5ba9f7c6</code>
+<p class="muted">SHA-256 of registration.json · 1 January 2027, 03:45 Singapore time</p><code class="hash">5f38d99c56bb11e0d59fb5c41620cd39bc1d0cc5324dd62692ab8a16274f3561</code>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/"></script>
+</body>
+</html>
