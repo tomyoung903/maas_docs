@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · What must a kernel simulator remember?</title>
+<meta name="description" content="Replay one vLLM decode kernel after different previous launches. Compare two B300s and inspect a Lean proof of the least history needed for 3% error on 320 measurements.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="history.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#one">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Launch history</a>
+<a href="#one">One fixed target</a>
+<a href="#run">Run the simulator</a>
+<a href="#measure">Two B300s</a>
+<a href="#states">How much history?</a>
+<a href="#witness">Why three fail</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../decode/">Decode experiment ↗</a>
+<a href="../landing/">Shared memory ↗</a>
+<a href="../latency/">Memory latency ↗</a>
+<a href="../routes/">Last event ↗</a>
+<a href="../benchmarks/">Held-out operators ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Launch history</div>
+<h1>What must a kernel simulator remember?</h1>
+<p>One vLLM decode kernel had a median time of <strong>30.528 µs</strong> on a B300. When the previous launch used the same query and KV buffers, the median fell to <strong class="teal">25.8085 µs</strong>. The simulator saw 967,680 fewer read misses and predicted <strong class="orange">exactly the same time</strong>.</p>
+<div class="actions"><a href="#run" class="primary">Run a pair</a><a href="#states">See the four-label proof</a><a href="history.zip" download>Offline replay ↓</a></div>
+</header>
+<noscript><p class="warning">Enable JavaScript to inspect the measurement traces or run the virtual chip. The proof sources and replay archive are linked below.</p></noscript>
+<p role="status" id="status">Checking the experiment and proof inputs…</p>
+
+<section id="one">
+<div class="headrow"><h2>Keep the second launch fixed</h2><button id="reset" type="button">Restore example</button></div>
+<p>Only the previous launch changes. Each row shows which buffers share addresses with the target. Values, work and target graph stay fixed. Select a row to inspect its 24 trials.</p>
+<div class="card" id="device">
+<div class="controls paramsH">
+<label>Batch<select id="batch"></select></label>
+<label>Live tokens<select id="length"></select></label>
+<label>Device<select id="deviceId"><option value="A">B300 A</option><option value="B">B300 B</option></select></label>
+<label>Memory rule<select id="rule"></select></label>
+<div class="controlH"><span>View</span><div class="choice" role="group" aria-label="Chart display"><button id="time" aria-pressed="true" type="button">Time</button><button id="saving" aria-pressed="false" type="button">Saving</button></div></div>
+</div>
+<div id="config" class="muted"></div>
+<div class="legend metricLegend"><span><i class="teal"></i>Device median</span><span><i class="orange square"></i>Simulated</span><span class="spanKey"><i></i>Device range</span><span id="scaleNote"></span></div>
+<div class="targetKey lineRow" aria-hidden="true"><span>Shared buffers</span><div id="axis"></div><span>Device</span><span>Model</span></div>
+<div id="timeline" role="group" aria-label="Target duration by previous launch"></div>
+<div class="readout" id="detail" aria-live="polite"></div>
+<details id="raw"><summary>See all 24 retained rounds</summary>
+<div id="rawView"></div>
+</details>
+</div>
+<p class="muted">Query includes both query buffers. Metadata includes lengths and the page table. Output includes the result and log-sum-exp. “All buffers” uses two graphs with identical pointers. “Same graph” replays one graph twice. The simulator treats those last two histories as identical.</p>
+</section>
+
+<section id="run">
+<h2>Run the same pair in your browser</h2>
+<p>Choose any combination of the four address groups. The worker starts with an empty cache, executes two launches and carries the cache state between them. It receives untimed instructions, addresses and the selected rule. Device measurements stay outside the worker.</p>
+<div class="card">
+<div class="headrow"><h3 id="pairTitle">Two launches</h3><a href="#one">Change shape or rule ↑</a></div>
+<div class="diagram">
+<div class="leftLabels"><b>Previous launch</b><b>Fixed target</b></div>
+<div class="bridges" role="group" id="links" aria-label="Toggle which addresses are reused"></div>
+</div>
+<div class="legend"><span><i class="teal"></i>Same allocation</span><span><i class="muted"></i>Disjoint allocation</span></div>
+<div class="headrow command">
+<div class="choice"><button type="button" id="start" class="primary" disabled>Run both launches</button><button type="button" id="cancel" hidden>Cancel</button></div>
+<div class="choice"><button type="button" id="none">None</button><button type="button" id="both">Query + KV</button><button id="all" type="button">All four</button></div>
+</div>
+<div id="simStatus" role="status" class="muted"></div>
+<div id="runOut"></div>
+</div>
+<details><summary>What does the worker assume?</summary>
+<p>The simulator issues warps for one representative pair of thread blocks and accounts for memory requests from every batch entry. It uses 240 service queues at a combined nominal rate of 7.67232 TB/s. The cache has 1,036,288 tags of 128 bytes each and tracks validity in 32-byte sectors. Disjoint allocations use different tags but keep the same simulated queue mapping. Real allocations can change the mapping.</p>
+<p>Rule <code>0000</code> charges service alone. Rule <code>1210</code> also applies minimum read delays of 294 and 434 ticks, private stack reads of 47 ticks and a 29-tick shared-load delay. These hypotheses use rounded observations from <a href="https://arxiv.org/pdf/2612.19167#page=9">the independent B300 study, Table 3</a>. See the <a href="../latency/">full comparison of 30 rules</a>. None use fitted kernel times.</p>
+</details>
+</section>
+
+<section id="measure">
+<div class="headrow"><h2>Where the model misses the effect</h2><label class="inlineSelect">Compare none with <select id="versus"></select></label></div>
+<p>Each cell is a change in the target’s median time relative to using disjoint buffers. A positive percentage means faster. Select a cell to open its two measurements above.</p>
+<div class="card">
+<div class="headrow"><h3 id="gridTitle">Two cards, 20 shapes each</h3><div class="choice" role="group" aria-label="Heatmap quantity"><button id="observed" aria-pressed="true" type="button">Measured</button><button id="predicted" aria-pressed="false" type="button">Predicted</button><button id="residual" aria-pressed="false" type="button">Difference</button></div></div>
+<div class="readout" id="summary"></div>
+<div id="heatmap" role="group" aria-label="Savings by batch, device and token count"></div>
+<p id="heatCaption" class="muted"></p>
+</div>
+<p>In all <strong>600</strong> combinations of a shape and a rule, sharing query or KV addresses alone never changed the simulated finish tick. In 210, only the metadata addresses mattered. In the other 390, none of the four address groups mattered. Individual memory responses could still change.</p>
+<p class="note">On the devices, KV reuse alone saved a median <strong>3.26%</strong> across 40 comparisons. In 24, every retained time with KV reuse was faster than every time without it. The timings alone leave several possible causes, including cache state, translation and the physical memory mapping.</p>
+</section>
+
+<section id="states">
+<h2>How many distinct histories must a predictor keep?</h2>
+<p>Give a predictor one label for each kind of previous launch. It knows the target shape and device. Allow it to assign any time to each combination of label, shape and device. If even this freedom cannot achieve a tolerance, no simulator with the same information can either.</p>
+<div class="card">
+<div class="controls paramsH">
+<label>Measured target<select id="population"><option value="Median">24-round median</option><option value="Blocks">Block median range</option><option value="Extrema">Full trial range</option></select></label>
+<label>Device outputs<select id="board"><option value="Separate">One per card</option><option value="Common">Shared by both</option></select></label>
+<label>History labels<select id="mode"><option value="fixed">Fixed across groups</option><option value="chosen">Chosen per group</option></select></label>
+<button type="button" id="restoreBound">Restore 3% test</button>
+</div>
+<label class="tolerance" for="tol"><span>Maximum error anywhere</span><input id="tol" type="range" min="0" max="1000" step="1" value="300"><output id="tolerance" for="tol">3.00%</output></label>
+<div id="minResult" aria-live="polite"></div>
+<div class="strip" id="trade" role="group" aria-label="Worst error by number of labels"></div>
+<p class="muted">Select a label count to inspect an optimal grouping. The figures are lower bounds on worst-case error across 320 conditions. Each bound is attainable with free choice of output values. These values never enter the simulator.</p>
+<div id="grouping"></div>
+<p id="where" class="muted"></p>
+<div id="subsets"></div>
+</div>
+<p>One group is a shape on one card, or a shape across both cards when the output is shared. A fixed assignment must attach the same label to each history in every group. Choosing labels per group gives the encoder extra information. The range settings allow any point inside the observed interval. The block setting uses three consecutive medians of eight trials each.</p>
+</section>
+
+<section id="witness">
+<h2>Why three fixed labels fail at 3%</h2>
+<p>Focus on four previous launches. With only three labels, some pair must share a prediction for the same target. Each line below links two histories that cannot share a label. The six comparisons use just two shapes from the experiment.</p>
+<div class="card proof">
+<div class="graph"><svg id="graph" viewBox="0 0 390 248" role="img" aria-label="Every pair of the four histories is incompatible at three percent"></svg></div>
+<div class="witnessControls">
+<label>Inspect a pair<select id="edge"></select></label>
+<div id="clash"></div>
+<button id="example" type="button">Show these measurements ↑</button>
+</div></div>
+<p>The tightest pair forces an error of at least <strong>59/1,855 ≈ 3.1806%</strong>. With four labels, grouping the histories by query reuse and KV reuse reduces the limit to <strong>1.5330%</strong>. This is a minimum for a fixed encoding of these eight histories at the measured medians. Establishing the physical B300 state that causes the differences remains open.</p>
+<details><summary>How the bound and its converse work</summary>
+<p>If two measured times <em>x</em> and <em>y</em> need the same prediction and <em>x ≥ y</em>, the prediction must be at least <em>(1 − e)x</em> and at most <em>(1 + e)y</em>. This is possible exactly when <em>e ≥ (x − y)/(x + y)</em>. For an interval, use the larger lower endpoint and the smaller upper endpoint, with zero as the smallest possible error.</p>
+<p>The generator enumerates all 4,140 ways to group eight histories. Lean checks the proposed assignment for the upper bound. For the lower bound, Lean checks mutually incompatible histories, a conflict within one history, or the trivial zero bound. It verifies every error threshold for budgets of one to eight labels, under six target conventions and two ways to assign labels.</p>
+</details>
+</section>
+<section id="verify">
+<h2>Reproduce the experiment</h2>
+<p>This is a retrospective test of vLLM CUTLASS MLA decode. The device observations were available before this comparison. C++ generated 19,200 simulated calls. A second driver reversed the allocation scheme and checked all 19,200 one-bit changes in the 600 tables. The two drivers share the same scheduling code.</p>
+<div class="downloads">
+<div><h3><a href="history.zip" download>History replay · 2.23 MB ↓</a></h3>
+<p>The archive contains five untimed templates, all samples, the C++ and JavaScript simulators and 16 Lean modules.</p>
+<code class="hash">3cf581f5b5cd0a8623875aa7a947435a8c74e8f76ed6ef6e0b1c1f5016c6f808</code></div>
+<div><h3>From the extracted folder</h3><p>Verify all comparisons and proofs.</p><code>python3 -BSu verify.py audit --lean</code>
+<p>Run the opening example.</p><code>node simulate.mjs 70 192 1210 3</code></div></div>
+<p>Lean proves the stated information limits for the supplied tables. The remaining uncertainties include how the traces were extracted, whether address changes affect other hardware resources and which dependencies bound the real launch.</p>
+<div class="actions"><a href="Protocol.md">Study plan</a><a href="rounds.json">All trials</a><a href="contrasts.json">Scores</a><a href="support.json">16-mask predictions</a><a href="coding.json">All 96 bounds</a><a href="HistoryCodes.lean">General proof</a><a href="CodeMedianSeparate.lean">Median proof</a><a href="sim.mjs">Memory model</a><a href="dispatch.mjs">Scheduler</a></div>
+</section>
+</main></div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/history/"></script>
+</body>
+</html>
