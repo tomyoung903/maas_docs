@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Which kernels should we time?</title>
+<meta name="description" content="An interactive test of six B300 timing models. Use the 1,134 frozen predictions to choose a minimal set of measurements. Includes Lean proofs.">
+<link rel="icon" type="image/svg+xml" href="../../mark.svg">
+<link rel="stylesheet" href="../../benchmarks/bench.css">
+<link rel="stylesheet" href="design.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#try">Skip to the test selector</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../../"><img src="../../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Choosing cases</a>
+<a href="#try">Try the test</a>
+<a href="#cost">Minimum counts</a>
+<a href="#limit">When tests fail</a>
+<a href="#logic">What Lean proved</a>
+<a href="#check">Reproduce</a>
+<div class="aside">
+<a href="../">Blind test 2 ↗</a>
+<a href="../#frozen">All predictions ↗</a>
+<a href="../#rules">Six timing rules ↗</a>
+<a href="../../benchmarks/">Device results ↗</a>
+<a href="../../instructions/">Instruction timing ↗</a>
+<a href="../../window/">Read limits ↗</a>
+<a href="../../">Virtual B300 ↗</a>
+<a href="../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Experiment design</div>
+<h1>Which kernels should we time?</h1>
+<p>Six rules predict how long each of 1,134 kernel cases will take. Suppose one rule fits every reading within 3% plus 46 ns. We can identify it in at most two cases, and there is only one way to start. Time FP16 linear interpolation at 2,369 blocks.</p>
+<div class="badges"><span class="badge blue">6,804 frozen times</span><span class="badge teal">No fitted parameters</span><span class="badge purple">Lean checked</span><span class="badge orange">Conditional on the six rules</span></div>
+<div class="actions"><a class="primary" href="#try">Try the selector ↓</a><a href="#cost">Read the limits ↓</a><a href="../#frozen">Compare predictions ↗</a></div>
+</header>
+<div class="kpis">
+<a href="#try">Two adaptive cases<b class="blue">46 <i>ns extra</i></b><small>Choose the second after the first reading</small></a>
+<a href="#cost">Three fixed cases<b class="teal">54 <i>ns extra</i></b><small>Decide every case in advance</small></a>
+<a href="#limit">No guaranteed answer<b class="purple">67 <i>ns extra</i></b><small>Two rules can agree on every reading</small></a>
+</div>
+<p class="note">These limits measure how well the predictions separate. The B300 may reject every rule. We still plan to score all 1,134 cases. A case uses the median of 21 retained launches at a fixed block count.</p>
+<noscript><p class="warning">Enable JavaScript to select tests. The bounds and examples below are available without it.</p></noscript>
+<p class="warning" id="fault" role="alert" hidden></p>
+<section id="try">
+<h2>Choose the next measurement</h2>
+<p>Keep a rule if its prediction differs from the reading by at most 3% of that reading plus the extra allowance. Enter a positive whole number of nanoseconds, or use a simulated example. All input stays in this browser.</p>
+<div class="card" id="panel">
+<div class="controls first">
+<label>Test plan<select id="mode" disabled><option value="adaptive">Adaptive</option><option value="fixed">Fixed</option></select></label>
+<label class="stretch">Extra allowance <output for="margin" class="blue" id="slack">46 ns</output>
+<input type="range" id="margin" min="0" max="67" value="46" step="1" aria-label="Extra allowance in nanoseconds" disabled></label>
+<button id="undo" disabled>Undo reading</button><button id="reset" disabled>Start over</button>
+</div>
+<div class="presets" id="offsets" role="group" aria-label="Try an allowance"></div>
+<div id="strategy"></div>
+<div id="tracker" role="status" aria-live="polite">Loading the prediction table…</div>
+<div id="record"></div>
+<div id="next" hidden>
+<div class="plotarea">
+<div class="plotcell">
+<div class="legend"><span><i class="blue"></i>Allowed readings</span><span><i class="teal"></i>Prediction</span><span id="branchKey"><i class="purple"></i>Branch point</span></div>
+<div id="bands"></div>
+<p class="muted" id="desc"></p>
+</div>
+<div class="detail">
+<div class="kicker" id="step">Next case</div>
+<h3 id="case"></h3>
+<p id="dims"></p>
+<form id="reading" class="controls">
+<label>Median in ns<input type="number" id="ns" inputmode="numeric" required min="1" max="1000000000" step="1" placeholder="Enter a reading"></label>
+<button type="submit" class="primary">Use reading</button>
+</form>
+<div id="hint" role="status"></div>
+<a id="open" href="../#run">Simulate this case ↗</a>
+</div>
+</div>
+<div class="sim"><div class="muted">Try a prediction as a synthetic reading</div><div id="examples"></div></div>
+</div>
+<div id="unsure" hidden>
+<p>DS and S can explain the same sequence of measurements at this allowance. Pick any case to see one possible reading shared by both.</p>
+<div class="controls"><label>Check any of 1,134 cases<select id="joint"></select></label></div>
+<p id="counter"></p>
+</div>
+</div>
+<p class="muted">The plot shows integer readings that would keep each remaining rule. A simulated reading tests the logic only. A single survivor can still fail a different case. Changing the plan or allowance clears the readings.</p>
+<details><summary>What the six labels mean</summary>
+<p><strong>D</strong> uses two block distributors, two memory queues, a read delay and a sector limit. <strong>W</strong> changes admission to immediate starts. <strong>DC</strong> and <strong>DF</strong> change D by making every read miss or hit. <strong>DS</strong> and <strong>S</strong> use one peak HBM queue with distributor and immediate starts respectively. See <a href="../#rules">the timing assumptions</a>.</p>
+</details>
+</section>
+<section id="cost">
+<h2>How many cases are enough?</h2>
+<p>The two columns give the minimum worst-case number of timed cases. A fixed plan chooses the cases up front. An adaptive plan may choose the next case from the readings so far. Either can stop early.</p>
+<div class="scroll"><table><thead><tr><th>Extra allowance</th><th>Fixed</th><th>Adaptive</th><th>What changes</th></tr></thead><tbody id="bounds">
+<tr data-low="0" data-high="0"><th>0 ns</th><td>2</td><td>2</td><td>116 of 642,411 unordered pairs work</td></tr>
+<tr data-low="1" data-high="46"><th>1–46 ns</th><td>3</td><td>2</td><td>Only one first case works at 46 ns</td></tr>
+<tr data-low="47" data-high="54"><th>47–54 ns</th><td>3</td><td>3</td><td>One reply can leave a difficult triple</td></tr>
+<tr data-low="55" data-high="66"><th>55–66 ns</th><td>4</td><td>3</td><td>An adaptive third case suffices</td></tr>
+<tr data-low="67" data-high="67"><th>67 ns or more</th><td>Impossible</td><td>Impossible</td><td>DS and S can always overlap</td></tr>
+</tbody></table></div>
+<h3>The two-case plan at 46 ns</h3>
+<p>Run <a href="../?case=f16-lerp_tensor-2369#run">FP16 lerp_tensor at 2,369 blocks</a>. The two distributors with normal cache behavior and with forced hits both predict 1,778 ns. Both can explain readings of 1,682–1,880 ns. Other rules start above 2,000 ns.</p>
+<div class="two">
+<div class="card"><h3 class="blue">At most 2,000 ns</h3><p>If D and DF both survive, run <a href="../?case=bf16-copysign-21590#run">BF16 copysign at 21,590 blocks</a>. D predicts 17,324 ns, while DF predicts 10,114 ns.</p></div>
+<div class="card"><h3 class="teal">Above 2,000 ns</h3><p>If multiple rules survive, run <a href="../?case=f16-gelu_tanh_backward-1#run">FP16 GELU backward at one block</a>. DS and S predict 244 ns. DC predicts 583 ns. The first reading already separates DS from S.</p></div>
+</div>
+<p>At 47 ns, DS can explain a first reading as high as 2,691 ns and S can explain one as low as 2,690 ns. DC also accepts readings in the overlap. No second case separates that whole triple at this allowance.</p>
+</section>
+<section id="limit">
+<h2>Why more tests can stop helping</h2>
+<p>DS and S differ only in how blocks enter the machine. At 66 ns of extra allowance, just one case in this panel separates them. <a href="../?case=bf16-clamp_tensor-1185&amp;rule=DS#run">BF16 clamp_tensor at 1,185 blocks</a> has a 1,300 ns prediction under DS and 1,517 ns under S.</p>
+<div class="card" id="proofChart">
+<div class="legend"><span><i class="blue"></i>DS</span><span><i class="teal"></i>S</span><span>Possible readings near the boundary</span></div>
+<div id="intersection"></div>
+<p id="overlap"></p>
+</div>
+<p>At 67 ns, an adversary can assign a reading to <em>each</em> case that works for both rules. The same assignment defeats repeated tests, adaptive choices and even a complete scan. Actual measurements may land outside the overlap and still settle the question.</p>
+</section>
+<section id="logic">
+<h2>What Lean proved</h2>
+<p>Let <em>v</em> be the prediction in nanoseconds, <em>t</em> the reading and <em>e</em> the extra allowance. The scoring rule is inclusive. For a fixed prediction, the acceptable positive integers form one interval.</p>
+<div class="eq">100 × |v − t| ≤ 3 × t + 100 × e<br>max(1, ⌈100(v − e) / 103⌉) ≤ t ≤ ⌊100(v + e) / 97⌋</div>
+<ol>
+<li><b>One case always ties.</b> D equals either the forced-hit or the forced-miss time in every row. No single probe can identify all six rules.</li>
+<li><b>Fixed plans.</b> Each case leaves a set of indistinguishable pairs. The proof checks row properties that force a common pair in any two fixed cases at 1 ns, and any three at 55 ns.</li>
+<li><b>Adaptive plans.</b> At 47 ns every first case has a reading compatible with one of three triples. For each such triple every second case leaves a pair. At 46 ns exactly one starting row escapes this obstruction.</li>
+<li><b>Achievability.</b> Lean checks the named schedules against every pair of labels and every allowed integer reading. Increasing the allowance can only enlarge a rule’s interval.</li>
+</ol>
+<p>Lean starts with the 1,134 rows of predicted nanoseconds. The kit checks that these rows match the frozen simulator output. The count of 116 fixed pairs and the number of cases separating DS and S come from a separate enumeration. None of these results proves a physical scheduling rule.</p>
+</section>
+<section id="check">
+<h2>Reproduce the result</h2>
+<div class="downloads">
+<div><a href="../predictions.zip" download><b>Download the complete kit ↓</b></a><p>Includes the <a href="../Predictions.md">guide</a>, <a href="../summary/forecasts.csv">predictions</a>, <a href="../summary/choice.json">search results</a>, C++ simulator, JavaScript verifier and Lean sources.</p></div>
+<div><a href="../build/ForwardSharp.lean"><b>Read the sharp bounds ↗</b></a><p>Follow the <a href="../build/ForwardChoice.lean">interval arithmetic</a>, <a href="../build/ForwardLower.lean">lower bounds</a>, <a href="../build/ForwardMenu.lean">full menu</a> and <a href="../build/choices.mjs">browser decisions</a>.</p></div>
+</div>
+<pre><code>python3 -BSu recheck.py
+python3 -BSu recheck.py --cpp --node --lean</code></pre>
+<p class="muted">SHA-256 of predictions.zip</p><code class="hash">32d36c2b6aaff103cad8ecd5a1b5de3359a65d4495de22ad3fa280361f623a3a</code>
+</section>
+</main>
+</div>
+  <script defer src="../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/design/"></script>
+</body>
+</html>

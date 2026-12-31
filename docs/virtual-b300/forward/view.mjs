@@ -1,3 +1,4 @@
+import {frozen,browse,checkResult} from './forecast.mjs'
 import {config,check} from './build/step.mjs'
 const $=id=>document.getElementById(id)
 const put=(id,str)=>$(id).textContent=str
@@ -30,7 +31,7 @@ function edge(){
   show('impact',`The model adds <b class="purple">${num(extra)} HBM bytes</b> at ${num(n+1)} blocks. That equals ${(extra/7672320).toFixed(3)} µs of peak HBM service. The simulation above also accounts for overlap and queueing.`)
   ;[...$('edges').children].forEach((tr,i)=>tr.classList.toggle('focus',a===i+1))
 }
-let V,P,C,choices,worker,active
+let V,P,C,choices,worker,active,book,syncBrowser
 function choose(){
   const op=$('op').value,rule=$('rule').value,t=$('size').valueAsNumber
   const v=V[op],p=P[v.sig]
@@ -96,12 +97,13 @@ function timeline(){
 }
 function render(j,result){
   const {clock:z,front:g,trace}=result
+  const verdict=checkResult(book,j,z)
   check(trace.length===j.p.length&&z.exits===j.t,'incomplete simulation')
   active={j,result}
   put('tag',j.rule+' · predicted kernel time')
   put('duration',num(z.ns)+' ns')
   const data=[['Total cycles',num(z.ticks)],['Warp issues',num(z.issues)],['First block retires',num(z.first)],['Last warp staged',num(g.staged)],['Replacement blocks',num(z.refills)]]
-  show('receipt','<dl>'+data.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')+'</dl><p>Simulation only · 2,032 MHz</p>')
+  show('receipt','<dl>'+data.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')+'</dl><p>'+verdict+'</p>')
   put('counts',JSON.stringify({clock:z,admission:g,workload:j.item?.program||'custom',tracePath:j.v.fingerprint},null,2))
   $('seek').disabled=false
   $('seek').max=trace.length-1
@@ -121,7 +123,7 @@ function run(){
   halt()
   const j=choose()
   if(!j){empty('Enter a whole number between 1 and 32,768.');return}
-  quick(j);empty('Simulating '+num(j.p.length*4*j.t)+' warp issues locally…')
+  syncBrowser(j.op);quick(j);empty('Simulating '+num(j.p.length*4*j.t)+' warp issues locally…')
   $('go').disabled=true;$('cancel').hidden=false;$('controls').setAttribute('aria-busy','true')
   const task=new Worker(new URL('worker.mjs',import.meta.url),{type:'module'})
   worker=task
@@ -134,7 +136,7 @@ function run(){
     if(task!==worker)return
     if(e.data.message){fail(e.data);return}
     halt()
-    try{render(j,e.data)}catch(err){empty(err.message);throw err}
+    try{render(j,e.data)}catch(err){empty(err.message);failure(err);throw err}
   }
   task.postMessage({input:{path:j.p.path,cap:j.v.cap,tiles:j.t,arity:j.v.arity},mode:j.rule})
 }
@@ -151,6 +153,7 @@ function table(){
 }
 async function setup(){
   edge()
+  const forecasts=frozen()
   ;[V,P,C]=await Promise.all(['variants','descriptors','cases'].map(input))
   const names=Object.keys(V)
   check(names.length===81&&Object.keys(C).length===1134,'panel size')
@@ -159,7 +162,17 @@ async function setup(){
   for(const list of Object.values(choices)){check(list.length===14,'size count');list.sort((a,b)=>a.tiles-b.tiles)}
   for(const k of names)$('op').add(new Option(kind(V[k])+' · '+V[k].name,k))
   for(const [k,v]of Object.entries(labels))$('rule').add(new Option(v,k))
-  $('op').value='bf16-gelu_tanh_backward'
+  book=await forecasts
+  check(Object.values(C).every(c=>book.get(c.op+'-'+c.tiles)?.program===c.program),'Workload mismatch.')
+  const url=new URLSearchParams(location.search)
+  const chosen=book.get(url.get('case'))
+  $('op').value=chosen?.op||'bf16-gelu_tanh_backward'
+  if(chosen)$('size').value=chosen.tiles
+  if(Object.hasOwn(labels,url.get('rule')))$('rule').value=url.get('rule')
+  syncBrowser=browse(book,$('op').value,(x,k)=>{
+    $('op').value=x.op;$('size').value=x.tiles;$('rule').value=k
+    $('run').scrollIntoView();run()
+  })
   for(const k of ['op','rule','go'])$(k).disabled=false
   $('controls').onsubmit=e=>{e.preventDefault();run()}
   $('op').onchange=$('rule').onchange=run
