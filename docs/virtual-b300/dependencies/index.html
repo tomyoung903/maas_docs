@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · When is a register safe to read?</title>
+<meta name="description" content="Change instruction delays and check all 5,737 potential register dependencies in 116 PyTorch programs. Explore a Lean proof and the schedules that miss by a single tick.">
+<link rel="icon" type="image/svg+xml" href="../mark.svg">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="read.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#try">Skip to the timing controls</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Register reads</a>
+<a href="#try">Test a delay</a>
+<a href="#inspect">Inspect a read</a>
+<a href="#region">Five conditions</a>
+<a href="#general">General proof</a>
+<a href="#records">Program coverage</a>
+<a href="#limits">Hardware limits</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../instructions/">Instruction timing ↗</a>
+<a href="../vectors/">Vector operators ↗</a>
+<a href="../forward/">Blind test 2 ↗</a>
+<a href="../benchmarks/">Measurements ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Register dependencies</div>
+<h1>When is a register safe to read?</h1>
+<p>An instruction produces a value. A second instruction needs it. Does the simulator have to check that dependency explicitly, or do the compiled waits already guarantee the right order? For six result classes across 116 programs, five conditions answer the question exactly.</p>
+<div class="badges"><span class="badge teal">Lean checked</span><span class="badge blue">No fitted timings</span><span class="badge purple">Necessary and sufficient</span><span class="badge orange">Conditional on the model</span></div>
+<div class="actions"><a class="primary" href="#try">Try a one-tick change ↓</a><a href="#general">See the general theorem ↓</a><a href="dependencies.zip" download>Download proof kit ↗</a></div>
+</header>
+<div class="kpis" aria-label="Certificate summary">
+<a href="#records"><b>15,692</b>instruction positions<small>35 earlier + 81 forward symbols</small></a>
+<a href="#inspect"><b class="teal">5,737</b>possible register reads<small>Includes 96 conservative cases</small></a>
+<a href="#general"><b class="purple">7</b>reads protected by a later writer<small>4 exponential · 3 reciprocal</small></a>
+</div>
+<section id="try">
+<h2>Change the delay by one tick</h2>
+<p>A <b>ceiling</b> limits the time from issue to a usable result. A <b>decrease</b> limits how much slower one result may be than any later result of the same class. A decrease of zero allows constant or increasing delays. Leave a field blank for no limit.</p>
+<div class="card controls-box">
+<div class="controls" id="examples" aria-label="Example timing assumptions">
+<button data-try="limit" disabled>Sharp limits</button>
+<button data-try="rc" disabled>Reciprocal +1</button>
+<button data-try="ex" disabled>EX2 +1</button>
+<button data-try="ff" disabled>FFMA +1</button>
+<button data-try="bf" disabled>BF16 +1</button>
+<button data-try="fp" disabled>FP16 +1</button>
+<button data-try="pipe" disabled>Pipe hypothesis</button>
+<button data-try="clear" disabled>No limits</button>
+</div>
+<div class="fields">
+<div><label for="cap1">FFMA ceiling</label><input id="cap1" type="number" min="0" max="9999" step="1" value="4" placeholder="∞" disabled><span id="r1"></span></div>
+<div><label for="cap2">BF16 pack ceiling</label><input id="cap2" type="number" min="0" max="9999" step="1" value="4" placeholder="∞" disabled><span id="r2"></span></div>
+<div><label for="cap3">FP16 pack ceiling</label><input id="cap3" type="number" min="0" max="9999" step="1" value="4" placeholder="∞" disabled><span id="r3"></span></div>
+<div class="combo"><div><label for="cap4">EX2 ceiling</label><input id="cap4" type="number" min="0" max="9999" step="1" placeholder="∞" disabled></div><div><label for="drop4">EX2 decrease</label><input id="drop4" type="number" min="0" max="9999" step="1" value="22" placeholder="∞" disabled></div><span id="r4"></span></div>
+<div class="combo"><div><label for="cap5">RCP ceiling</label><input id="cap5" type="number" min="0" max="9999" step="1" placeholder="∞" disabled></div><div><label for="drop5">RCP decrease</label><input id="drop5" type="number" min="0" max="9999" step="1" value="10" placeholder="∞" disabled></div><span id="r5"></span></div>
+</div>
+<div class="readout" role="status" aria-live="polite"><b id="verdict">Reading the certificates…</b><span id="message"></span></div>
+<div id="track" aria-hidden="true"></div>
+<div class="legend" id="tally"></div>
+<div class="controls" id="failure" hidden><button id="first">Inspect a failing read ↓</button><button id="more">Next failure</button><span class="muted" id="position"></span></div>
+</div>
+<p class="muted">All fields use integer model ticks. The browser accepts 0 through 9,999 or a blank. RCP means reciprocal. Inverse square root needs no bound in this panel. The counts assign each read to its own wait first, then its minimum gap, then a later wait.</p>
+</section>
+<section id="inspect">
+<h2>Follow the value from write to read</h2>
+<p>Try <button class="word" data-try="rc" disabled>Reciprocal +1</button>. The earlier reciprocal can then take 28 ticks while a later one takes 17. The later wait succeeds and the first value is still one tick late. Try a ceiling of 27 to remove that possibility.</p>
+<div class="card inspect">
+<div class="controls">
+<label>Program<select id="program" disabled></select></label>
+<label>Register dependency<select id="edge" disabled></select></label>
+<button id="prev" aria-label="Previous dependency" disabled>←</button><button id="next" aria-label="Next dependency" disabled>→</button>
+</div>
+<div class="muted" id="recordMeta"></div>
+<div id="shown">
+<div id="edgeVerdict"></div>
+<div id="timeline" role="img" aria-label="Minimum timing gaps"></div>
+<div class="legend"><span><i class="blue"></i>Required issue gaps</span><span><i class="purple"></i>Writer to wait</span><span><i class="orange"></i>Late result</span></div>
+<p id="logic"></p>
+<div id="watch"></div>
+<details id="exhibit"><summary>Inspect the constructed schedule</summary>
+<p>Every delay, gap and gate has been checked in this schedule. Times start at instruction 0. The selected consumer issues one tick early. The schedule may expose other early reads.</p>
+<div class="scroll"><table><thead><tr><th>Index</th><th>Result class</th><th>Issue</th><th>Delay</th><th>Ready</th><th>Write</th><th>Waits</th></tr></thead><tbody id="clock"></tbody></table></div>
+<button id="save">Download schedule JSON</button>
+</details>
+</div>
+</div>
+<p>Each index is a position in one warp’s instruction sequence. A gate from writer <i>s</i> to wait <i>u</i> prevents the wait from starting before the result is ready. The writer can protect an earlier operation even when it writes a different register.</p>
+</section>
+<section id="region">
+<h2>Five conditions are enough, and each matters</h2>
+<p>Keep all five rows true to cover every listed dependency under every permitted delay assignment. Within each of the last two rows, either bound suffices. The right column shows constructed delays that violate just that row, with every other class allowed to take zero ticks.</p>
+<div class="scroll"><table id="conditions">
+<thead><tr><th>Result class</th><th>Required bounds in ticks</th><th>Read that fails</th><th>Delays</th></tr></thead>
+<tbody>
+<tr><th>FFMA</th><td>Ceiling ≤ 4</td><td><button data-try="ff" disabled>f16-exp · 22 → 26</button></td><td>5</td></tr>
+<tr><th>BF16 pack</th><td>Ceiling ≤ 4</td><td><button data-try="bf" disabled>bf16-angle · 30 → 32</button></td><td>5</td></tr>
+<tr><th>FP16 pack</th><td>Ceiling ≤ 4</td><td><button data-try="fp" disabled>f16-clamp_min · 62 → 63</button></td><td>5</td></tr>
+<tr><th>EX2</th><td>Ceiling ≤ 40 or decrease ≤ 22</td><td><button data-try="ex" disabled>bf16-exp · 62 → 88</button></td><td>41 then 18</td></tr>
+<tr><th>Reciprocal</th><td>Ceiling ≤ 27 or decrease ≤ 10</td><td><button data-try="rc" disabled>f16-atanh · 193 → 215</button></td><td>28 then 17</td></tr>
+</tbody>
+</table></div>
+<p>All 145 inverse square root reads already wait for their own writer. This is why the table has only five rows. A particular execution can still be safe outside the table if some other stall delays the read.</p>
+<div class="note"><b>What this lets the simulator skip</b><p>All <a href="../instructions/#models">eight instruction hypotheses</a> use fixed delays per class and result delays of at most four ticks for FFMA and both packed conversions. They can omit the extra register checks for these six classes on this panel. They still have to model every encoded wait and issue gap.</p></div>
+</section>
+<section id="general">
+<h2>A complete test for any ordered stream</h2>
+<p>Let <b>P[k]</b> be the sum of minimum gaps before instruction <i>k</i>. The stream can have any finite length and any forward gates. Delays are nonnegative integer ticks. The issue clock must honor all minimum gaps and every gate. It may contain arbitrary extra stalls.</p>
+<p>A result produced at <i>i</i> is guaranteed ready at <i>j</i> exactly when at least one of these conditions holds.</p>
+<ol>
+<li><b>Own wait.</b> A gate from <i>i</i> ends at or before <i>j</i>.</li>
+<li><b>Enough time.</b> The class ceiling fits in <code>P[j] − P[i]</code>.</li>
+<li><b>Later wait.</b> A same-class writer at <i>s</i> has a gate to <i>u</i>, with <code>i &lt; s &lt; u ≤ j</code>. The permitted decrease fits in the margin below.</li>
+</ol>
+<div class="eq"><b>Margin</b> = <span class="blue">P[s] − P[i]</span> + <span class="blue">P[j] − P[u]</span></div>
+<p>The first gap gives the earlier instruction a head start. The second gives its result more time after the later wait. Together they cover the largest allowed decrease in delay.</p>
+<h3>Why there is no fourth case</h3>
+<p>If all three tests fail, set the producer delay to <code>D = P[j] − P[i] + 1</code>. Give later members of its class delay <code>max(0, D − decrease)</code>, using zero for an unlimited decrease. Give every other instruction zero delay.</p>
+<p>Issue at the minimum gaps through <i>j</i>. Every earlier gate fits, because each possible later writer has too little margin to force a longer wait. Add D ticks to each subsequent gap to keep all later gates legal. The read at <i>j</i> is exactly one tick early. <a href="GateLaw.lean">GateLaw.complete</a> proves both directions, including this construction.</p>
+</section>
+<section id="records">
+<h2>What the checker covers</h2>
+<div class="scroll"><table>
+<thead><tr><th>Class</th><th>Predicate-aware</th><th>Conservative</th><th>Own wait</th><th>Later wait</th></tr></thead>
+<tbody>
+<tr><th>FFMA</th><td>4,620</td><td>4,658</td><td>0</td><td>0</td></tr>
+<tr><th>BF16 pack</th><td>231</td><td>247</td><td>0</td><td>0</td></tr>
+<tr><th>FP16 pack</th><td>312</td><td>332</td><td>0</td><td>0</td></tr>
+<tr><th>EX2</th><td>195</td><td>217</td><td>213</td><td>4</td></tr>
+<tr><th>Reciprocal</th><td>138</td><td>138</td><td>135</td><td>3</td></tr>
+<tr><th>Inverse square root</th><td>145</td><td>145</td><td>145</td><td>0</td></tr>
+<tr><th>Total</th><td>5,641</td><td>5,737</td><td>493</td><td>7</td></tr>
+</tbody></table></div>
+<p>Two scans, one forward and one backward, agree on the first set. The second set lets every conditional write keep the register’s old value independently. This admits 96 additional reads, some of which may be impossible on correlated predicates. Lean proves that the checker includes every read in the broader relation.</p>
+<p>All counts use each symbol once. The <a href="../vectors/">35 earlier</a> and <a href="../forward/">81 forward</a> symbols share 104 distinct timing descriptors. Eleven symbols have no read in the six classes. The inputs cover complete tiles in the selected PyTorch 2.14.0+cu132 vector paths.</p>
+</section>
+<section id="limits">
+<h2>Where the hardware question begins</h2>
+<div class="warning"><b>These are exact limits inside a model.</b> The five conditions do not establish B300 latencies. The example where a producer takes 28 ticks is a mathematical witness. No chip reading went into it.</div>
+<p>The checker assumes an ordered full-tile path, a positive gap at every step and waits that retain the maximum completion time of all earlier writers with that identifier. It applies the control fields even at predicated steps. A conditional instruction that removes a required wait would change the problem.</p>
+<p>The proof starts at the decoded fields. Binary extraction, other instruction classes, memory aliasing, resource arbitration, progress and runtime remain separate questions. A real scheduler may require additional stalls that remove a witness. <a href="../instructions/#measure">The physical tests</a> can reject particular timing rules under stated clock assumptions.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the result</h2>
+<div class="downloads">
+<div><a href="dependencies.zip" download>CPU proof kit ↗</a><p>48 files · 242 KiB. Includes the reduced traces, checks and 36 Lean modules.</p></div>
+<div><a href="GateDecision.lean">Complete panel theorem ↗</a><p>Read the <a href="GateLaw.lean">general proof</a> and the <a href="README.md">data format and assumptions</a>.</p></div>
+<div><a href="read.mjs">Browser checker ↗</a><p>Inspect <a href="records.bin" download>gzip-compressed JSON</a>, <a href="check.mjs">Node checks</a> or the <a href="manifest.json">kit manifest</a>.</p></div>
+</div>
+<pre><code>python3 -BSu read_recheck.py
+python3 -BSu read_recheck.py --lean</code></pre>
+<p>The first command uses Python 3.12 and its standard library. It regenerates 28 certificate modules, rejects 15 corruptions and compares 55,872 decisions against enumeration of 304,528 delay assignments across 1,152 small cases. The second command adds a clean Lean 4.37.1 rebuild. The public kit begins with reduced records and omits the original binary and raw disassembly.</p>
+<p class="muted">Archive SHA-256<code class="hash">a309414062883c4d7873dd78ade174c181431903c48029870ee9a918b041333a</code></p>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/dependencies/"></script>
+</body>
+</html>
