@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Does a 4-byte store move 64 bytes?</title>
+<meta name="description" content="Follow a B300 warp as it fills 32-byte sectors. Check traffic limits against 20,102 vLLM timings and inspect a preregistered experiment with one binary.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="writes.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#warp">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Partial writes</a>
+<a href="#warp">Follow one warp</a>
+<a href="#device">Timing test</a>
+<a href="#archive">Measured vLLM calls</a>
+<a href="#assumptions">What this proves</a>
+<a href="#recheck">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../routes/">Run MLA decode ↗</a>
+<a href="../history/">Buffer reuse ↗</a>
+<a href="../landing/">Shared memory ↗</a>
+<a href="../feed/">Tensor memory ↗</a>
+<a href="../benchmarks/">Held-out tests ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Memory traffic</div>
+<h1>Does a 4-byte store move 64 bytes?</h1>
+<p>A vLLM attention kernel updates one word at a time in each 32-byte sector. If each update required a full read and a full write, the chip would move 16 times the output size. The existing timings leave room for all that traffic. A separate test isolates the stores.</p>
+<div class="actions"><a class="primary" href="#warp">Step through the stores</a><a href="#archive">Inspect the timings</a><a download href="scatter.zip">Get the experiment ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#warp">Output per warp<b class="teal">8 <i>KiB</i></b><small>Same 2,048 words in all eight patterns</small></a>
+<a href="#device">Two-transfer threshold<b class="orange">535.847 <i>µs</i></b><small>256 MiB test · prediction only</small></a>
+<a href="#archive">vLLM trials below their limit<b>0 <i>of 20,102</i></b><small>Two transfers at 8 TB/s</small></a>
+</div>
+<noscript><p class="warning">The interactive diagrams require JavaScript. Download the two packages below to run the checks on a CPU.</p></noscript>
+<p id="status" class="muted" role="status">Verifying inputs and reconstructing the word addresses…</p>
+<section id="warp">
+<div class="heading"><h2>What does one warp write?</h2><button id="start">Reset example</button></div>
+<p>Each store instruction writes 32 words, one per lane. At stride eight the lanes touch 32 sectors. At stride one they fill four sectors. Change the order to move the next update farther away while keeping the output and the machine code fixed.</p>
+<div class="card">
+<div class="controls">
+<label>Stride in words<select id="stride"><option value="8">8 · one word per sector</option><option value="4">4 · two words</option><option value="2">2 · four words</option><option value="1">1 · eight words</option></select></label>
+<label>Order<select id="order"><option value="0">Adjacent</option><option value="1">Interleaved</option></select></label>
+<label class="step">Store <output id="counter" for="store">4 of 64</output><input id="store" type="range" min="1" max="64" step="1" value="4"></label>
+<div class="navpair"><button id="prev" aria-label="Previous store">←</button><button id="next" aria-label="Next store">→</button></div>
+</div>
+<div class="diagram">
+<div class="heading"><strong>One warp · 256 sectors</strong><span id="touched"></span></div>
+<div id="matrix" role="img" aria-label="Sector coverage over the warp’s output"></div>
+<div class="key"><span><i class="outline"></i>Current store</span><span><i class="ink"></i>Words written</span><span><i class="solid"></i>Full sector</span><span id="coverage"></span></div>
+</div>
+<div class="heading"><strong id="whichSector">First sector in this store</strong><span class="muted">Store number for each 4-byte word</span></div>
+<div id="words" aria-live="polite"></div>
+<div class="heading noteLine"><span id="gap"></span><div class="navpair"><button id="visit">Next visit</button><button id="transpose">Switch order</button></div></div>
+<p class="muted">The grid follows the order of the 64 store instructions in the disassembly. It shows which words have been issued. Cache arrival times and HBM requests remain unknown. The order switch keeps the current word addresses fixed.</p>
+</div>
+</section>
+
+<section id="device">
+<h2>How fast would be too fast?</h2>
+<p>At stride eight, a 256 MiB output contains 67,108,864 partial updates. Charging 64 bytes each requires 4 GiB of service. At 8 TB/s the shortest allowed interval is 536,871 ns after rounding up. Subtract 1,024 ns of timing allowance to get <strong>535,847 ns</strong>.</p>
+<div class="card">
+<div class="heading"><strong>Isolated store test</strong><span class="badge orange">Awaiting device timings</span></div>
+<div class="controls options">
+<label>Output in MiB<select id="mib"><option>8</option><option>32</option><option>96</option><option>160</option><option selected>256</option><option>512</option></select></label>
+<label>HBM cap<select id="cap"><option value="8000">8 TB/s</option><option value="10000">10 TB/s</option></select></label>
+<label>Allowance<select id="slack"><option value="0">0 ns</option><option selected value="1024">1,024 ns</option><option value="2048">2,048 ns</option><option value="4096">4,096 ns</option></select></label>
+<label>Interval<select id="dur"><option value="1">One launch</option><option value="2">Pair</option></select></label>
+<label>Hypothetical time in ns<input type="number" id="custom" min="0" max="999999999" step="1" placeholder="Optional"></label>
+</div>
+<p id="required"></p>
+<div id="bars"></div>
+<div class="heading"><span id="diagnosis" role="status"></span><button id="boundary">Try 1 ns below the limit</button></div>
+<p class="muted">The stride comes from the warp above. The memory caps are assumptions. The bars show required elapsed time after allowance. They exclude every unrelated cost.</p>
+</div>
+<p>The primary test uses the first launch after touching a separate 384 MiB array. Pressure does not guarantee a cold cache. Each board must have all 24 first launches in <em>each</em> order below the threshold for the headline rejection. A tie passes. Second calls and the interval around each pair provide additional checks.</p>
+<details><summary>How the eight patterns use one binary</summary>
+<p>The 256 threads per block use the same compiled <code>sm_103a</code> program. The launch supplies two arrays of offsets and one lane stride. A warp runs 407 instructions through exit, including 64 stores. For each output size, three permuted Latin squares balance each pattern across the eight positions. Each pair writes complementary values so both launches change every word under the program semantics.</p>
+<p>We check each graph individually before and after sampling, plus every timed pair’s final output. The intermediate result in a timed pair has no intervening reader. The sealed run requires 1,152 pairs and 62,478,352,384 output word comparisons per board. A C++ recurrence checked every byte of the CPU reference before any device timing.</p>
+</details>
+</section>
+
+<section id="archive">
+<div class="heading"><h2>What do the real vLLM calls exclude?</h2><button id="original">Restore primary test</button></div>
+<p>All 64 instruction templates for vLLM CUTLASS MLA contain the same output pattern. Each replica issues 1,024 stores across its warps. Each store updates 32 distinct sectors. Eight updates from the same warp cover every word in each sector. The comparison below ignores input traffic and arithmetic so the writes get as much time as possible.</p>
+<div class="card">
+<div class="controls">
+<label>Transfers per update<select id="cost"><option value="1">1 · one sector</option><option value="2" selected>2 · read and write</option><option value="3">3 · exploratory</option></select></label>
+<label>Aggregate cap<select id="rate"><option value="8000000">8 TB/s</option><option value="7672320">7.67232 TB/s</option><option value="10000000">10 TB/s</option></select></label>
+<label>Earliest issue<select id="release"><option value="none">Start of call</option><option value="single">One tick per instruction</option><option value="stall">Include stall fields</option></select></label>
+<label>Allowance<select id="extra"><option value="0">0 ns</option><option value="128">128 ns</option><option value="1024">1,024 ns</option></select></label>
+</div>
+<p class="note" id="aggregate" role="status"></p>
+<div class="scroll"><table><thead><tr><th>Sample</th><th>Groups</th><th>All times too short</th><th>Individual times too short</th></tr></thead><tbody id="counts"></tbody></table></div>
+<div class="controls">
+<label>Experiment<select id="part"></select></label>
+<label class="choice">Batch × sequence length · board<select id="record"></select></label>
+<button id="tight">Smallest margin</button>
+</div>
+<div id="compare"></div>
+<div class="heading"><span id="trial"></span><button id="triple">Try three transfers</button></div>
+<details><summary>See every time for this group</summary><p id="samples"></p></details>
+</div>
+<p>With two transfers, even the fastest of the 20,102 observations leaves sufficient time under the primary assumptions. With <strong>three</strong>, all times in 56 of 882 groups would be too short, and 1,195 individual times would be too short across the full set. We examined three transfers after seeing the original results. It is a sensitivity check.</p>
+<p>Each group has 21, 24 or 31 timings. The archive contains 202 inputs. First and repeat launches use 90 inputs on each of two boards. The <a href="../history/">buffer-reuse test</a> has 20 inputs, two boards and eight histories. An input may occur more than once. All groups come from one kernel family.</p>
+<details><summary>How instruction timing can tighten the limit</summary>
+<p>Choose a tick and count all updates that cannot have issued earlier. Only the remaining time can pay for them. Repeat this calculation at every candidate tick and keep the most restrictive bound. One setting requires at least one tick between instructions of a warp. Another takes the larger of one and the instruction stall field. Both allow the fastest branch and use a 2,032 MHz clock. Neither timing assumption is required for the primary result.</p>
+</details>
+</section>
+
+<section id="assumptions">
+<h2>What would a rejection prove?</h2>
+<p>If the measured time is too short, at least one premise fails. The model may count too many transfers, the bytes may leave after the measured interval, or the assumed rate or error budget may be wrong. Timing alone cannot distinguish these cases.</p>
+<div class="two">
+<div class="card"><h3>Checked in Lean</h3><p>Address coverage, disjoint writes, sector membership, order spacing, the service inequality and the arithmetic of the rejection thresholds. The vLLM sample files also prove counts from the supplied timing lists.</p></div>
+<div class="card"><h3>Still open on hardware</h3><p>When stores merge, whether a sector stays resident, how ECC affects the resulting requests and when writes reach HBM. The proofs rely on the extracted programs and measured intervals.</p></div>
+</div>
+<p><a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/#l2-cache">NVIDIA’s profiling guide</a> describes extra DRAM loads when ECC is on and L2 receives a partial update. It does not say each warp instruction arrives as a separate L2 request. The <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#cache-operators">PTX manual</a> describes write-back as the default store policy. The <a href="https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__EVENT.html">CUDA event API</a> gives roughly 0.5 µs resolution. The chosen allowance is an assumption.</p>
+<p>The 8 TB/s test rate exceeds the 7.7 TB/s HGX B300 figure in the <a href="https://resources.nvidia.com/en-us-blackwell-architecture/blackwell-ultra-datasheet?lx=AJq6FY">Blackwell Ultra data sheet</a>. The 23 TB/s L2 comparison uses one 32-bit probe from <a href="https://arxiv.org/pdf/2612.19167#page=9">Table 3 of an independent study</a>. Different access patterns may give different rates.</p>
+</section>
+
+<section id="recheck">
+<h2>Reproduce both experiments</h2>
+<div class="downloads">
+<div><a download href="scatter.zip"><b>Isolated stores · 38 kB ↓</b></a><p>Sealed before measurement. Run <code>python3 -BSu scatter_verify.py</code>. Add <code>--words --lean</code> for the C++ payload check and the Lean proofs.</p><p><a href="SCATTER.md">Protocol</a> · <a href="Scatter.lean">Address proof</a> · <a href="ScatterScores.lean">Limits</a> · <a href="forecast.json">Predictions</a></p><code class="hash">5b9363136dca1501761d65a999e448affbd1d03165bccbab99b826074f73d605</code></div>
+<div><a download href="writes.zip"><b>vLLM evidence · 6.5 MB ↓</b></a><p>Run <code>python3 -BSu recheck.py</code>. Add <code>--lean --python --paths</code> to replay both instruction readers and the numerical proofs.</p><p><a href="README.md">Instructions</a> · <a href="PartialCut.lean">Traffic proof</a> · <a href="StoreEvidence.lean">Sample proof</a> · <a href="groups.json">Timings</a></p><code class="hash">64a2b81080b0cef10dddf31b75759743a6deefae5f6533633c0dd736c8fb990b</code></div>
+</div>
+<p class="muted">The strings above are SHA-256 digests of the ZIP files. Use Python 3.12 and Lean 4.37.1. The CPU checks require no GPU access. <a href="logic.mjs">Browser calculation</a> · <a href="cuts.json">Earliest issue data</a> · <a href="counts.json">Reference counts</a> · <a href="seal.json">Pre-measurement seal</a></p>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/writes/"></script>
+</body>
+</html>
