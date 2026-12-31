@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="archive.css">
 <script type="module" src="archive.mjs"></script>
+<script type="module" src="traffic.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#explore">Skip to simulator</a>
@@ -21,6 +22,7 @@
 <a href="#explore">Run a program</a>
 <a href="#gap">Identical programs</a>
 <a href="#intervention">Retest SiLU</a>
+<a href="#traffic">Count the work</a>
 <a href="#scatter">Errors by operation</a>
 <a href="#coverage">What was simulated</a>
 <a href="#proof">Lean checks</a>
@@ -119,6 +121,24 @@
 <p>Across 60 rounds, every condition appears once in every position. Within rounds every ordered pair of different conditions occurs once as consecutive trials. We compare the argument bytes for the captured launches, report equality only and check the complete outputs. The four candidate variables give 16 combinations. For each combination, Lean can check the smallest worst-case error forced by treating inputs with the same visible variables as equivalent.</p>
 <div class="actions"><a href="silu-predictions.zip" download>Download the predictions and experiment ↓</a><code>python3 -BSu silu_verify.py --synthetic --lean</code></div>
 <p class="muted">We chose SiLU because the earlier timings disagreed. The prospective part is the new timing comparison. The preview uses synthetic values to test the proof generator. <a href="../memory/#histories">See the related 44-operator experiment ↗</a></p>
+</section>
+<section id="traffic">
+<h2>Does the simulator count the right work?</h2>
+<p>Even a good timing prediction can hide two errors. Too few instructions at too many cycles each might give the right total. We can test the first half of that calculation directly. These 38 predictions come from the archived programs at 2,048 tokens and width 4,096.</p>
+<div class="card">
+<h3>Recount the virtual instructions</h3>
+<div class="controls"><label>Operator<select id="loadcase" style="max-width:min(73vw,380px)" disabled><option>Reading programs…</option></select></label><a id="workjump" href="#explore" hidden>Run the timing model ↗</a></div>
+<p class="muted">Each row describes one path taken by a warp. Multiply each column by the number of warps on that path. A sector is 32 bytes.</p>
+<div class="scroll"><table><thead><tr><th>Path</th><th>Warps</th><th>Instructions</th><th>Load sectors</th><th>Copy sectors</th><th>Store sectors</th></tr></thead><tbody id="workrows"></tbody></table></div>
+<p id="worksummary" aria-live="polite"></p>
+<p class="muted" id="workcheck" role="status">Checking program hashes and counting work…</p>
+</div>
+<p>Across one replay of each program, the simulator predicts <b>122,368 blocks</b> and <b>273,892,864 warp instructions</b>. Lean checks these totals per program from the supplied paths and proves that reordering a fixed list of events preserves the sum. It cannot tell us whether the GPU takes those paths.</p>
+<details open><summary>What would count as a match on hardware?</summary>
+<p>For each program we predict four counters. The grid gives the block count. The paths give the warp instructions, global load sectors including copies, and global store sectors. Whether the hardware actually charges copies to this load counter is an open question.</p>
+<p>Each test runs the kernel after one of two histories. Both include one previous call and a separate 128 MiB read and 128 MiB write. Only their order changes. We require all four counts to match in all six replays, three per history. We also record L2 read misses and DRAM reads and writes separately. These are <b>predictions awaiting counters</b>. The experiment does not fit a timing parameter.</p>
+<p class="muted">The three matrix programs use a different representation and are outside this test. Read the <a href="https://docs.nvidia.com/cupti/13.0.0/api/group__CUPTI__RANGE__PROFILER__API.html">CUPTI range profiler reference</a> and the <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#metrics-decoder">NVIDIA metric definitions</a>.</p></details>
+<div class="actions"><a href="traffic-predictions.zip" download>Predictions, experiment and Lean checks ↓</a><code>python3 -BSu range_verify.py --lean</code></div>
 </section>
 <section id="scatter">
 <h2>Errors by operation</h2>
