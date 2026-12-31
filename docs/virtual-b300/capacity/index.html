@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d1117">
 <title>Virtual B300 · How many blocks fit on one SM?</title>
-<meta name="description" content="Change block resources, inspect a one-byte shared-memory boundary and try the shortest exact tests of 972 block capacity rules. Includes 442 B300 launches and executable Lean proofs.">
+<meta name="description" content="Change block resources, inspect a one-byte shared-memory boundary and try the shortest exact tests of 972 block capacity rules. Includes 884 B300 launches and executable Lean proofs.">
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="capacity.css">
@@ -27,14 +27,14 @@
 <a href="#software">CUDA comparison</a>
 <a href="#evidence">B300 tests</a>
 <a href="#reproduce">Reproduce</a>
-<div class="aside"><a href="../archive/">Run a kernel ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../benchmarks/">Kernel timings ↗</a><a href="../#rules">Step rule ↗</a></div>
+<div class="aside"><a href="../progress/">Dispatch delays ↗</a><a href="../archive/">Run a kernel ↗</a><a href="../scheduling/">Block placement ↗</a><a href="../benchmarks/">Kernel timings ↗</a><a href="../#rules">Step rule ↗</a></div>
 </nav>
 <main>
 <header class="hero" id="overview">
 <div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Block admission</div>
 <h1>Virtual B300 <span>·</span> How many blocks fit on one SM?</h1>
 <p>Give each block 64 threads, 22 registers per thread and two named barriers. With 6,272 bytes of shared storage per block, the model admits 32 blocks on one streaming multiprocessor. Request one more byte and only 31 fit.</p>
-<div class="badges"><a href="#evidence" class="badge teal">442 physical launches</a><span class="badge blue">6,086 archived descriptors</span><span class="badge purple">Lean 4.37.1</span></div>
+<div class="badges"><a href="#evidence" class="badge teal">884 physical launches</a><span class="badge blue">6,086 archived descriptors</span><span class="badge purple">Lean 4.37.1</span></div>
 </header>
 <p class="note"><strong>Scope.</strong> The proofs give the maximum number of identical blocks that fit under the stated resource limits. Placement, concurrent execution and elapsed time require further rules. No measured kernel duration enters this calculation.</p>
 <div id="loading" role="status">Checking all 972 candidate rules and the archived resource counts…</div>
@@ -121,8 +121,9 @@
 </section>
 <section id="overlap">
 <h2>One overlap leaves 90 possibilities</h2>
-<p>In the <a href="#evidence">first confirmation test</a> we saw 32 blocks overlap on a single SM on B300 B. Each needs two warps, 22 registers per thread, 6,272 shared bytes and two named barriers. The witness rules out <b>882 of 972</b> laws. All 90 survivors are at least as permissive as rule 967 for every legal query. No additional true lower bound on the proposed rule can remove any of them.</p>
+<p>In the <a href="#evidence">first confirmation test</a> we saw 32 blocks overlap on one SM on each B300. Each needs two warps, 22 registers per thread, 6,272 shared bytes and two named barriers. The witness rules out <b>882 of 972</b> laws. All 90 survivors are at least as permissive as rule 967 for every legal query. No additional true lower bound on the proposed rule can remove any of them.</p>
 <p class="warning"><strong>Why that matters.</strong> If the hardware ever supplies a valid witness above the predicted capacity, it refutes the proposed rule. Seeing fewer blocks can be consistent with many larger capacities. Distinguishing them requires evidence that establishes an upper bound.</p>
+<p><a href="../progress/">Try a maximum wait for dispatch.</a> Across the combined records, a bound between 16,128 and 17,215 global timer units would leave just one rule. Move the bound by one unit at either edge to see which launch changes the answer. This is a conditional result. We have no physical guarantee of the bound.</p>
 </section>
 <section id="limits-needed">
 <h2>Which three upper bounds are missing?</h2>
@@ -153,9 +154,9 @@
 <p>The formula also matched the driver’s <a href="https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__OCCUPANCY.html">active blocks per SM query</a> across 6,086 archived launch descriptors. The 697 clustered descriptors still use a single-block query here. Cluster placement is a separate test.</p>
 </section>
 <section id="evidence">
-<h2>Inspect 442 B300 launches</h2>
-<p id="hardware-status">All <b>442 launches</b> reached the predicted block count on B300 B. Changing the request by one byte moved the largest observed overlap from 32 to 31 blocks. The driver returned the same limits. Treating each overlap as a lower bound leaves exactly <b>90 rules</b> across both plans.</p>
-<p>Before measurement we fixed 153 settings for the first plan and 42 for the second, with some in common. We recorded 1,332,148 block intervals and checked 75,941,760 thread outputs. For each setting the viewer shows the largest overlap, using the same blocks on both clocks. The download includes every launch.</p>
+<h2>Inspect 884 B300 launches</h2>
+<p id="hardware-status">All <b>884 launches</b> reached the predicted block count on both B300s. Changing the request by one byte moved the largest observed overlap from 32 to 31 blocks. The driver returned the same limits. Treating each overlap as a lower bound leaves exactly <b>90 rules</b> across both plans.</p>
+<p>Before measurement we fixed 153 settings for the first plan and 42 for the second, with some in common. We recorded 2,664,296 block intervals and checked 151,883,520 thread outputs. For each setting the viewer shows the largest overlap, using the same blocks on both clocks. The download includes every launch.</p>
 <p>During a test, each block records its SM label, a global timer and an SM clock around an integer loop. We require the same set of blocks to overlap on both clocks and the label to agree at both endpoints. This inference assumes uninterrupted residency and correctly ordered timers. Matching labels cannot exclude a preemption and return.</p>
 <div class="card marks">
 <div id="marker-wait" role="status">Checking the two timers and the candidate rules…</div>
@@ -201,11 +202,11 @@ python3 -BSu audit.py --lean</code></pre>
 <p>The first command needs only Python 3.11 or later. The second rebuilds the proofs with Lean 4.37.1. Our clean check took about four minutes. Repeating the separate CUDA software sweep requires the header named in the package. The audit itself needs no GPU.</p>
 <p class="muted">SHA-256 of the proof package</p><code class="hash" id="archive-sha"></code>
 <h3>Check the hardware records</h3>
-<p>Download <a class="primary" href="https://raw.githubusercontent.com/tomyoung903/maas_docs/f64e4871fb6ba47603f440ab51c5bafec54e457e/tools/virtual_b300/packages/capacity-b-c80dfbf00376517c/capacity-results.zip">capacity-results.zip</a> or inspect the <a href="samples.json">displayed records</a>. Keep the original <code>capacity-designs.zip</code> next to the extracted results folder. Inside that folder run</p>
+<p>Download <a class="primary" href="https://raw.githubusercontent.com/tomyoung903/maas_docs/f1a268ccfea6b55b859b3f94c58648a009cbb87b/tools/virtual_b300/packages/capacity-ab-d3313f8bcee851b9/capacity-results.zip">capacity-results.zip</a> or inspect the <a href="samples.json">displayed records</a>. Keep the original <code>capacity-designs.zip</code> next to the extracted results folder. Inside that folder run</p>
 <pre><code>python3 -BSu results.py --forecast ../capacity-designs.zip
 python3 -BSu results.py --forecast ../capacity-designs.zip --lean</code></pre>
 <p>Python rebuilds every overlap search from relative counters. Lean checks a joint witness from every launch, the remaining rules and the three-test minimum. The proof that the blocks were resident together assumes reliable counter ordering and uninterrupted residence.</p>
-<p class="muted">SHA-256 of the hardware package</p><code class="hash">c80dfbf00376517cd3f01f137c603c3db8c84038892f76d96b0267fb68316442</code>
+<p class="muted">SHA-256 of the hardware package</p><code class="hash">d3313f8bcee851b9a0df980a2f523495f6572a4c10299d2f9ba14597bc9608ee</code>
 <p><a href="../scheduling/">Next, see where the blocks run ↗</a></p>
 </section>
 </main>

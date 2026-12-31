@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · How long can a free slot wait?</title>
+<meta name="description" content="Use B300 start markers to test an explicit progress assumption. See why a maximum wait could turn a measured overlap into a capacity upper bound.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="progress.css">
+<script type="module" src="progress.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#assumption">Skip to the test</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">The missing premise</a>
+<a href="#assumption">Try a wait bound</a>
+<a href="#uncertainty">Timer uncertainty</a>
+<a href="#timeline">Inspect a launch</a>
+<a href="#reason">What Lean proved</a>
+<a href="#stretch">Vary the loop</a>
+<a href="#reproduce">Reproduce</a>
+<div class="aside"><a href="../capacity/#evidence">Block overlap ↗</a><a href="../scheduling/">Scheduling ↗</a><a href="../archive/">Run a kernel ↗</a><a href="../#rules">Step rule ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Dispatch and progress</div>
+<h1>Virtual B300 <span>·</span> How long can a free slot wait?</h1>
+<p>Watching 32 blocks run together tells us that 32 fit. What would it take to rule out one more? We can sometimes use the time the next block <em>didn’t</em> start, if we know how long an eligible block can wait.</p>
+<div class="badges"><span class="badge blue">884 launches</span><span class="badge teal">90 capacity rules</span><span class="badge purple">Lean 4.37.1</span></div>
+</header>
+<p class="note"><strong>Two B300s, 442 launches each.</strong> Across the combined records, a maximum wait of 16,128 to 17,215 global timer units would leave just one of the 972 capacity rules. At 16,127 even that rule fails. At 17,216 two alternatives join it.</p>
+<p class="warning"><strong>We have no such hardware guarantee.</strong> These are thresholds derived from the recorded starts. The simulator uses neither value to predict a kernel time. A scheduler that leaves slots idle could produce the same logs with a higher physical limit.</p>
+<section id="assumption">
+<h2>Try a bound on progress</h2>
+<p>After each start marker, ask whether the grid has more blocks and whether the candidate rule leaves a slot free. If both are true and no end has appeared, require another start or the first end within <i>d</i> global timer units. We measure the wait from the current start. The rule ends at the first completion.</p>
+<p>The <a href="../capacity/#overlap">overlap experiment</a> already removed 882 of the 972 candidates. Test the remaining 90 against this additional premise. A smaller bound makes a stronger claim.</p>
+</section>
+<div id="waiting" role="status">Rechecking every histogram and all 90 candidate rules…</div>
+<div id="controls" hidden>
+<div class="play">
+<div class="card first-col">
+<label>Records<select id="board" data-boards="AB"></select></label>
+<label>Hypothetical maximum wait<input type="number" min="0" step="1" max="9007199254740991" id="budget" inputmode="numeric"></label>
+</div>
+<div class="card" aria-live="polite">
+<span class="minor">Rules at recorded times</span><strong id="survive"></strong><p id="verdict"></p>
+</div>
+<div class="card">
+<span class="minor">Rule 967 alone at recorded times</span><b class="big blue" id="band"></b><p id="room"></p>
+</div>
+</div>
+<p class="muted">Every change in the count is shown below. Select a threshold to see a rule it admits and the launch that sets its limit.</p>
+<div id="breakpoints"></div>
+<div class="tools">
+<button type="button" id="first">Rule 967 at <span id="edge-a"></span></button>
+<button type="button" id="next">One rival · rule <span id="other-code"></span> at <span id="edge-b"></span></button>
+</div>
+<section id="uncertainty">
+<h2>What if the timer readings are off?</h2>
+<p>Let each start and end move independently by up to <i>q</i> units in either direction. A block can change rank. The first block to finish can change too. The result above uses the recorded values. This test asks which conclusions survive <em>every</em> allowed change.</p>
+<div class="card sensitivity">
+<div class="play">
+<label>Maximum error per marker<input type="number" inputmode="numeric" min="0" max="1000000000" step="1" id="noise" value="0"></label>
+<div class="range"><span class="minor">Sufficient maximum waits</span><b id="safe" class="big teal"></b></div>
+</div>
+<p id="robust" aria-live="polite"></p>
+<div class="tools"><button id="margin">Try the largest certified error · <span id="max-noise"></span></button><button id="reset-noise">Use exact markers</button></div>
+</div>
+<p>If the recorded interval runs from <i>a</i> up to but excluding <i>b</i>, use waits with <b>a + 2q ≤ d &lt; b − 2q</b>. Each endpoint of a gap can move by <i>q</i>. Lean checks this sufficient condition even if a different number of blocks now start before the first end. We keep the original 90 candidates fixed. The test assumes the separate evidence of 32 overlapping blocks remains valid.</p>
+<p>With the records pooled, an allowance of 271 units leaves four integer waits, 16,670 through 16,673. To isolate the same law on <strong>each board independently</strong>, the two recorded intervals must overlap. Their common interval is 16,128 through 17,151, which tolerates up to 255 units in this test. We have no measured guarantee of either allowance.</p>
+</section>
+<section id="timeline" class="card">
+<h2>Inspect a launch</h2>
+<div class="controls">
+<label>Candidate rule<select id="rule"></select></label>
+<label>Launch record<select id="launch"></select></label>
+</div>
+<p class="muted" id="params"></p>
+<div class="tools"><button id="limiting">Most restrictive launch</button><button id="back">Previous</button><button id="forward">Next</button></div>
+<div id="numbers" class="cards" aria-live="polite"></div>
+<p id="interpret"></p><p id="layout" class="muted"></p>
+<h3>From the first start to the first start after an end</h3>
+<div id="overview-track" aria-hidden="true"></div>
+<div class="legend"><span><i class="seg1"></i>Initial starts · <b id="key-one"></b></span><span><i class="seg2"></i>Wait to first end · <b id="key-two"></b></span><span><i class="seg3"></i>Wait to next start · <b id="key-three"></b></span></div>
+<h3>Inside the initial starts</h3>
+<div id="graph-area"><svg id="graph" role="img" aria-label="Cumulative number of starts on the global timer. The amber band shows the longest gap inside the first group."></svg></div>
+<p id="peak-delay" class="muted"></p>
+</section>
+</div>
+<section id="reason">
+<h2>Why two gaps suffice</h2>
+<p>Suppose exactly <i>m</i> blocks start before the first end. Let <i>a</i> be the longest gap between consecutive starts within that group. Let <i>g</i> be the time from start <i>m</i> to the first end.</p>
+<div class="split">
+<div class="card"><h3 class="blue">Exactly m slots</h3><p>At start <i>m</i>, every slot is occupied. The progress premise stops imposing a deadline. The smallest wait bound consistent with this launch is <b>a</b>.</p></div>
+<div class="card"><h3 class="teal">More than m slots</h3><p>At least one slot is still available. The next event is the first end. The bound must allow this final gap too, so the smallest consistent value is <b>max(a, g)</b>.</p></div>
+</div>
+<p>Here the grid always contains more than <i>m</i> blocks. All 90 survivors allow at least <i>m</i> slots. The largest required wait over all launches sets the threshold for a candidate. On B300 B, rule 949 joins rule 967 at 17,152. On B300 A, two rivals first appear at 17,216. Pooling both boards requires the same rule to explain all launches at the same bound. The combined test admits three rules at 17,216 and all 90 at 144,896.</p>
+<p>Python rebuilds the sorted starts, checks the first-end condition and generates the launch summaries. Lean proves the two-gap reduction, checks the thresholds that determine uniqueness and proves that a competing rule attains the endpoint. This says nothing about initial launch latency, later refills, or a GPU with a different scheduler. Timer units here come from the <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#special-registers-globaltimer">global timer</a>. We compare readings within one launch only.</p>
+</section>
+<section id="stretch">
+<h2>Can we recognize a boundary without a timer limit?</h2>
+<p>A separate experiment keeps the binary, grid and per-block resources fixed. After each start, blocks run a loop at its original length, four times as long or sixteen times as long. We predict that additional work will shift the first waiting block much more than it shifts admitted blocks.</p>
+<div class="scroll"><table><thead><tr><th>Registers / thread</th><th>Shared bytes</th><th>Barriers</th><th>Slots / SM</th><th>Initial starts</th></tr></thead><tbody>
+<tr><td>22</td><td>6,272</td><td>2</td><td>32</td><td>4,736</td></tr>
+<tr><td>84</td><td>0</td><td>1</td><td>10</td><td>1,480</td></tr>
+<tr><td>22</td><td>8,193</td><td>2</td><td>24</td><td>3,552</td></tr>
+<tr><td>22</td><td>6,272</td><td>3</td><td>21</td><td>3,108</td></tr>
+</tbody></table></div>
+<p>All four cases have 64 threads per block. Compare start times by rank, relative to each launch’s first start. Ranks through the proposed limit should shift closer to zero than to the first end’s shift. Later ranks should shift closer to the first end. A second prediction places the largest change between adjacent ranks exactly at the limit. Ties fail both strict comparisons where they occur.</p>
+<p>We fixed the tests and their scoring before running them. The <a href="dispatch.zip" download>proof package</a> includes this plan. Even if the predictions hold, a capacity upper bound requires the additional premise that all ranks that could fit behave like the initial group.</p>
+</section>
+<section id="reproduce">
+<h2>Check the records on a CPU</h2>
+<p>Save the <a href="../capacity/capacity-designs.zip" download>capacity designs</a>, <a href="https://raw.githubusercontent.com/tomyoung903/maas_docs/f1a268ccfea6b55b859b3f94c58648a009cbb87b/tools/virtual_b300/packages/capacity-ab-d3313f8bcee851b9/capacity-results.zip">hardware records</a> and <a href="dispatch.zip" class="primary" download>dispatch proofs</a> in one directory. Extract the last archive and run these commands inside its folder.</p>
+<pre><code>python3 -BSu audit.py ../capacity-designs.zip ../capacity-results.zip
+python3 -BSu audit.py ../capacity-designs.zip ../capacity-results.zip --lean</code></pre>
+<p>Use Python 3.11 or later. Only the second command needs Lean 4.37.1. Both run offline. The dispatch archive contains data, source, generated proof tables and the separate loop experiment’s test design.</p>
+<p class="muted">SHA-256 of dispatch.zip</p>
+<code class="hash">a5eb066e3156c0b798448c9e741dca38f55c904aa1d968816bb2cf1b331ac5f7</code>
+<p><a href="../scheduling/">See where the blocks run ↗</a></p>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/progress/"></script>
+</body>
+</html>
