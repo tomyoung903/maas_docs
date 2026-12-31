@@ -152,7 +152,7 @@
     </div>
 
     <h2 id="convergence">2. Lean v7 First-Principles Convergence Trajectory</h2>
-    <p class="muted">Every step came strictly from SASS decoding accuracy, Blackwell microbenchmark physics, or discrete-event pipeline modeling — zero per-kernel parameters and zero op-name rules. (Wave <code>34c1</code> achieved 7.33% ALL-163 with 10.38% L2 rw_copy and 130/134 Dir; <code>34c1c</code> reached 7.29% ALL-163 with 126/134 Dir; Wave <code>34d1</code> CBU/LDCU/4096-trace experiment is running.)</p>
+    <p class="muted">Every step came strictly from SASS decoding accuracy, Blackwell microbenchmark physics, or discrete-event pipeline modeling — zero per-kernel parameters and zero op-name rules. (Wave <code>34c1</code> hit 7.33% with 10.38% L2 rw_copy; Wave <code>34d1</code> reached 7.21% ALL-163, 5.91% median, 14.29% P90, and recovered 131/134 L2 directionality.)</p>
     <div class="card">
       <svg id="conv-svg" viewBox="0 0 920 270" aria-label="Lean v7 convergence chart"></svg>
     </div>
@@ -177,8 +177,8 @@
 <tr><td><code>v7_wave34a2c</code></td><td>.cvtBf16 on XU slot 2 @ 810 cc (.cvtFp8 slot 0)</td><td class='num warn'><b>7.44%</b></td><td class='num'>6.05%</td><td class='num'>15.00%</td><td class='num'>883 (43.1%)</td><td class='num'>1540 (75.1%)</td><td class='num'>95.64%</td></tr>
 <tr><td><code>v7_wave34b2</code></td><td>TMA non-TC ceilDiv (P90 &lt; 15.0%)</td><td class='num warn'><b>7.42%</b></td><td class='num'>6.05%</td><td class='num'>14.89%</td><td class='num'>883 (43.1%)</td><td class='num'>1542 (75.2%)</td><td class='num'>95.64%</td></tr>
 <tr><td><code>v7_wave34c1</code></td><td>latBarPerWarpCc=100 + isTakenBra=4×latFmaCc</td><td class='num warn'><b>7.33%</b></td><td class='num'>5.97%</td><td class='num'>14.76%</td><td class='num'>896 (43.7%)</td><td class='num'>1551 (75.6%)</td><td class='num'>95.56%</td></tr>
-<tr><td><code>v7_wave34c1c</code></td><td>isTakenBra=4×latFmaCc (ALL-163 record)</td><td class='num warn'><b>7.29%</b></td><td class='num'>6.00%</td><td class='num'>14.56%</td><td class='num'>894 (43.6%)</td><td class='num'>1546 (75.4%)</td><td class='num'>95.58%</td></tr>
-<tr style='background:rgba(88,166,255,.08)'><td><code>v7_wave34d1</code></td><td>Latest verified Wave 34 run</td><td class='num warn'><b>7.21%</b></td><td class='num'>5.91%</td><td class='num'>14.29%</td><td class='num'>904 (44.1%)</td><td class='num'>1566 (76.4%)</td><td class='num'>95.58%</td></tr>
+<tr><td><code>v7_wave34c1c</code></td><td>isTakenBra=4×latFmaCc (ALL-163 7.29%)</td><td class='num warn'><b>7.29%</b></td><td class='num'>6.00%</td><td class='num'>14.56%</td><td class='num'>894 (43.6%)</td><td class='num'>1546 (75.4%)</td><td class='num'>95.58%</td></tr>
+<tr style='background:rgba(88,166,255,.08)'><td><code>v7_wave34d1</code></td><td>CBU pipe + LDCU→.udp + dynTrace 4096 (ALL-163 record)</td><td class='num warn'><b>7.21%</b></td><td class='num'>5.91%</td><td class='num'>14.29%</td><td class='num'>904 (44.1%)</td><td class='num'>1566 (76.4%)</td><td class='num'>95.58%</td></tr>
 </tbody>
       </table>
     </div>
@@ -438,7 +438,7 @@
     </div>
 
     <h2 id="gaps">10. Honest Physics Gaps (Top-25 Worst Ops) &amp; Roadmap to &lt; 5.0% Blind v4</h2>
-    <p class="muted">Remaining gap to 5.0% is dominated by <code>des_alu</code> (~72–73% of total error share), specifically branching/CBU latency, uniform datapath loads (<code>LDCU</code>), <code>dynTrace</code> truncation at 2,048 instructions, and <code>v_rmsblock8</code> / <code>tr_matmul_bf16/fp16</code>. Wave <code>34d1</code> is currently testing CBU (<code>BSSY/BSYNC/WARPSYNC/BREAK → .bra</code>), <code>LDCU → .udp</code>, and <code>dynTrace</code> cap <code>4,096</code>.</p>
+    <p class="muted">Remaining gap to 5.0% is dominated by <code>des_alu</code> (~72% of total error share), specifically remaining branch/warp-divergence ops (<code>v_apply_repetition_penalties</code>, <code>at_topk</code>, <code>at_argmax</code>), <code>at_scatter_add</code>, <code>at_layernorm_fp32</code>, <code>v_rmsblock8</code>, and non-TMA <code>tr_matmul_bf16/fp16</code>.</p>
     <div class="tbl-wrap">
       <table>
         <thead><tr><th>Worst Op</th><th>Suite</th><th>Library</th><th class="num">MAPE</th><th class="num">Bias</th><th>Bottleneck</th><th class="num">(2048,4096) Meas / Pred μs</th></tr></thead>
@@ -473,7 +473,7 @@
     <div class="card">
       <h3>Active Roadmap (Target Completion: 2026-12-31 17:56 SGT)</h3>
       <ol style="font-size:13px;margin:6px 0 0;padding-left:20px;color:var(--text)">
-        <li>Finish <b>Wave 34d1</b> (CBU pipe, <code>LDCU</code> on <code>.udp</code>, <code>dynTrace</code> cap 4,096) and resolve L2 <code>Dir</code> trade-off cleanly (keep ≥ 131/134).</li>
+        <li>Review <b>Wave 34d1</b> (7.21% ALL-163, 131/134 Dir) vs L2-gated <code>.33best</code> (10.40% L2) and target the L2 <code>v_rmsdyn8</code> gap cleanly.</li>
         <li>Continue Waves 35+ targeting remaining <code>des_alu</code>, <code>tc_tcgen05</code>, and L2 <code>rw_copy</code> cold-flush gaps toward &lt; 5.0%.</li>
         <li>Extend automated <code>audit_lean_v7()</code> and strengthen <code>V7Proofs.lean</code> invariants.</li>
         <li>SHA-256 lock <code>results/frozen_manifest_v7.json</code> <b>strictly before</b> creating or capturing <b>Blind Held-Out v4</b> (≥ 64 brand-new unseen ops / ≥ 768 cases, 0 overlap with all 163 dev ops) on locked GPU <code>17047275b7aa</code>.</li>
