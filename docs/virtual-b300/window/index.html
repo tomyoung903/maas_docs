@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can read limits explain the gap?</title>
+<meta name="description" content="Vary the number of in-flight reads independently on all 148 SMs. A Lean proof rules out a 3% match for this BF16 log-sigmoid launch under a fixed issue and memory model.">
+<link rel="icon" type="image/svg+xml" href="../mark.svg">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="window.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#try">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Read limits</a>
+<a href="#try">Run a schedule</a>
+<a href="#cut">Inspect a store</a>
+<a href="#optima">Three speed limits</a>
+<a href="#evidence">The two boards</a>
+<a href="#rules">Machine rules</a>
+<a href="#proof">Why the proof works</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../vectors/">Vector operators ↗</a>
+<a href="../dependencies/">Register reads ↗</a>
+<a href="../forward/">Blind test 2 ↗</a>
+<a href="../benchmarks/">Measurements ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; A test of the memory model</div>
+<h1>Can read limits explain the timing gap?</h1>
+<p>On two B300s, BF16 log-sigmoid took 2,592–2,656 ns for a 256 × 4,096 input. Give each of the 148 streaming multiprocessors (SMs) its own fixed limit on outstanding reads. Even then, every prediction falls below or above the measured range.</p>
+<div class="badges"><span class="badge teal">Lean checked</span><span class="badge blue">No fitted timings</span><span class="badge purple">All static limits</span><span class="badge orange">One kernel · Retrospective</span></div>
+</header>
+<div class="kpis">
+<a href="#evidence"><b class="orange">259 ns</b>Smallest possible miss<small>9.992% of the fastest reading</small></a>
+<a href="#optima"><b class="teal">2,750 <i>ticks</i></b>Fastest simulated schedule<small>Three read limits suffice</small></a>
+<a href="#proof"><b>2.38 × 10<sup>213</sup></b>Effective assignments covered<small>Plus every order at equal times</small></a>
+</div>
+<section id="try">
+<h2>Give each SM a read limit</h2>
+<p>One slot holds a 512-byte read. With two or more slots on every SM, the prediction is at most <b>2,333 ns</b>. Give just one SM a single slot and the prediction jumps to at least <b>3,756 ns</b>.</p>
+<div class="card sim">
+<div class="controls" id="examples" aria-label="Example assignments" role="group">
+<button data-example="base">Default · 347 sectors</button>
+<button data-example="near">Closest match</button>
+<button data-example="single">Fastest uniform</button>
+<button data-example="pair">Two limits</button>
+<button data-example="winner">Fastest overall</button>
+<button data-example="one">One slow SM</button>
+</div>
+<div id="status" role="status">Preparing the simulator…</div>
+<div id="result" hidden>
+<div class="readout" aria-live="polite">
+<div><span>Predicted time</span><strong id="time"></strong><small id="ticks"></small></div>
+<div><span>Distance to measured range</span><strong id="miss"></strong><small id="direction"></small></div>
+<div><span>Last to finish</span><strong id="last"></strong><small id="winnerText"></small></div>
+</div>
+<figure class="numberline">
+<div class="track" aria-hidden="true">
+<div class="leftBand"></div><div class="hole"></div><div class="rightBand"></div>
+<div class="target"></div><span class="targetLabel">B300</span>
+<div class="pin"></div>
+<span class="tick start">1,354</span><span class="tick a">2,333</span><span class="tick b">3,756</span><span class="tick stop">4,349 ns</span>
+</div>
+<figcaption><span class="key model"></span> Model bounds <span class="key hardware"></span> Observed <span class="key chosen"></span> Current prediction <span class="key gap"></span> Impossible in this model</figcaption>
+</figure>
+<div class="tools">
+<label for="capacity">Uniform cap in 32-byte sectors<input id="capacity" type="number" min="16" max="1000000" step="1" value="347"></label>
+<button id="apply">Set all 148</button>
+<label for="paint">Slots to assign<select id="paint"></select></label>
+<button id="large">Set seven-block SMs</button>
+<button id="small">Set six-block SMs</button>
+</div>
+<div class="maphead"><b>Seven blocks per SM</b><span id="group7"></span></div>
+<div id="seven" class="tilemap" role="group" aria-label="Seven-block SMs"></div>
+<div class="maphead"><b>Six blocks per SM</b><span id="group6"></span></div>
+<div id="six" class="tilemap" role="group" aria-label="Six-block SMs"></div>
+<p class="muted hint" id="paintHelp">Choose a slot count, then select a numbered cell to assign it to just that SM. Each cell shows the effective number of slots. A six-block SM has at most 24 reads. A seven-block SM has at most 28.</p>
+<div class="controls below"><button id="undo" disabled>Undo change</button><button id="permutation">Shuffle within groups</button><button id="export">Save assignment</button><button id="copy">Copy link</button><span id="message" role="status"></span></div>
+<p id="why" class="note"></p>
+</div>
+</div>
+</section>
+<section id="cut">
+<h2>Which store sets the finish time?</h2>
+<p>Pick a tick when a store issues. Count every store at or after it. Even an empty pair of queues must spend one L2 service and that many HBM services on the remaining work. The largest such lower bound and the last local instruction completion together determine the exact result.</p>
+<div class="card" id="inspector" hidden>
+<div class="plothead"><b>Earliest possible completion by store issue tick</b><button id="peak">Jump to tightest bound</button></div>
+<svg id="suffix" viewBox="0 0 900 225" role="img" aria-label="Completion bounds by store tick"></svg>
+<div class="controls"><label class="timeline" for="event">Inspect a store issue tick<input type="range" id="event" min="0" max="1" value="0"></label><output id="cursor" for="event"></output></div>
+<div class="formula" id="math"></div>
+<p class="muted hint" id="cutText"></p>
+<details><summary>Compare the two queue orders and inspect all cuts</summary>
+<p id="orders"></p>
+<div class="scroll"><table><thead><tr><th>Issue tick</th><th>Stores now</th><th>Stores remaining</th><th>Finish bound</th><th>Slack to finish</th></tr></thead><tbody id="cutRows"></tbody></table></div>
+</details>
+</div>
+</section>
+<section id="optima">
+<h2>How much can different limits help?</h2>
+<p>The 136 SMs running seven blocks each determine the optimum. The table limits how many distinct slot counts they may use. The 12 smaller SMs remain free in every row. Click a row’s example to run it above.</p>
+<div class="scroll">
+<table class="examples"><thead><tr><th>Distinct limits</th><th>Best ticks</th><th>Time</th><th>Example for 136 SMs</th></tr></thead>
+<tbody>
+<tr><th><button data-jump="single">One ↗</button></th><td>2,769</td><td>1,363 ns</td><td>136 × 9 slots</td></tr>
+<tr><th><button data-jump="pair">Up to two ↗</button></th><td>2,754</td><td>1,356 ns</td><td>105 × 9 and 31 × 12</td></tr>
+<tr><th><button data-jump="winner">Up to three ↗</button></th><td>2,750</td><td>1,354 ns</td><td>81 × 9, 37 × 12 and 18 × 17</td></tr>
+<tr><th>Unrestricted</th><td>2,750</td><td>1,354 ns</td><td>The same three limits suffice</td></tr>
+</tbody></table></div>
+<p><b>The fastest three-limit split is unique up to permutation.</b> Any of the 12 smaller SMs can independently take 6–24 slots. With four or more distinct limits on the larger SMs, the same lower bound holds. The uniqueness result covers at most three.</p>
+<details><summary>Which two-limit assignments are optimal?</summary>
+<p>Let x of the 136 larger SMs take nine slots and the rest take twelve. First, 105 ≤ x ≤ 109. Each smaller SM needs at least four slots. If m have four and n have five, require 105 + 4m + 2n ≤ x as well. For example, x = 105 leaves room for no smaller SM under six slots. At x = 109, one smaller SM can take four slots.</p></details>
+<details><summary>All 28 uniform predictions</summary>
+<p>Each row covers the listed sector range. The default model uses a cap of 347 sectors, which fits 21 full reads. Extra sectors below the next multiple of 16 have no effect here.</p>
+<div class="scroll"><table><thead><tr><th>Read slots</th><th>Sectors</th><th>Ticks</th><th>Time</th><th>Nearest miss</th></tr></thead><tbody id="uniform"></tbody></table></div>
+</details>
+</section>
+<section id="evidence">
+<h2>What the two boards rule out</h2>
+<div class="two">
+<div class="card"><h3>Board A</h3><p><b>2,623 ns median.</b> The 21 readings span 2,592–2,656 ns. The best possible miss at the median is 290 ns.</p><p id="A" class="trials"></p></div>
+<div class="card"><h3>Board B</h3><p><b>2,592 ns median.</b> The 21 readings span 2,592–2,624 ns. The best possible miss at the median is 259 ns.</p><p id="B" class="trials"></p></div>
+</div>
+<p>Only 2,592 ns can pass a 10% relative-error test within the observed integer range. This requires every SM to admit at least two reads and at least 133 of the 136 larger SMs to admit exactly two. For a 3% test, even widening the observed interval by 186 ns on both ends cannot produce a match. A 187 ns extension just admits one at 2,405 ns.</p>
+<p class="warning"><b>This is a falsification of a model family.</b> A fixed read limit alone cannot fix the discrepancy. A real launch could pay costs for dispatch, data dependencies, caching or variable clocks that this machine omits. The observations cannot identify which explanation is correct. The read limits here are hypothetical, with no assumed CUDA control for setting them.</p>
+<p>These <a href="observed.json">42 readings</a> come from the earlier <a href="../vectors/">vector panel</a>. The operator and input were selected after those measurements were available. All 28 uniform values and the mixed assignments use the same instruction path and service rules. No measured kernel time enters a simulation.</p>
+</section>
+<section id="rules">
+<h2>Exactly what the machine assumes</h2>
+<div class="scroll">
+<table class="params"><thead><tr><th>Component</th><th>Value</th><th>Meaning</th></tr></thead><tbody>
+<tr><th>Launch</th><td>1,024 × 128 threads</td><td>Four warps per block. All blocks start resident. No block replacements.</td></tr>
+<tr><th>Issue</th><td>4 partitions per SM</td><td>Pick the earliest eligible warp. Break ties by oldest last issue, then warp index. The 326-instruction path gives 1,335,296 grants.</td></tr>
+<tr><th>Memory issue</th><td>4 ticks per request</td><td>One shared issue resource on each SM. Every warp reads once and stores once, each time transferring 512 bytes.</td></tr>
+<tr><th>Read window</th><td>294 ticks per slot</td><td>A read occupies 16 sectors. A limit below 16 blocks progress. The 4 MiB data footprint is assumed to fit and all loads hit.</td></tr>
+<tr><th>L2 and HBM</th><td>23 and 7.67232 TB/s</td><td>All requests use one first-in, first-out L2 queue. Stores continue to one HBM queue. A read return can overlap other work.</td></tr>
+<tr><th>Time</th><td>2,032 MHz</td><td>Round the last completion up to ticks, then to integer nanoseconds. No extra host or launch time.</td></tr>
+</tbody></table></div>
+<p>The <a href="units.json">reduced instructions</a> carry their execution unit, kind, service demand, bytes and control bits. The proof checks the scheduler on this input. It does not establish that the disassembler, dependencies, or service rates reproduce the physical B300. See the separate <a href="../dependencies/">register-read test</a>.</p>
+</section>
+<section id="proof">
+<h2>How 52 local runs cover 148 independent choices</h2>
+<ol class="proof">
+<li><b>Replay the local schedules.</b> Each SM has at most one outstanding read per warp. Whole-sector caps therefore reduce to 24 possible slot counts for the smaller group and 28 for the larger group. Lean checks the 52 local traces. This leaves 24<sup>12</sup> × 28<sup>136</sup> assignments, including assignments with identical elapsed times.</li>
+<li><b>Prove the assumed returns can happen on time.</b> Neighboring requests from the same SM are at least four ticks apart. An interval of length d, including both endpoints, therefore contains at most the smaller of 8,192 requests and 576 + 136 × (1 + ⌊d/4⌋). This bounds L2 completion within 151 ticks of arrival, including ties. The 294-tick return rule is consistent with that bound.</li>
+<li><b>Reduce both queues to store counts.</b> With D = 1,077,046,875, L2 service takes L = 48,719,232 / D ticks and HBM service takes H = 146,050,000 / D ticks. For a proposed end B, each suffix containing N stores from tick t onward requires t + L + N × H ≤ B. For this path those inequalities and the local drain are also sufficient. Every ordering of simultaneous arrivals gives the same rounded end.</li>
+<li><b>Rule out 2,749 ticks.</b> Any larger SM finishing locally by then contributes at least 24 stores across the suffixes at ticks 2,484 and 2,572. A store in both suffixes counts twice. That requires 136 × 24 = 3,264. HBM can fit at most 1,953 + 1,304 = 3,257. The proposed finish falls seven short.</li>
+<li><b>Exhibit 2,750 ticks.</b> The three-limit assignment above passes every cut. The last local completion is at tick 2,682. At tick 2,553, the remaining 1,452 stores imply a finish at 2,749.9397 ticks before rounding. Three other combinations of cuts force three distinct classes of read limit. Six further cuts identify the only three-way split.</li>
+</ol>
+</section>
+<section id="verify">
+<h2>Reproduce offline</h2>
+<div class="downloads">
+<div><a href="window.zip" download>Download the complete kit ↗</a><p>500 Lean modules, the Python checker, C++20 and JavaScript simulators, the reduced path and 42 measurements. <a href="README.md">Proof guide</a> · <a href="hashes.json">Digests</a></p></div>
+<div><a href="WindowDevice.lean">Read the capacity theorem ↗</a><p><a href="WindowExact.lean">Queue equivalence</a> · <a href="WindowFlat.lean">Lower bounds</a> · <a href="WindowTwo.lean">Two limits</a> · <a href="WindowUnique.lean">Three limits</a> · <a href="window.mjs">Browser engine</a></p></div>
+</div>
+<pre><code>python3 -BSu window_check.py
+python3 -BSu window_check.py --cpp --node
+python3 -BSu window_lean.py --jobs 3</code></pre>
+<p>Python 3.12 checks the 52 local profiles without third-party packages. The optional second command exercises 104 schedules, including 138,870,784 grants on the chronological C++ calendar. The last command builds the formal proof with Lean 4.37.1. Allow several hours for that step.</p>
+<p class="muted">Archive SHA-256<code class="hash">58f6a58c78c2a65d4e97a84fd85f2670314c6201cf160c76f6a6356d4bc91cec</code></p>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/window/"></script>
+</body>
+</html>
