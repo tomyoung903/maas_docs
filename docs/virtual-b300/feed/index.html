@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="feed.css">
 <script type="module" src="view.mjs"></script>
+<script type="module" src="device.mjs"></script>
 </head>
 <body>
 <a class="skip" href="#replay">Skip to simulator</a>
@@ -20,6 +21,7 @@
 <a href="#summary">Matrix operands</a>
 <a href="#replay">Compare decisions</a>
 <a href="#design">Design a test</a>
+<a href="#device">Single-SM test</a>
 <a href="#accuracy">Error by rule</a>
 <a href="#progress">Guaranteed service</a>
 <a href="#evidence">Limits of the proof</a>
@@ -39,7 +41,7 @@
 <h1>Two schedules. The same finish time.</h1>
 <p>Do direct copies compete with matrix instructions for shared memory? On 202 archived vLLM decode programs, switching that rule never changed the final time. It did change which warps ran when. Inspect the decisions and build a test that reveals the difference.</p>
 <div class="badges"><span class="badge green">No timing calibration</span><span class="badge blue">vLLM · CUTLASS MLA</span><span class="badge teal">4,862 B300 trials</span><span class="badge purple">Retrospective</span></div>
-<div class="actions"><a class="primary" href="#replay">Replay two schedules ↓</a><a href="#design">Choose the fewest tests</a><a href="#reproduce">Download code and proofs</a></div>
+<div class="actions"><a class="primary" href="#replay">Replay two schedules ↓</a><a href="#design">Choose the fewest tests</a><a href="#device">Check the device prediction</a><a href="#reproduce">Download code and proofs</a></div>
 </header>
 <div class="kpis">
 <a href="#accuracy">Mean error on 202 shapes<b class="teal">24.38% <i>from 30.20%</i></b><small>All 20 variants still finish early</small></a>
@@ -121,6 +123,38 @@
 <article class="card"><h3 class="blue">±51 to ±150 ns</h3><p>Run #22, #4587 and the copy test at <em>k</em> = 5. The smallest separating gap is 302 ns. An adversary can keep two models consistent after any two questions.</p></article>
 </div>
 <p>From <strong>±151 ns</strong>, the two local, separate-copy rules that differ only in Tensor Memory ports can always return a common midpoint. This holds over all 266 programs. The error budget describes a hypothetical observer of model outputs. It does not bound the error on silicon.</p>
+</section>
+<section id="device">
+<h2>What would rule out a single port on the B300?</h2>
+<p>We wrote a separate GPU program for this question. One thread issues BF16 matrix commands. Four other warps copy, store or read data in a disjoint region of shared memory on the same SM. The matrix operands either stay at fixed addresses or cycle through four panels. Here are the predictions committed before measuring this program.</p>
+<div class="badges"><span class="badge blue">Device test · planned</span><span class="badge teal">180 configurations</span><span class="badge purple">6,480 launches per board</span></div>
+<fieldset class="card" id="duplexForm" disabled>
+<legend>Inspect the device test</legend>
+<div class="controls">
+<label>Cycle panels<select id="pattern"><option value="3">Both operands</option><option value="0">Neither</option><option value="1">A only</option><option value="2">B only</option></select></label>
+<label>Other warps<select id="client"><option value="0">Direct copy</option><option value="1">Shared store</option><option value="2">Shared read</option></select></label>
+<label>Matrix loops<select id="matLoops"><option value="1024">1,024</option><option value="256">256</option><option value="64">64</option><option value="16">16</option><option value="4">4</option></select></label>
+<label>Transfer loops<select id="transferRatio"><option value="2">Equal</option><option value="1">Half</option><option value="4">Double</option></select></label>
+<button type="button" id="primaryDevice">Reset</button>
+</div>
+<p class="eq" id="caseSpec" role="status">Checking the committed predictions…</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Device predictions for the three arms">
+<table><thead><tr><th>Launch</th><th>Operands · B</th><th>Transfers · B</th><th>Separate · ticks</th><th>Shared · ticks</th><th>Serial · ticks</th></tr></thead><tbody id="duplexTimes"></tbody></table>
+</div>
+<p class="muted">Each side requests 65,536 bytes per loop under the full-demand hypothesis. Each matrix command takes 71 modeled compute ticks on one SM. Separate ports allow the two sides to overlap. A shared port must serve both byte counts. Serial forbids overlap. All three predictions ignore overhead and stay the same across address patterns and transfer types.</p>
+<h3>Test an elapsed time</h3>
+<div class="controls">
+<label>Last clock minus first · ticks<input id="elapsed" type="number" min="0" max="1000000000" step="1" placeholder="Enter a clock difference"></label>
+<label>Error per endpoint · ticks<input id="jitter" type="number" min="0" max="1000000000" step="1" value="0"></label>
+</div>
+<div class="actions shortcuts"><span class="muted">Try a prediction</span><button type="button" class="word" id="tryseparate">Separate</button><button type="button" class="word" id="trycommon">Shared</button><button type="button" class="word" id="tryserial">Serial</button></div>
+<p class="note" id="budget" role="status"></p>
+</fieldset>
+<p>In the primary case each side requests 64 MiB. A single path serving at most 128 bytes per tick needs at least 1,048,576 ticks. The timer encloses both barriers and the work. A shorter interval, even after allowing for timestamp error, would contradict the assumptions taken together. Possible explanations include skipped reads, additional bandwidth, overlap or an incorrect timing assumption.</p>
+<p>Lean proves the capacity test for arbitrary service order. It also proves the converse limit. When the time is long enough, both a schedule that shares ticks and a schedule with no shared ticks fit the same aggregate counts. This proof addresses byte capacity. Dependencies could still prevent either schedule.</p>
+<div class="actions"><a href="duplex-plan.zip" download>Predictions, PTX and harness ↓</a><a href="Duplex.lean" download>Capacity proof ↓</a><a href="duplex-plan.json" download>540 predictions ↓</a></div>
+<details><summary>Protocol digest and controls</summary><p>Fixed on 31 December 2026 at 15:50:55 Singapore time. For each configuration the three arms run in all six orders twice. Every launch checks the matrix result, copied data or checksums, and the clock readings of all 160 threads. No baseline time is subtracted.</p>
+<p>SHA-256 of <code>seal.json</code></p><code class="hash">5f22a69cc68cd25ca92d87a5a2da931ae69444a43327acd0e1fcd1b7c4386a69</code></details>
 </section>
 <section id="accuracy">
 <h2>How much does the new rule explain?</h2>
