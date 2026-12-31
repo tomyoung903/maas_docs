@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d1117">
 <title>Virtual B300 · How many blocks fit on one SM?</title>
-<meta name="description" content="Change block resources, inspect a one-byte shared-memory boundary and try the shortest exact tests of 972 block capacity rules. Includes executable Lean proofs.">
+<meta name="description" content="Change block resources, inspect a one-byte shared-memory boundary and try the shortest exact tests of 972 block capacity rules. Includes 442 B300 launches and executable Lean proofs.">
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../benchmarks/bench.css">
 <link rel="stylesheet" href="capacity.css">
@@ -22,6 +22,7 @@
 <a href="#limits">Six constraints</a>
 <a href="#identify">Identify a rule</a>
 <a href="#overlap">What overlap proves</a>
+<a href="#limits-needed">Three upper bounds</a>
 <a href="#minimal">Why these minima?</a>
 <a href="#software">CUDA comparison</a>
 <a href="#evidence">B300 tests</a>
@@ -33,7 +34,7 @@
 <div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Block admission</div>
 <h1>Virtual B300 <span>·</span> How many blocks fit on one SM?</h1>
 <p>Give each block 64 threads, 22 registers per thread and two named barriers. With 6,272 bytes of shared storage per block, the model admits 32 blocks on one streaming multiprocessor. Request one more byte and only 31 fit.</p>
-<div class="badges"><span class="badge teal">Integer resource accounting</span><span class="badge blue">6,086 archived descriptors</span><span class="badge purple">Lean 4.37.1</span></div>
+<div class="badges"><a href="#evidence" class="badge teal">442 physical launches</a><span class="badge blue">6,086 archived descriptors</span><span class="badge purple">Lean 4.37.1</span></div>
 </header>
 <p class="note"><strong>Scope.</strong> The proofs give the maximum number of identical blocks that fit under the stated resource limits. Placement, concurrent execution and elapsed time require further rules. No measured kernel duration enters this calculation.</p>
 <div id="loading" role="status">Checking all 972 candidate rules and the archived resource counts…</div>
@@ -119,9 +120,20 @@
 </div>
 </section>
 <section id="overlap">
-<h2>One overlap would leave 90 possibilities</h2>
-<p>Suppose 32 blocks of the first test really overlap on a single SM. Each needs two warps, 22 registers per thread, 6,272 shared bytes and two named barriers. The witness rules out <b>882 of 972</b> laws. All 90 survivors are at least as permissive as rule 967 for every legal query. No additional true lower bound on the proposed rule can remove any of them.</p>
+<h2>One overlap leaves 90 possibilities</h2>
+<p>In the <a href="#evidence">first confirmation test</a> we saw 32 blocks overlap on a single SM on B300 B. Each needs two warps, 22 registers per thread, 6,272 shared bytes and two named barriers. The witness rules out <b>882 of 972</b> laws. All 90 survivors are at least as permissive as rule 967 for every legal query. No additional true lower bound on the proposed rule can remove any of them.</p>
 <p class="warning"><strong>Why that matters.</strong> If the hardware ever supplies a valid witness above the predicted capacity, it refutes the proposed rule. Seeing fewer blocks can be consistent with many larger capacities. Distinguishing them requires evidence that establishes an upper bound.</p>
+</section>
+<section id="limits-needed">
+<h2>Which three upper bounds are missing?</h2>
+<p>Suppose we know those 32 blocks fit. To confirm the proposed rule within the remaining 90, establish the following three upper bounds. Each test uses 32 threads per block. Select a preset in the <a href="#evidence">timing records</a> to see the matching lower bound.</p>
+<div class="scroll"><table><thead><tr><th>Test</th><th>Registers / thread</th><th>Shared bytes</th><th>Barriers</th><th>At most, per SM</th></tr></thead><tbody>
+<tr><td>Register allocation</td><td>84</td><td>0</td><td>1</td><td>20 blocks</td></tr>
+<tr><td>Shared storage</td><td>22</td><td>14,465</td><td>1</td><td>14 blocks</td></tr>
+<tr><td>Named barriers</td><td>22</td><td>0</td><td>3</td><td>21 blocks</td></tr>
+</tbody></table></div>
+<p>Lean proves these three suffice and that no two legal single-descriptor tests can replace them, even if each supplies the tightest correct upper bound and all possible lower bounds are free. Otherwise one exact 32-block answer and those two exact tests would confirm the proposed rule in three questions, contradicting the four-test minimum below.</p>
+<p class="note">The driver gives exactly those answers. Using them to infer a physical maximum requires evidence that the driver enforces the same limit at execution. None of these tests requests an independent virtual resource quota.</p>
 </section>
 <section id="minimal">
 <h2>Why the counts are sharp</h2>
@@ -141,9 +153,44 @@
 <p>The formula also matched the driver’s <a href="https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__OCCUPANCY.html">active blocks per SM query</a> across 6,086 archived launch descriptors. The 697 clustered descriptors still use a single-block query here. Cluster placement is a separate test.</p>
 </section>
 <section id="evidence">
-<h2>Testing a real B300</h2>
-<p id="hardware-status">Two plans were fixed before measurement. The first specifies 153 descriptors. The second specifies 42, including the one-byte boundary, the four confirmation tests and an adaptive driver query. They share some inputs. This release includes their predictions and proof files.</p>
+<h2>Inspect 442 B300 launches</h2>
+<p id="hardware-status">All <b>442 launches</b> reached the predicted block count on B300 B. Changing the request by one byte moved the largest observed overlap from 32 to 31 blocks. The driver returned the same limits. Treating each overlap as a lower bound leaves exactly <b>90 rules</b> across both plans.</p>
+<p>Before measurement we fixed 153 settings for the first plan and 42 for the second, with some in common. We recorded 1,332,148 block intervals and checked 75,941,760 thread outputs. For each setting the viewer shows the largest overlap, using the same blocks on both clocks. The download includes every launch.</p>
 <p>During a test, each block records its SM label, a global timer and an SM clock around an integer loop. We require the same set of blocks to overlap on both clocks and the label to agree at both endpoints. This inference assumes uninterrupted residency and correctly ordered timers. Matching labels cannot exclude a preemption and return.</p>
+<div class="card marks">
+<div id="marker-wait" role="status">Checking the two timers and the candidate rules…</div>
+<div id="marker-live" hidden>
+<div class="controls">
+<label>Hardware<select id="m-board"></select></label>
+<label>Plan<select id="m-plan"><option value="confirm">Confirmation · 42 settings</option><option value="allocation">Fixed · 153 settings</option></select></label>
+<label>Block description<select id="m-row"></select></label>
+</div>
+<div class="presets">
+<button type="button" id="m-first">6,272 bytes</button>
+<button type="button" id="m-next">One more byte</button>
+<button type="button" id="m-reg">84 registers</button>
+<button type="button" id="m-mem">14,465 bytes</button>
+<button type="button" id="m-bar">3 barriers</button>
+<button type="button" id="m-check">Try in the calculator ↑</button>
+</div>
+<div class="meter-values" id="m-values" aria-live="polite"></div>
+<p id="m-detail" class="muted"></p>
+<div id="m-evidence">
+<div class="block-track legend"><b>Block</b><b>Global timer</b><b>SM clock</b></div>
+<div id="m-chart" aria-hidden="true"></div>
+<p id="m-band" class="eq"></p>
+<p class="muted">Blue marks each block’s measured interval. The teal band is common to all blocks on that clock. The two columns use separate scales.</p>
+<details><summary>Read every endpoint for these blocks</summary>
+<div class="scroll"><table><thead><tr><th>Block</th><th>SM</th><th>Global start</th><th>Global end</th><th>SM start</th><th>SM end</th></tr></thead><tbody id="m-table"></tbody></table></div>
+<p id="m-slack"></p>
+</details>
+</div>
+<h3>Which rules survive?</h3>
+<p class="muted">Compare exact answers from the driver with the largest observed overlap at each setting. A rule survives the overlap test if its capacity can accommodate every witness.</p>
+<div class="scroll"><table><thead><tr><th>Settings</th><th>Exact driver</th><th>Overlap as lower bound</th><th>Overlap as exact count</th></tr></thead><tbody id="m-tests"></tbody></table></div>
+<p id="m-api" class="muted"></p>
+</div>
+</div>
 <p>See NVIDIA’s <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html">compute capability tables</a> and its <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#special-registers-smid">SM identifier caveat</a>. The independent arithmetic proof covers resource accounting. A complete B300 timing model still needs rules for dispatch, contention, memory, overlap and progress.</p>
 </section>
 <section id="reproduce">
@@ -153,9 +200,16 @@
 python3 -BSu audit.py --lean</code></pre>
 <p>The first command needs only Python 3.11 or later. The second rebuilds the proofs with Lean 4.37.1. Our clean check took about four minutes. Repeating the separate CUDA software sweep requires the header named in the package. The audit itself needs no GPU.</p>
 <p class="muted">SHA-256 of the proof package</p><code class="hash" id="archive-sha"></code>
+<h3>Check the hardware records</h3>
+<p>Download <a class="primary" href="https://raw.githubusercontent.com/tomyoung903/maas_docs/f64e4871fb6ba47603f440ab51c5bafec54e457e/tools/virtual_b300/packages/capacity-b-c80dfbf00376517c/capacity-results.zip">capacity-results.zip</a> or inspect the <a href="samples.json">displayed records</a>. Keep the original <code>capacity-designs.zip</code> next to the extracted results folder. Inside that folder run</p>
+<pre><code>python3 -BSu results.py --forecast ../capacity-designs.zip
+python3 -BSu results.py --forecast ../capacity-designs.zip --lean</code></pre>
+<p>Python rebuilds every overlap search from relative counters. Lean checks a joint witness from every launch, the remaining rules and the three-test minimum. The proof that the blocks were resident together assumes reliable counter ordering and uninterrupted residence.</p>
+<p class="muted">SHA-256 of the hardware package</p><code class="hash">c80dfbf00376517cd3f01f137c603c3db8c84038892f76d96b0267fb68316442</code>
 <p><a href="../scheduling/">Next, see where the blocks run ↗</a></p>
 </section>
 </main>
 </div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/capacity/"></script>
 </body>
 </html>

@@ -221,6 +221,91 @@ function nav(){
   window.addEventListener('scroll',sync,{passive:true})
   sync()
 }
+function markers(data,s){
+  const board=by('m-board'),plan=by('m-plan'),box=by('m-row')
+  for(const b of Object.keys(s.boards))board.add(new Option('B300 '+b,b))
+  board.disabled=board.options.length===1
+  const current=()=>s.boards[board.value][plan.value]
+  const desc=()=>data.inputs[plan.value==='confirm'?'second':'fixed']
+  const options=()=>{
+    box.replaceChildren()
+    for(const [i,[tag,w,r,v,b]]of desc().entries())
+      box.add(new Option(fmt(i+1)+' · '+fmt(32*w)+' threads · '+fmt(r)+' regs · '+fmt(v)+' B · '+b+(b===1?' barrier':' barriers'),i))
+  }
+  function draw(){
+    const z=current(),i=Number(box.value),row=z.rows[i],a=row.best
+    const cards=by('m-values')
+    cards.replaceChildren()
+    for(const [title,v]of [['Model limit',row.goal],['Driver limit',row.driver],['Joint overlap',row.top[2]??'—'],['Valid launches',row.valid+' / '+row.tries]]){
+      const panel=node('div',title)
+      panel.append(node('b',v))
+      cards.append(panel)
+    }
+    by('m-evidence').hidden=!a
+    if(a){
+      const [j,k,grid,sm,n,g0,g1,c0,c1,list]=a
+      set('m-detail','Launch '+(j+1)+' of '+z.cases+' · '+fmt(grid)+' blocks · SM '+sm+'. Across these launches the separate peaks were '+row.top[0]+' blocks on the global timer and '+row.top[1]+' on the SM clock. The largest number of SMs reaching the model limit in one launch was '+row.saturated+' of 148.')
+      const chart=by('m-chart'),table=by('m-table')
+      chart.replaceChildren();table.replaceChildren()
+      const scales=[3,5].map(j=>{
+        const base=Math.min(...list.map(x=>x[j])),end=Math.max(...list.map(x=>x[j+1]))
+        return (v,w,label)=>{
+          const bar=node(label)
+          bar.style.left=(100*(v-base)/(end-base))+'%'
+          bar.style.width=(100*(w-v)/(end-base))+'%'
+          return bar
+        }
+      })
+      for(const r of list){
+        const [id,unit,,g,h,x,y]=r
+        const linebox=node('div',fmt(id),'block-track')
+        for(const [axis,v,w,left,right]of [[0,g,h,g0,g1],[1,x,y,c0,c1]]){
+          const track=node('span'),place=scales[axis]
+          track.append(place(v,w,'i'),place(left,right,'b'))
+          linebox.append(track)
+        }
+        chart.append(linebox)
+        line(table,[id,unit,g,h,x,y])
+      }
+      set('m-band',n+' blocks share '+fmt(g1-g0)+' global timer units and '+fmt(c1-c0)+' SM ticks.')
+      set('m-slack','Half-open intervals overlap if every start precedes every end. Moving each endpoint independently by up to '+fmt(row.radius[0])+' global units and '+fmt(row.radius[1])+' SM ticks preserves that test. These are tolerances of the recorded intervals. The actual counter errors are unknown.')
+    }else set('m-detail','No valid overlap witness for this setting.')
+    const body=by('m-tests'),driver=z.models.driverModels,markers=z.models.markerModels
+    body.replaceChildren()
+    const count=ids=>ids.length===1?'Rule '+ids[0]:fmt(ids.length)+' rules'
+    for(const k of Object.keys(driver)){
+      const name=+k===z.conditions?'All '+k:'First '+k
+      line(body,[name,count(driver[k].equal),count(markers[k].lower),count(markers[k].equal)])
+    }
+    const adap=z.adaptive?' The adaptive test used '+z.adaptive.path.length+' driver queries and reported rule '+z.adaptive.candidate+'.':''
+    set('m-api','The last column shows the effect of assuming that the largest observed overlap is also an upper bound. That extra assumption needs separate evidence.'+adap)
+  }
+  board.onchange=box.onchange=draw
+  plan.onchange=()=>{options();draw()}
+  const focus=n=>{plan.value='confirm';options();box.value=n;draw()}
+  tap('m-first',()=>focus(0));tap('m-next',()=>focus(37))
+  tap('m-reg',()=>focus(1));tap('m-mem',()=>focus(2));tap('m-bar',()=>focus(3))
+  tap('m-check',()=>{
+    const [,w,r,v,b,n]=desc()[Number(box.value)]
+    fill([32*w,r,v,b,0,n],true)
+  })
+  options();draw()
+}
+async function showMarkers(data){
+  try{
+    const {auditMarkers}=await import('./markers.mjs')
+    const r=await fetch('./samples.json')
+    if(!r.ok)throw Error('HTTP '+r.status)
+    const s=await r.json()
+    auditMarkers(data,s)
+    markers(data,s)
+    by('marker-wait').hidden=true
+    by('marker-live').hidden=false
+  }catch(e){
+    set('marker-wait','Could not verify the hardware evidence. '+e.message)
+    by('marker-wait').classList.add('warning')
+  }
+}
 async function boot(){
   const res=await fetch('./designs.json')
   if(!res.ok)throw Error('HTTP '+res.status)
@@ -229,6 +314,7 @@ async function boot(){
   initFields(data)
   initGame(data,models)
   initReports(data)
+  showMarkers(data)
   set('archive-sha',data.designs)
   by('loading').hidden=true
   nav()
