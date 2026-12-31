@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · What 104 timing models miss</title>
+<meta name="description" content="Inspect two vLLM launches that rule out a 3% target for a whole class of timing models. Recompute six sharp bounds, test one more signal and check the Lean proofs.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="limits.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#pair">Skip to the comparison</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a class="brand" href="../../"><img src="../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Timing limits</a>
+<a href="#pair">Two calls suffice</a>
+<a href="#signal">One more signal</a>
+<a href="#pairs">Matched repeats</a>
+<a href="#proof">The exact test</a>
+<a href="#evidence">Six bounds</a>
+<a href="#recheck">Reproduce</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../routes/">Run MLA decode ↗</a>
+<a href="../history/">Buffer reuse ↗</a>
+<a href="../landing/">Shared memory ↗</a>
+<a href="../writes/">Partial writes ↗</a>
+<a href="../benchmarks/">Held-out tests ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Attention decode</div>
+<h1>What 104 timing models miss</h1>
+<p>On two B300s, a vLLM kernel sped up more on repeat launches than our simulators could explain. We gave a single rule access to all 104 simulated durations. Even a rule built with hindsight needs at least <strong>6.21% worst-case error</strong> to cover both cards, under the assumptions below.</p>
+<div class="actions"><a class="primary" href="#pair">See the two calls</a><a href="#proof">Read the proof</a><a download href="envelope.zip">Get the checks ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#pair">Card A · minimum error<b class="orange">5.36%</b><small>Any time in each 21-run range</small></a>
+<a href="#pair">Card B · minimum error<b class="orange">6.21%</b><small>Any time in each 21-run range</small></a>
+<a href="#signal">Both cards · conflicts at 3%<b class="teal">297 <i>of 32,400</i></b><small>All compare a first launch with a repeat</small></a>
+</div>
+<p class="note">Increasing any one input while holding the others fixed can only increase the result or leave it unchanged. Scaling every input, including an overhead term, scales the output equally. Sums with nonnegative weights, minimum, maximum and combinations of these operations qualify. This is a test of what the timings can tell us. The simulator uses no fitted weights.</p>
+<noscript><p class="warning">The comparisons need JavaScript. The six results below and the downloadable checks also work offline.</p></noscript>
+<p id="status" class="muted" role="status">Checking the inputs and reconstructing every pair…</p>
+<section id="pair">
+<div class="bar"><h2>Two calls suffice</h2><button id="reset" type="button">Reset example</button></div>
+<p>For the default pair, the most generous ratio the devices allow at 3% error is <strong class="teal">0.8571</strong>. Every simulated ratio is at least <strong class="orange">0.9140</strong>. A shared rule with the properties above cannot bridge that gap. Change the target or inspect another pair.</p>
+<div class="card">
+<div class="controls">
+<label>Device<select id="board"><option value="AB">Both · one rule</option><option value="A">Card A</option><option value="B">Card B</option></select></label>
+<label>Target per call<select id="method"><option value="range">21-run range</option><option value="median">Median</option></select></label>
+<label class="tolerance"><span>Maximum error <output id="tolText" for="tol">3.00%</output></span><input id="tol" type="range" min="0" max="1000" step="1" value="300"></label>
+<button id="three" type="button">3%</button>
+</div>
+<div class="presets" role="group" aria-label="Choose calls">
+<button id="worst">Highest required error</button><button id="strongest">Largest required signal</button><button id="matched">Same shape</button><button id="alias">Identical model inputs</button><button id="reverse">Swap calls</button>
+</div>
+<div class="calls">
+<label>Call 1<select id="a"></select><span class="times" id="atime"></span></label>
+<label>Call 2<select id="b"></select><span class="times" id="btime"></span></label>
+</div>
+<div class="plot">
+<div class="bar"><strong>Time of call 2 ÷ time of call 1</strong><span class="muted">Models with equal ratios share a dot</span></div>
+<div class="legend"><span><i class="teal"></i>Highest allowed ratio</span><span><i class="orange"></i>Smallest simulated ratio, including overhead</span></div>
+<div id="plot" role="img" aria-label="Ratios by family"></div>
+<div id="explain" role="status"></div>
+</div>
+<details><summary>Inspect all 104 durations and the constant</summary>
+<div class="scroll"><table><thead><tr><th>Model and rule</th><th>Call 1 · ticks</th><th>Call 2 · ticks</th><th>Ratio</th></tr></thead><tbody id="allClocks"></tbody></table></div>
+</details>
+</div>
+<p>Each label shows batch size, sequence length and whether the launch reused the same data. The five families vary delays, where copies land, how replicas progress, how many reads can be in flight and how two memory queues interact. The 104 columns include repeated controls. They give 76 distinct columns over these calls. The constant input lets the rule include a fixed overhead.</p>
+</section>
+<section id="signal">
+<h2>What would one more signal have to show?</h2>
+<p>For every failing pair, some new input must separate the two calls enough to pass. The strongest requirement on both boards at 3% is a factor of <strong>1,067/790 ≈ 1.351</strong>. It comes from a different pair than the 6.21% error limit. Try adding one of the simulated counters.</p>
+<div class="card">
+<div class="controls">
+<label>Additional input<select id="signalChoice"><option value="miss">Read misses</option><option value="hit">Read hits</option><option value="hbmSectors">HBM sectors</option><option value="presented">Sectors presented</option><option value="issues">Instructions issued</option><option value="stallsHBM">HBM queue stalls</option><option value="sumWait">Total wait</option><option value="bit">Phase · first 2, repeat 1</option><option value="none">None</option></select></label>
+<span id="context" class="muted"></span>
+<a href="#pair">Change target ↑</a>
+</div>
+<div class="meters" id="meters"></div>
+<p id="impact"></p>
+<div class="bar"><h3 id="span"></h3><button id="viewSpan">View limiting pair ↑</button></div>
+<p class="muted">Counts come from the previously specified two-queue model 113. Each counter gets one added to keep it positive. The phase control is a diagnostic. Every extra input retains the same 104 clocks and overhead term.</p>
+</div>
+<p>At 3%, a simulated read-miss count removes every conflict. Read hits alone remove none for the shared range target. This suggests keeping miss information when modeling execution. The test says nothing about how long a miss takes. A rule chosen after seeing all measurements could use the extra input to memorize them.</p>
+<p class="warning">A compatible rule is a mathematical possibility. We have no 3% predictor here. The results also cannot tell us whether the physical cause is the cache, address translation, scheduling or a different part of the chip.</p>
+</section>
+<section id="pairs">
+<h2>Does the problem persist at the same shape?</h2>
+<p>Yes. Give each shape on each card its own rule and compare just the first launch with its repeat. Even with that freedom <strong>88 of 180</strong> pairs still fail at 3%. The numbers below let each launch take any time in its 21-run range. They include all 441 ways to choose a sample from each launch.</p>
+<div class="card">
+<div class="controls">
+<label class="tolerance"><span>Extra margin at each end <output for="pad" id="padValue">0 ns</output></span><input type="range" id="pad" min="0" max="8" step="1" value="0"></label>
+<button id="padZero">Use recorded times</button>
+</div>
+<div id="matchedBars"></div>
+<p id="robust" class="muted"></p>
+</div>
+<p class="muted">This sensitivity check holds the target at 3% on separate cards. Expanding both ends independently allows more uncertainty. The observed extrema are descriptive and do not bound future runs.</p>
+</section>
+<section id="proof">
+<h2>Why the test is exact</h2>
+<p>Let <i>Xᵢ</i> be the positive input vector for call <i>i</i>. Let <i>Lᵢ</i> and <i>Uᵢ</i> be the smallest and largest acceptable device times before adding relative error <i>ε</i>. A shared target uses the greater of the two lower endpoints and the lesser of the two upper endpoints. If they cross, even a single call may require some tolerance.</p>
+<div class="eq"><b>For each ordered pair i, j</b>, find at least one coordinate k with<br><code>(1 − ε) Lᵢ Xⱼₖ ≤ (1 + ε) Uⱼ Xᵢₖ</code></div>
+<p><b>Why failure rules out every allowed rule.</b> Set <i>r</i> to the smallest ratio <i>Xⱼₖ / Xᵢₖ</i>. Every component of <i>Xⱼ</i> is at least <i>r</i> times its counterpart in <i>Xᵢ</i>. Monotonicity and scaling force the output for <i>j</i> to be at least <i>r</i> times the output for <i>i</i>. If that exceeds the upper allowance, the pair is impossible.</p>
+<p><b>Why passing every pair suffices.</b> For each call <i>i</i>, scale every input coordinate so it reaches that call’s lower allowance. Take the minimum of those scaled coordinates. At any other call, some coordinate keeps that minimum below the upper allowance. Taking the maximum of the resulting functions over all calls satisfies every interval. This construction uses the observations solely to prove that the bound is sharp.</p>
+<p>For fixed endpoints with <i>Lᵢ ≤ Uᵢ</i>, one observation can always be explained. Two suffice to witness any failure. This completeness theorem concerns a finite list of observations and a specified class of rules. It does not establish completeness of the B300 execution model.</p>
+</section>
+<section id="evidence">
+<h2>Six sharp bounds</h2>
+<p>Lean checked the least possible worst-case error and the minimum spread of a new signal needed at 3%. A first-or-repeat indicator with two values achieves that spread in this data set. The certificate also checks the simulated read-miss count separately.</p>
+<div class="scroll"><table>
+<thead><tr><th>Device</th><th>Target</th><th>Minimum error</th><th>Conflicts at 3%</th><th>Minimum spread</th></tr></thead>
+<tbody id="bounds">
+<tr><td>Card A</td><td>Range</td><td>5.3639%</td><td>219</td><td>1.2984×</td></tr>
+<tr><td>Card B</td><td>Range</td><td>6.2058%</td><td>248</td><td>1.3111×</td></tr>
+<tr><td>Both</td><td>Range</td><td>6.2058%</td><td>297</td><td>1.3506×</td></tr>
+<tr><td>Card A</td><td>Median</td><td>6.1879%</td><td>322</td><td>1.3221×</td></tr>
+<tr><td>Card B</td><td>Median</td><td>6.8110%</td><td>365</td><td>1.3587×</td></tr>
+<tr><td>Both</td><td>Median</td><td>6.8110%</td><td>394</td><td>1.3659×</td></tr>
+</tbody></table></div>
+<p class="muted">Each row compares 32,400 ordered pairs, including self comparisons. These are six ways to analyze the same evidence. Conflict counts and the sensitivity checks are computed independently in Python and JavaScript. Lean checks the sharp thresholds and signal requirements on the integer inputs.</p>
+</section>
+<section id="recheck">
+<h2>Reproduce the result</h2>
+<p>This retrospective test uses 7,560 recorded timings from 90 shapes, two launches per shape, 21 observations per launch and two cards. The observations were already available during model development. <a href="../benchmarks/">Held-out predictions</a> are reported separately.</p>
+<div class="downloads">
+<div><a download href="envelope.zip"><b>Offline package · 961 kB ↓</b></a><p>Unzip and run <code>python3 -BSu reproduce.py</code>. Add <code>--lean --node</code> for Lean 4.37.1 and Node.js 22. The checks start with simulation tables and recorded times. No GPU is required.</p><code class="hash">4c90328bf00e74cb528446d2fdaa9c01f5002eb73686c679881ec4657f8f68e5</code></div>
+<div><b>Inspect the derivation</b><p><a href="README.md">Method and assumptions</a> · <a href="DurationComplete.lean">Completeness</a> · <a href="DurationSharp.lean">Sharpness</a> · <a href="DurationSignal.lean">New inputs</a> · <a href="DurationTable.lean">Certificate checker</a></p><p><a href="inputs/vectors.json">Timings</a> · <a href="inputs/counters.json">Counters</a> · <a href="summary/diagnostic.json">Exact results</a> · <a href="logic.mjs">Browser calculation</a></p><p id="verification"></p></div>
+</div>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/envelope/"></script>
+</body>
+</html>
