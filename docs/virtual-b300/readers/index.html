@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Which warps read together?</title>
+<meta name="description" content="Try all 4,095 combinations of twelve Tensor Memory readers. Compare predictions with B300 clock readings. Test one changed bit in a compiled loop.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="readers.css">
+<script type="module" src="readers.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to results</a>
+<div class="layout">
+<nav class="rail" aria-label="Page contents">
+<a href="../../" class="brand"><img src="../mark.svg" width="23" height="23" alt=""> MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#overview">At a glance</a>
+<a href="#choose">Choose readers</a>
+<a href="#results">All 4,095 masks</a>
+<a href="#lines">Timing across lengths</a>
+<a href="#groups">Six tests or nine?</a>
+<a href="#bit">One changed bit</a>
+<a href="#timing">The timing rule</a>
+<a href="#reproduce">Reproduce</a>
+<div class="aside"><a href="../tensor/">Eight readers ↗</a><a href="../decode/#length">Longer loops ↗</a><a href="../scheduling/#release">Block scheduling ↗</a><a href="../benchmarks/">Kernel timings ↗</a></div>
+</nav>
+<main>
+<header class="hero" id="overview">
+<div class="kicker"><span class="dot"></span> GPU performance &nbsp; / &nbsp; Tensor Memory</div>
+<h1>Virtual B300 <span>·</span> Which warps read together?</h1>
+<p>Warps 0, 1 and 2 took 16,356 ticks on B300 board B. Warps 0, 4 and 8 read the same amount of data in 49,080 ticks. A model with four independent paths predicted both times to within 0.2%.</p>
+<div class="badges"><span class="badge teal">Predictions fixed before testing</span><span class="badge blue">12 warp positions</span><span class="badge purple">Lean 4.37.1</span></div>
+</header>
+<p class="note">Each active warp reads 16,384 bytes per round across 32 lanes. In the model, each path delivers 256 bytes per tick. Two warps share a path if their numbers have the same remainder modulo four. We proposed this rule after the <a href="../tensor/">eight-warp experiment</a>. This test adds four readers. These are controlled loops inside a single block. Whole application kernels have additional costs.</p>
+<p id="rd-load" role="status">Checking 12,285 clock windows and the compiled loops…</p>
+<div id="rd-panel" hidden>
+<section id="choose">
+<div class="rd-header"><h2>Choose which warps read</h2><label>Measurements<select id="rd-board"></select></label></div>
+<p>Click a warp to turn it on or off. Try moving three readers from separate paths onto the same path. Each active lane reads 128 words in four instructions, repeated 256 times.</p>
+<div class="card rd-box">
+<div class="rd-buttons">
+<button data-select="7">Three paths</button><button data-select="273">One path</button><button data-select="17">Two sharing</button><button data-select="15">Four paths</button><button data-select="4095">All twelve</button>
+</div>
+<div id="rd-grid" class="rd-grid" role="group" aria-label="Active warps by path"></div>
+<div class="rd-strip"><span id="rd-mask"></span><span id="rd-size"></span></div>
+<div id="rd-times" aria-live="polite"></div>
+</div>
+<p class="muted">The hardware bar is the median of three inclusive windows. Timing starts at the first warp’s initial clock read and ends at the last warp’s final clock read. Both predictions exclude loop overhead, startup and drain. Each forecast uses the same total bandwidth.</p>
+</section>
+<section id="results">
+<h2>How well did the grouping predict time?</h2>
+<div id="rd-stats" class="kpis"></div>
+<p id="rd-detail"></p>
+<div class="scroll"><table><thead><tr><th>Readers on busiest path</th><th>Masks</th><th>Predicted ticks</th><th>All measured ticks</th><th>Mean error</th></tr></thead><tbody id="rd-bands"></tbody></table></div>
+<p>The four-path model predicts 16,384 ticks per reader on the busiest path. The single-path model predicts 4,096 ticks per active reader. The mean gives each mask equal weight and uses the absolute difference divided by measured time.</p>
+<details><summary>How much can the repeats change the score?</summary>
+<p id="rd-uncertainty"></p>
+<p>The calculations allow any target between the shortest and longest run of each mask. The largest relative error for one forecast occurs at one of those endpoints. Lean checked all 4,095 intervals, the mask enumeration and the smallest uniform bound in parts per million.</p>
+</details>
+</section>
+<section id="lines">
+<h2>Can one straight line explain each loop?</h2>
+<p id="rd-affine"></p>
+<div class="card">
+<div class="controls rd-controls"><label>Instruction width<select id="rd-width"></select></label><label>Active warp numbers<select id="rd-case"></select></label>
+<button id="rd-worst">Largest discrepancy</button></div>
+<p class="muted" id="rd-key"></p>
+<div id="rd-intervals"></div>
+<p id="rd-verdict" aria-live="polite"></p>
+</div>
+<p>For one set of active warps, subtract the proposed period times the number of rounds from every timing. If the period works, a single startup cost must fit inside every remaining interval. The first column gives the number of rounds. The last gives the range left over in ticks.</p>
+<details><summary>How did we check the smallest possible discrepancy?</summary>
+<p>Take two lengths. Their fastest and slowest times bound every possible slope. A second pair of lengths can force a conflicting bound. We computed the smallest amount by which every timing range would have to expand on both sides to admit one line. Lean checked the lower bound from those pairs and a matching line for every case.</p>
+<p>The original plan asked about integer periods and allowed a different intercept for each loop. After the first measurements we also allowed fractional slopes and offsets. These lines test the timing model. They do not change any clock prediction.</p>
+</details>
+</section>
+<section id="groups">
+<h2>How much evidence identifies the paths?</h2>
+<p id="rd-separation"></p>
+<div class="two">
+<div class="card"><h3>Six fast tests</h3><p>With at most four fixed paths, six tests force the four groups up to their names. Every five-test design leaves at least one alternative. Group sizes can differ.</p></div>
+<div class="card"><h3>Nine fast tests</h3><p>With no limit on paths, nine tests exclude all 54 possible collisions between groups. Each test excludes at most six. The result still allows any group to split further.</p></div>
+</div>
+<p>Read the <a href="../decode/#third">minimality argument</a>. These proofs use only information from a window too short to allow two active readers on the same path. They assume the assigned paths persist across launches and the counted data reach registers inside the window. The measurement code checks the final words and sentinels. It cannot directly confirm every intermediate delivery.</p>
+</section>
+<section id="bit">
+<h2>What if a single instruction bit changes?</h2>
+<p>Earlier measurements showed 64 and 74 ticks per round at the same volume. The first load’s wait mask was a clue. We compiled 125 variants to separate the effect of the wait from the effect of load width. Below are the predictions for a new test.</p>
+<div class="card">
+<div class="rd-buttons" id="rd-compare"><button data-compare="0">One changed bit</button><button data-compare="1">Swap two slots</button><button data-compare="2">Identical loops</button></div>
+<div id="rd-bits" aria-live="polite"></div>
+</div>
+<p>Each square represents one load of eight words per lane. The number is its producer slot. When the next round starts, a load may have to wait for earlier writes on specific slots. A highlighted interval spans the longest such dependency, measured in service ticks. Several intervals can tie.</p>
+<p>These loops have the same position relative to their own kernel entry. The compiler produced different setup and cleanup code. A measured difference would still need to be checked against those changes and against absolute placement. The executable was never modified after compilation.</p>
+</section>
+</div>
+<section id="timing">
+<h2>What does the timing rule guarantee?</h2>
+<p>Let <b>p</b> be the number of readers on the busiest path and <b>V</b> the longest dependency interval. Let <b>L</b> be an unknown delay after the earlier load completes. This delay is shared by all programs in the hypothesis. The virtual machine’s shortest repeating period is</p>
+<p class="eq">max(64 × p, V + L) ticks</p>
+<p>A path has to serve 64 ticks of work per reader. A wait that crosses the loop boundary also has to leave enough time for the earlier transfer and its delay. In this model, serving each reader consecutively attains both constraints. Lean proved that interleaving transfers cannot produce a shorter period.</p>
+<p>We can test this without choosing L. Suppose two loops share the same p and their dependency intervals differ by four ticks. If both periods exceed the capacity floor, they must differ by exactly four ticks. If the shorter period reaches the floor, the difference can only shrink. The raw point forecast stays at 64 × p ticks per round.</p>
+<p class="note">The proof describes an ideal periodic schedule. The interpretation of the encoded slots, the service rate, and whether the GPU realizes the best schedule remain hypotheses. None of these results establishes an upper bound on the time a B300 can take under contention.</p>
+</section>
+<section id="reproduce">
+<h2>Reproduce the checks</h2>
+<div class="downloads">
+<div><a href="triple-results.zip" download>Twelve-warp results ↓</a><p>All 18,573 launches per board, including every active warp’s clock readings.</p><code>python3 -BSu results.py --synthetic --lean</code></div>
+<div><a href="../decode/triple-predictions.zip" download>Original predictions ↓</a><p>Compiled listing, inputs and scoring plan.</p><a href="../decode/triple-designs.zip" download>Minimum-test proofs ↓</a></div>
+<div><a href="../decode/cuts-predictions.zip" download>One-bit experiment ↓</a><p>125 disassemblies and the predictions for 18,750 launches.</p><code>python3 -BSu cuts_verify.py --synthetic --lean</code></div>
+</div>
+<details><summary>Input digests and requirements</summary><p>Use Python 3.11 or newer and Lean 4.37.1 in separate extracted directories. The CPU checks read the original disassembly. Recompiling the PTX requires CUDA 13.2 and can change the machine code.</p><p>Twelve-warp prediction archive</p><code class="hash">ba5709a3b253a91ed1d5409b594609bda9e7c5ec41e6592d56e9e9d9b6cd63b4</code><p>One-bit prediction archive</p><code class="hash">8654d3d29ab8cbeae22dbcc1d49784a450f474b9c9bdb7f17fd03f44b069e44e</code></details>
+</section>
+</main>
+</div>
+<script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/readers/"></script>
+</body>
+</html>

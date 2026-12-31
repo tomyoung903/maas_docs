@@ -4,7 +4,7 @@ from pathlib import Path
 def sha(b):return hashlib.sha256(b).hexdigest()
 def pack(x):return (json.dumps(x,sort_keys=True,separators=(',',':'),allow_nan=False)+'\n').encode()
 def main(home,out,trial,boards):
-    assert trial in ('tmem','release','stride')and boards in ('A','B','AB')
+    assert trial in ('tmem','release','stride','triple')and boards in ('A','B','AB')
     web=Path('docs/virtual-b300')/('scheduling'if trial=='release'else'decode')
     src=Path(__file__).resolve().parent
     base=home/'frozen'/(trial+'1')
@@ -28,10 +28,20 @@ def main(home,out,trial,boards):
     extra={
       'tmem':'TrafficWindow RegisterGrouping GroupCount CollisionTree RareColumn FixedCollision',
       'release':'RefillEvidence',
-      'stride':'TrafficTable LoopPeriod'
+      'stride':'TrafficTable LoopPeriod',
+      'triple':'TrafficTable TwelveError AffineWindows'
     }
     for k in extra[trial].split():
         f=k+'.lean';file(f,home/'step'/f)
+    if trial=='triple':
+        seal=web/'triple-designs.zip'
+        assert sha(seal.read_bytes())=='22b1e92ceaa9d4330da50a05d6c6864531d2cb230332a08cf712d156b9149fcc'
+        with zipfile.ZipFile(seal)as z:
+            for k in z.namelist():
+                add(k,z.read(k))
+                if k.endswith('.lean'):assert (home/'step'/k).read_bytes()==storage[k]
+        for k in ['triple_volume.py','triple_ranges.py','triple_affine.py','triple_error.py']:
+            file(k,home/k)
     if trial=='stride':
         r=home/'frozen/strideReplication'
         file('replication.json',r/'commit.json')
@@ -47,7 +57,7 @@ def main(home,out,trial,boards):
         for k in ('observed.json','scores.json'):
             file(f'{b}/{k}',folder/k)
         if trial=='stride':file(f'{b}/period.json',folder/'period.json')
-        for proof in {'tmem':['GroupCard','CapacityCard'],'release':['RefillCard'],'stride':['Stride','Period']}[trial]:
+        for proof in {'tmem':['GroupCard','CapacityCard'],'release':['RefillCard'],'stride':['Stride','Period'],'triple':['TripleTraffic','TripleError','TripleAffine']}[trial]:
             k=proof+b+'.lean';file(k,home/'step'/k)
     with tempfile.TemporaryDirectory()as path:
         tmp=Path(path)
