@@ -273,7 +273,7 @@
 <p>We also compare which readers interfere. The proposed pairs are <b>0 and 4, 1 and 5, 2 and 6, 3 and 7</b>. For each instruction width, we predict that these four pair medians exceed each of the other 24. All ties count as misses. Lean proves three exact pair answers can identify this assignment among 105 pairings. Two cannot, even if we choose the second question after the first answer. Timings give indirect evidence about sharing.</p>
 <p><a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#tcgen05-instructions">NVIDIA’s PTX rules</a> specify warp access to Tensor Memory. The <a href="https://arxiv.org/pdf/2612.19167#page=4">Blackwell study</a> motivated the four-way alternative. The test uses no fitted latency or bandwidth adjustment.</p>
 <div class="actions"><a href="tmem-predictions.zip" download>Test plan, decoded loops and Lean proofs ↓</a> <code>python3 -BSu tmem_verify.py --lean</code></div>
-<p>Board B completed 8,925 trials. All labels were stable between the two reads. <b>4,935 trials were too fast for 512 bytes per tick.</b> With all eight warps reading at width 32, the inclusive interval was 32,687 ticks in each of seven runs. The interior reads required an average of about 1,018.52 bytes per tick if they all completed within this window.</p>
+<p>Both boards completed 8,925 trials each. All labels were stable between the two reads. <b>On each board, 4,935 trials were too fast for 512 bytes per tick.</b> With all eight warps reading at width 32, the inclusive interval was 32,687 ticks in all 14 runs. The interior reads required an average of about 1,018.52 bytes per tick if they all completed within this window.</p>
 <p>The proposed four pairs had longer durations than every other pair, even comparing each pair’s fastest repetition with the other pair’s slowest. That held for all five instruction widths. The comparison identifies a pattern in the data. It leaves the physical explanation open. <a href="../tensor/">Try all 255 masks and see why 17 runs preserve every integer bound.</a></p>
 </section>
 <section id="length">
@@ -312,7 +312,17 @@
 <section id="third">
 <h2>Does the rule hold with a third reader?</h2>
 <p>In the next test we add a third group of four warps. The four-path hypothesis now predicts 64, 128 or 192 ticks per fully utilized round, depending on the busiest path. At width 32 we will test all 4,095 nonempty masks, including 3,840 that use at least one of the new warps. The schedule contains 18,573 launches per board.</p>
-<p>We also chose six masks that could identify the four classes if each window is too short for any two active warps to share a path and at most four paths exist. Nine masks suffice to check every cross-class pair without assuming how many paths there are. The latter test leaves open whether a class can be split further.</p>
+<p>A fast result can rule out two readers sharing a path. Take four readers running for 256 rounds. After omitting two rounds, each reader still needs 4,161,536 bytes. At a limit of 256 bytes per tick per path, any window shorter than <b>32,512 ticks</b> means all four readers used different paths. This assumes every counted byte was delivered inside the window.</p>
+<h3>How many fast results are enough?</h3>
+<div class="two">
+<div class="card"><h3>6 tests for at most four paths</h3><p>These four-reader tests force exactly the grouping by warp number modulo four. Five positive answers always leave another grouping possible, even if you choose the tests adaptively. We assume a fixed assignment. We allow unequal group sizes.</p></div>
+<div class="card"><h3>9 tests with no limit on paths</h3><p>We can rule out sharing between any two warps in different proposed groups. Each test checks at most six of the 54 pairs. Nine cover every pair once. The result still allows a proposed group to split into smaller ones.</p></div>
+</div>
+<details><summary>Why can’t five tests identify the four groups?</summary>
+<p>Give each group one column and each test a row. We can add a reader in a missing column, since any extra evidence only helps. Each of the three readers in a column must appear at least once or we could move the untested reader to another group. With five rows, each column has a reader that appears just once. If two such readers appear in the same row, they can swap groups.</p>
+<p>So we can put four single appearances on a diagonal. Use the fifth row as a reference. Each of the twelve remaining cells can either repeat the reference reader in its column or use the third reader. For every one of these 4,096 possibilities, Lean checked an alternative assignment that keeps each row separated. These minima use only the information that readers in each test had different paths. They do not count any other information in the duration.</p>
+</details>
+<div class="actions"><a href="triple-designs.zip" download>Lean proofs of both minima ↓</a><code>python3 -BSu verify_design.py</code></div>
 <div class="actions"><a href="triple-predictions.zip" download>12-warp predictions and test designs ↓</a><code>python3 -BSu triple_verify.py --synthetic</code></div>
 </section>
 <section id="model">
