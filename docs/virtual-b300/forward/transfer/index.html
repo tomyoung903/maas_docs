@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Eight timing rules on full kernels</title>
+<meta name="description" content="Run a vector kernel with eight instruction timing rules. Compare all 23,520 B300 timings and explore the exact limit on explanations based on clock speed and overhead.">
+<link rel="icon" href="../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../state/reuse/reuse.css">
+<link rel="stylesheet" href="transfer.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../"><img src="../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">What failed</a>
+<a href="#run">Run the simulator</a>
+<a href="#sizes">Compare grid sizes</a>
+<a href="#results">Measure the error</a>
+<a href="#proof">Test the overhead theory</a>
+<a href="#example">Check the arithmetic</a>
+<a href="#next">What to test next</a>
+<a href="#verify">Reproduce the results</a>
+<div class="aside">
+<a href="../../">Virtual B300 ↗</a>
+<a href="../">Blind test 2 ↗</a>
+<a href="../inversion/">Read delays ↗</a>
+<a href="../../instructions/">Instruction tests ↗</a>
+<a href="../../dependencies/">Register dependencies ↗</a>
+<a href="../../vectors/">Vector programs ↗</a>
+<a href="../../transport/">Memory timing ↗</a>
+<a href="../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header id="top" class="hero">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Instruction timing</div>
+<h1>Why is every forecast too fast?</h1>
+<p>For all 560 earlier cases on both B300 boards, <strong class="orange">even the slowest of eight predictions beat the fastest observed time</strong>. Separating instruction throughput from result latency helps a little. A fixed launch cost alone cannot explain the gap.</p>
+<div class="actions"><a href="#run" class="primary">Run a kernel</a><a href="#proof">Test the overhead theory</a><a href="evidence.zip" download>Simulator and proof ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#results"><b>56.19<i>%</i></b>Mean absolute error with the proposed rule<small>Board A · baseline 56.74%</small></a>
+<a href="#proof"><b class="orange">15.38<i>%</i></b>Best possible worst error with flexible offsets<small>Board A · all eight rules and a free clock</small></a>
+<a href="#sizes"><b class="teal">1,134 <i>new cases</i></b>Forecasts frozen before timing<small>81 symbols · no device results yet</small></a>
+</div>
+<p class="muted" id="status" role="status">Checking the forecasts, samples and exact bounds…</p>
+<noscript><p>Enable JavaScript for the interactive simulator or <a href="RESULTS.md">read the results offline</a>.</p></noscript>
+<section id="run">
+<h2>Run a full kernel on the virtual chip</h2>
+<p>Choose a compiled path and a number of blocks. Each block processes 1,024 elements. The worker schedules four warps per block across 148 simulated SMs. It receives projected instructions, resource limits and a grid size. It never receives the operator name or the recorded times.</p>
+<div class="card">
+<div class="controls">
+<label for="panel">Test set<select id="panel"><option value="prior">35 measured symbols</option><option value="forward">81 held-out symbols</option></select></label>
+<label class="grow" for="symbol">Symbol<select id="symbol"></select></label>
+<label for="shape">Registered grid<select id="shape"></select></label>
+<label for="grid">Blocks<input id="grid" type="number" inputmode="numeric" min="1" max="32768" step="1" required value="37"></label>
+</div>
+<div class="controls examples" id="examples">
+<button type="button" data-ref="prior/mse-37x1024">MSE · 37</button>
+<button type="button" data-ref="prior/mse-4096x4096">MSE · 16,384</button>
+<button type="button" data-ref="prior/sign-4096x4096">Sign · 16,384</button>
+<button type="button" data-ref="prior/cosh-768x4096">Cosh · 3,072</button>
+<button type="button" data-ref="forward/f16-cosh-32384">FP16 cosh · 32,384</button>
+</div>
+<div class="compare" id="summary"></div>
+<div id="timings"></div>
+<p id="describe" class="muted"></p>
+<div class="controls">
+<label for="arm">Instruction rule<select id="arm"></select></label>
+<label for="order">Replay engine<select id="order"><option value="fast">Independent local steps</option><option value="ordered">Chronological steps</option></select></label>
+<button type="button" id="start" class="primary" disabled>Simulate</button>
+<button type="button" id="stop" disabled>Stop</button>
+<button type="button" id="share">Copy link</button>
+</div>
+<p id="call" role="status" class="callcheck">Loading the instruction stream…</p>
+<div id="live"></div>
+<details><summary>How the eight rules differ</summary>
+<p>The baseline <code>legacy</code> reproduces dispatcher D. The primary comparison <code>pipe</code> lets an operation start before its predecessor’s result is available on the same unit. A consumer still has to wait. Each cell shows the resource, the service interval and the result delay in ticks. A shared name means a shared resource within a warp scheduler’s partition.</p>
+<div id="laws"></div>
+<p>The remaining rules are sensitivity tests. For example, <code>merge</code> places all six classes on one resource, and <code>own</code> provides separate resources for the three special operations. No per-kernel duration is used to set these numbers.</p>
+</details>
+</div>
+</section>
+<section id="sizes">
+<h2>Where does the prediction fall short?</h2>
+<p>Each row is a registered grid for the selected symbol. Select a row to run it above. The line spans all eight forecasts. Recorded ranges cover the 21 observed times on each board. The solid markers show <code id="selected">pipe</code> and the two medians.</p>
+<div class="card">
+<h3 id="sizeTitle"></h3>
+<div class="legend"><span class="teal">● Simulation</span><span class="orange">● Board A</span><span class="purple">● Board B</span><span>Same linear scale within each row</span></div>
+<div id="sizeRows"></div>
+<p class="muted" id="sizeNote"></p>
+</div>
+</section>
+<section id="results">
+<h2>Does separating the two delays help?</h2>
+<p>On each board, the prespecified alternative improves 168 predictions, ties 347 and worsens 45. The gain comes entirely from paths with a base-two exponential, reciprocal or reciprocal square root. In the other 336 cases, <code>pipe</code> and <code>legacy</code> predict the same time.</p>
+<div class="card">
+<div class="controls">
+<label for="board">Board<select id="board"><option>A</option><option>B</option></select></label>
+<label for="group">Programs<select id="group"><option value="all">All paths</option><option value="special">With a special operation</option><option value="other">Without a special operation</option></select></label>
+</div>
+<div id="scores"></div>
+<p class="muted" id="scoreNote"></p>
+</div>
+<p>Each case has equal weight in the mean absolute percentage error (MAPE). Bias keeps the sign. The path mean gives equal weight to distinct anonymous instruction paths. Counts within 3% and 10% include equality. The comparison uses absolute error against each observed median.</p>
+<p class="note">On the new panel, <code>pipe</code> raises 215 forecasts and lowers 61 relative to D. The other 858 are unchanged. These are changes in predictions. All 1,134 device timings per board are pending. The original <a href="../">six-rule blind test</a> and its primary forecast stay unchanged.</p>
+</section>
+<section id="proof">
+<h2>Could a missing overhead fix the model?</h2>
+<p>Give every operator its own offset, every input shape another offset, and the whole board one adjustable clock multiplier. Allow negative offsets too. For each case, independently choose any time between the fastest and slowest forecast and any observation in the measured range. How small could the largest percentage error possibly be?</p>
+<div class="card">
+<div class="controls">
+<label for="device">Board<select id="device"><option>A</option><option>B</option></select></label>
+<label for="bounds">Measurements<select id="bounds"><option value="range">Full observed ranges</option><option value="median">Medians only</option><option value="wide">Ranges widened by ±32 ns</option></select></label>
+<label for="scope">Cases<select id="scope"><option value="all">All cases</option><option value="unary">Single input only</option><option value="special">With a special operation</option><option value="other">Without a special operation</option></select></label>
+<label for="scale">Common multiplier<select id="scale"><option value="free">Any nonnegative value</option><option value="fixed">Fixed at one</option></select></label>
+</div>
+<div class="compare" id="bound"></div>
+<div class="controls">
+<label class="stretch" for="goal">Allowed worst error <output id="percent" for="goal"></output><input id="goal" type="range" min="0" max="2500" step="1" value="300"></label>
+<button type="button" data-goal="300">3%</button><button type="button" data-goal="1000">10%</button><button type="button" data-goal="1600">16%</button>
+</div>
+<div id="verdict" class="eq" aria-live="polite"></div>
+<h3>Which measurements force this limit?</h3>
+<p id="sum"></p>
+<div id="edges"></div>
+<p class="muted">Each row uses one side of the error inequality, in ns. The lower side uses the smallest permitted observation and the slowest simulation. The upper side uses the largest permitted observation and the fastest simulation. Select a case to inspect its full record.</p>
+</div>
+<p>The diagnostic was designed after the data were available. Its offsets, clock and case choices never enter the simulator. This is an optimistic bound on worst error for a specified family of explanations. It does not bound the error of a different model or predict a new kernel’s time.</p>
+</section>
+<section id="example">
+<h2>Check one bound with four cases</h2>
+<p>On board A, compare elementwise squared error (<code>mse</code>) with <code>sign</code>. Compute how much longer each takes at 16,384 blocks than at 37. Then subtract the growth for <code>sign</code> from the growth for <code>mse</code>. All fixed operator and shape costs cancel.</p>
+<div class="scroll"><table>
+<thead><tr><th>Operator and grid</th><th>Observed range (ns)</th><th>Eight forecasts (ns)</th><th>Sign</th></tr></thead>
+<tbody>
+<tr><td>MSE · 16,384</td><td><b>14,591</b>–15,520</td><td>7,877–<b>7,975</b></td><td>+</td></tr>
+<tr><td>MSE · 37</td><td>1,248–<b>1,281</b></td><td><b>259</b>–280</td><td>−</td></tr>
+<tr><td>Sign · 16,384</td><td>9,888–<b>9,921</b></td><td><b>7,613</b>–7,662</td><td>−</td></tr>
+<tr><td>Sign · 37</td><td><b>1,215</b>–1,248</td><td>231–<b>252</b></td><td>+</td></tr>
+</tbody></table></div>
+<p>Choose the bold endpoints to make the observed contrast as small as possible and the simulated one as large as possible. Even then, hardware gives <b>4,604 ns</b> and the model gives only <b>355 ns</b> at the nominal clock. The four observed endpoints sum to 27,008 ns. At relative error <i>e</i>, the most the four allowances can cover is 27,008 × <i>e</i>.</p>
+<div class="eq">4,604 − 27,008 × <i>e</i> ≤ 355 &nbsp; ⇒ &nbsp; <i>e</i> ≥ 4,249 / 27,008 ≈ <b>15.7324%</b></div>
+<p>If the multiplier is free, combine this comparison with a second one using <code>erf</code> and <code>lerp_tensor</code>. Weights 12,871 and 355 cancel the multiplier exactly. The resulting limit is 28,873,247 / 187,708,944 ≈ <b>15.3819%</b>. Lean also checks a feasible assignment for all 560 cases at that limit, so a stronger bound for this relaxed family is impossible.</p>
+<div class="actions"><button id="four" type="button">Inspect the four cases</button><button id="eight" type="button">Cancel the multiplier</button></div>
+</section>
+<section id="next">
+<h2>What would distinguish the missing mechanisms?</h2>
+<p>The gap changes with both operator and grid size. The large MSE grid reads two inputs while sign reads one. That suggests a test of how the chip serves multiple loads. Yet the single-input cases alone still force more than 11% worst error on both boards, even with the free multiplier and full observed ranges.</p>
+<p>Compare independent and dependent reads with the same byte count, opcode counts and grid. Then change the prior cache history without changing the timed kernel. These comparisons can separate queueing, residency and promotion hypotheses. The bound by itself identifies none of them.</p>
+<div class="actions"><a href="../inversion/">Change the read delay ↗</a><a href="../../state/reuse/">Change the cache history ↗</a><a href="../../ordering/">Change warp order ↗</a></div>
+</section>
+<section id="verify">
+<h2>Reproduce the experiment</h2>
+<p>The C++ and JavaScript simulators agree on all 1,516 anonymous workloads. Sharing identical programs and timing rules leaves 7,342 distinct simulations and 25,868,147,528 warp issues. The registered chronological controls cover 132 workloads. The baseline reproduces both earlier D ledgers, including dispatch and event signatures.</p>
+<p>The proof uses exact integers after clearing denominators. Lean verifies all 48 conditional bounds, including the equivalence to choosing rational times in the intervals. It assumes the supplied observation ranges and simulated endpoints. It cannot certify the instrument, the instruction projection or a hardware timing law.</p>
+<div class="downloads">
+<div><h3>Run and verify</h3>
+<p><a href="evidence.zip" download>Evidence, code and Lean sources ↓</a><br><a href="RESULTS.md">Reproduction guide</a> · <a href="../transfer-plan.zip">Original protocol archive</a></p>
+<p><code>python3 -BSu run.py</code><br><code>python3 -BSu run.py --node</code><br><code>python3 -BSu run.py --fresh</code></p>
+</div>
+<div><h3>Inspect the data</h3>
+<p><a href="times.json">13,552 forecasts</a> · <a href="samples.json">23,520 timings</a> · <a href="score.json">Score sheets</a> · <a href="obstruction.json">Exact certificates</a></p>
+<p><a href="TransferRules.md">Test protocol</a> · <a href="constants.json">Instruction assumptions</a> · <a href="pipeline.mjs">Simulator</a> · <a href="verify.mjs">Independent checker</a></p>
+<p><a href="Choices.lean">Interval theorem</a> · <a href="AddARangeAll.lean">Board A proof</a> · <a href="ExactBounds.lean">All 48 bounds</a></p>
+</div>
+</div>
+<details><summary>SHA-256 digests</summary><p>Complete archive</p>
+<code class="hash">5a99fe094b979daf97f4e8aab2bfa1a8926c14f9bc2a07dd10a0a3cc864c1618</code>
+<p>All predictions in times.json</p><code class="hash">be86d02607462e8a412bf112bed6ee31b7298cb50f3c6abbf1b3203313b10e31</code>
+<p>Original <a href="plan.json">registration</a></p><code class="hash">891e3acbe2f1ab73c0b1e1bcb9ec35d9d132d4203ccc55a229048f041d9bfd4d</code>
+</details>
+</section>
+</main>
+</div>
+  <script defer src="../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/"></script>
+</body>
+</html>
