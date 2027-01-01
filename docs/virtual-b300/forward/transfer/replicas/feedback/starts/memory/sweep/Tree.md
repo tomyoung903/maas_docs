@@ -1,0 +1,5 @@
+# Tree PLRU and repeated preparations
+
+Quantify the distinction between eviction, identical responses on continuations disjoint from the preparation, and identical responses on unrestricted continuations. Use a full binary tree accessing a single 16-way set. A miss follows the victim bits from the root and replaces exactly that tag. A hit updates the ancestral bits away from its leaf, as does a miss.
+
+For a sweep of n distinct labels use n=0,1,... until the observational state coincides for all initial labels and bits. For the general proof exploit symmetry by ordering children at each node by its current victim bit. A label cannot be hit in this particular preparation after its way has already been touched. Account for the positions at which there can still be a hit in a leaf other than the miss victim. Determine a sharp threshold if possible. Also test the repeated scan of 16 tags that resets the age policy. Keep observations as ordered hit or miss bits. No timings, training or device access.

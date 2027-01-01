@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · When does a cache forget?</title>
+<meta name="description" content="Replay a cache that remembers arbitrarily long sweeps, try a common reset under three replacement rules, and inspect the shortest contiguous eviction windows.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="sweep.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#phase">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Cache history</a>
+<a href="#phase">Sixteen histories</a>
+<a href="#repeat">The 77th request</a>
+<a href="#order">Tree replacement</a>
+<a href="#common">One sequence</a>
+<a href="#sets">Both kernels</a>
+<a href="#search">Find a window</a>
+<a href="#verify">Check the proofs</a>
+<div class="aside">
+<a href="../">Launch history ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../">Repeated launches ↗</a>
+<a href="../../../../">The L2 boundary ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Memory preparation</div>
+<h1>When does a cache forget?</h1>
+<p>We want a repeatable starting point for the <a href="../#forecast">twelve-launch forecasts</a>. A long sweep can evict every old line while the next kernel still remembers how the cache started. In one model, <strong>sixteen different histories survive a sweep of any length</strong>. Changing the access order can erase them.</p>
+<div class="actions"><a href="#phase" class="primary">Run the counterexample</a><a href="#common">Try one reset</a><a href="#verify">Get the proofs ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#repeat"><b>77 <i>requests</i></b>Exact reset for a repeated scan<small>Static RRIP · disjoint future</small></a>
+<a href="#order"><b class="teal">33 → 47</b>When the sweep can be reused<small>Tree PLRU · distinct scan</small></a>
+<a href="#common"><b class="blue">94 <i>requests</i></b>One sequence for three rules<small>One set · disjoint future</small></a>
+</div>
+<p class="note">These are proofs about a <b>single full set with 16 ways</b>. Each way holds one line. We observe hits and misses in order. The real B300’s address mapping, replacement policy and request order remain open. No device timing or kernel-specific adjustment enters this page.</p>
+<div id="status" role="status" class="muted">Loading the replay…</div>
+<section id="phase">
+<h2>Sixteen histories, even after a million misses</h2>
+<p>Start with the same sixteen old tags. Change only their two-bit ages. With static re-reference interval prediction (RRIP), a miss replaces the first slot at age 3. If needed, all ages advance together until a 3 appears. The new line starts at 2. A hit resets its age to 0.</p>
+<p>One family of initial ages rotates forever on misses. A full turn takes sixteen misses. The labels in the sweep can all be new and every old tag can be gone. The phase of that rotation still determines which tag a later request evicts.</p>
+<div class="card">
+<div class="controls">
+<label for="misses" class="stretch">Distinct sweep tags
+<input type="number" id="misses" min="0" max="1000000000000" value="1000000" step="1"></label>
+<button id="nextMiss">One more miss</button>
+<label for="startPhase" class="stretch">Initial victim index<select id="startPhase"></select></label>
+</div>
+<div id="rotation" class="screen"></div>
+<p class="caption">Columns are physical ways 0 to 15. The last two rows show the new kernel’s tags. The simulator advances long sweeps by their remainder modulo 16 using the proved rotation rule.</p>
+<div class="summary" id="phaseAnswer" aria-live="polite"></div>
+<details><summary>See all sixteen possible responses</summary>
+<div id="matrix" class="scroll"></div></details>
+</div>
+<p>To identify a difference, read tags 0 through 15 twice. In this rotating family the first pass fills the set. The second hits every line and gives them all age 0. Request tag 16 and the lowest-index rule evicts the tag in slot 0. The 34th request tests one of the first sixteen tags. Each possible phase has a different single miss among those alternatives. Comparing two phases needs just one choice of that last request.</p>
+<p class="caption">This gives a lower bound of sixteen states for an exact predictor of the rule. It is independent of the <a href="../#proof">fifteen-state timing result</a> from observed B300 data.</p>
+</section>
+<section id="repeat">
+<h2>Why the 77th request matters</h2>
+<p>Now cycle through the same sixteen labels, 0 to 15. These two starting sets have identical tags. Only the last slot’s age differs. We stop at the selected length, then run the same 34-request test on fresh addresses. A difference in any column is enough to disprove a reset.</p>
+<div class="card">
+<div class="controls">
+<label for="count" class="stretch">Requests before the test
+<input type="range" min="0" max="96" step="1" id="count" value="76"></label>
+<output for="count" id="countOut">76</output>
+<button data-n="60">60</button><button data-n="61">61</button><button data-n="76">76</button><button data-n="77">77</button>
+</div>
+<div id="ageState" class="screen"></div>
+<div class="scroll" id="signals"></div>
+<div id="ageAnswer" class="summary" aria-live="polite"></div>
+<p id="selectedPair" class="caption"></p>
+</div>
+<ol class="reason">
+<li><b>By request 61, every line belongs to the scan.</b> A pass that leaves an outsider must advance its age. Otherwise every touched tag stays young and all sixteen tags fit. With an outsider still present after three passes, its age must already be 3. The three trailing tags are then young. Another thirteen requests suffice to remove it.</li>
+<li><b>One full turn later every age is zero.</b> Each of the sixteen hits has cleared its own age. The slots can hold different permutations. Every subsequent request to disjoint addresses gives the same response from every starting set.</li>
+<li><b>No shorter prefix of this cycle works for all starting sets.</b> Lean checks a failed comparison for each of the 77 shorter prefixes and proves the guarantee for every length from 77 onward.</li>
+</ol>
+<p>To reuse the scan’s own addresses later, append sixteen new labels, 16 through 31. The first tie goes to slot 0 and the remaining misses take slots 1 through 15 in order. After 93 requests even the slot contents agree.</p>
+</section>
+<section id="order">
+<h2>The tree keeps a different kind of history</h2>
+<p>Tree pseudo-LRU uses one direction bit at each fork. A miss follows the bits down to a victim. A hit or miss points every fork along that path away from the accessed leaf. Below, each row lists tags in the order that sixteen new misses would evict them. The first column is the next victim.</p>
+<div class="card">
+<div class="controls">
+<label for="pattern">Preparation<select id="pattern"><option value="pair">Distinct labels</option><option value="hold">Repeat sixteen labels</option></select></label>
+<label for="turn" class="stretch">Requests so far<input type="range" id="turn" min="0" max="47" value="32"></label>
+<output for="turn" id="turnOut">32</output>
+</div>
+<div class="controls" id="jumpTree"></div>
+<div class="screen" id="treeState"></div>
+<div id="treeAnswer" class="summary" aria-live="polite"></div>
+<p class="caption">Highlighted cells show differences between two possible starting sets. A query below the rows is a hypothetical next request. Moving the slider always replays the original preparation.</p>
+</div>
+<p>After 32 distinct labels, a single untouched way can remain. It has to be the next victim. If it were elsewhere, another miss would leave it untouched after 33, contradicting the eviction proof. From request 33 onward, every access selects the victim, even if that request hits. The latest sixteen labels are in identical order by request 47.</p>
+<div class="scroll"><table>
+<thead><tr><th>Distinct labels in one set</th><th>Evict every old tag outside the sweep</th><th>Erase effects on disjoint addresses</th><th>Erase effects on all addresses</th></tr></thead>
+<tbody>
+<tr><th>LRU</th><td>16</td><td>16</td><td>16</td></tr>
+<tr><th>Tree PLRU</th><td>33</td><td>33</td><td>47</td></tr>
+<tr><th>Static RRIP</th><td>61</td><td>No finite count</td><td>No finite count</td></tr>
+</tbody></table></div>
+<p class="caption">These thresholds allow the sweep to hit labels already present in the initial set. With guaranteed misses, tree PLRU evicts all sixteen old tags in sixteen requests. For a separate independent uniform random victim, a given original tag survives <i>n</i> misses with probability (15/16)<sup>n</sup>. The deterministic pseudo-random stream in the forecast has a different assumption.</p>
+</section>
+<section id="common">
+<h2>One preparation for all three deterministic rules</h2>
+<p>Repeat labels 0 through 15 for <b>77 requests</b>, stopping on 12. Then visit new labels beginning with 16. The last sixteen requests of the cycle are all distinct. They count toward the tree’s requirement as well.</p>
+<div class="card">
+<div class="controls">
+<label for="goal" class="stretch">After preparation<select id="goal"><option value="17">Use only disjoint addresses · 94 requests</option><option value="31">Allow any later address · 108 requests</option></select></label>
+<button id="shuffle">Change starting set</button>
+</div>
+<div id="segments"></div>
+<div id="commonState" class="screen"></div>
+<div class="summary" id="commonAnswer" aria-live="polite"></div>
+</div>
+<p>The proof covers every valid initial state separately under each rule. Different rules may predict different outcomes. These lengths suffice. Whether another sequence can do better remains open.</p>
+<p class="note">Applying this construction on a GPU would require control of which tags share a set, the order they reach it and interference from other requests. A long sequential read does not provide that control.</p>
+</section>
+<section id="sets">
+<h2>Does the sweep in the forecast evict the old tags?</h2>
+<p>Our <a href="../#forecast">sealed forecasts</a> assume no target tags are present after 518,144 packets of other reads. Each packet carries four 128-byte tags. This 253 MiB sweep is twice the model’s total 126.5 MiB capacity. Tag counts still vary across sets.</p>
+<div class="card">
+<div class="controls">
+<label for="layout" class="stretch">Assignment of 148 blocks<select id="layout"><option value="3">Any balanced assignment</option><option value="1">Alternating</option><option value="2">First half then second half</option><option value="0">Count home tags alone</option></select></label>
+<label for="size" class="stretch">Preparation packets<select id="size"></select></label>
+</div>
+<div id="bounds" class="scroll"></div>
+<p class="caption">Ranges run over both target footprints and four synthetic mappings. An exposed set falls below the guarantee. The tag columns are upper bounds. The placement giving the fewest accesses to one set may differ from the worst placement for another.</p>
+</div>
+<p>The simulated cache has two halves of 32,384 sets each. A packet sends two home tags to each half and stores two additional copies in the issuing half. To test any balanced assignment, count the copies each block sends to one set. Add the 74 smallest counts to its home tags. A single failing set suffices to refute a universal claim. There is no search over measured times.</p>
+</section>
+<section id="search">
+<h2>The shortest sweep in a fixed 1 GiB pool</h2>
+<p>Move the starting address inside a pool immediately after the target. Demand enough touches to evict every old tag in every set, for both kernels and all four mappings. The same relative start and length must work in all eight cases. The plot shows feasible starts by default. Choose the entire pool to see where the remaining space runs out. This calculation concerns tag eviction only. Replacement metadata can still differ.</p>
+<div class="card">
+<div class="controls">
+<label for="policy">Rule<select id="policy"><option value="1">Tree PLRU · 33</option><option value="0">LRU · 16</option><option value="2">Static RRIP · 61</option></select></label>
+<label for="copies">Coverage<select id="copies"><option value="3">All balanced assignments</option><option value="0">Home tags alone</option></select></label>
+<label for="extent">Plot range<select id="extent"><option value="fit">Feasible starts</option><option value="all">Entire pool</option></select></label>
+<label for="stride">Alignment<select id="stride"><option value="1">One packet</option><option value="592">Full rounds of 592</option></select></label>
+</div>
+<div class="controls">
+<label class="stretch" for="offset">Start inside the pool, in packets<input type="range" id="offset" value="399454" min="0" max="2097151"></label>
+<output for="offset" id="where"></output>
+<button id="zero">Start at zero</button><button id="best">Shortest</button><button id="worst">Worst start</button>
+</div>
+<div id="surface" class="plot"></div>
+<div id="windowAnswer" class="summary" aria-live="polite"></div>
+<div id="certificate"></div>
+<details><summary>How do we rule out every shorter length?</summary>
+<p id="coverText"></p>
+<div id="certRows" class="scroll"></div>
+<p class="caption">Each row covers a range of starting positions at the next shorter length. Its example set fails everywhere in the range. Each still shorter window can be extended inside the pool to this failing length.</p>
+</details>
+</div>
+<div id="bestList" class="scroll"></div>
+<p class="caption">“Any start” is the shortest length that works wherever a window of that size fits. One round has 148 blocks with four warps each. The two targets are BF16 fmax with 194,304 packets and FP16 addcmul with 188,432. The same virtual addresses and hash seeds are used throughout. Different physical addresses may require different lengths.</p>
+</section>
+<section id="verify">
+<h2>What the proofs cover</h2>
+<p>The Lean modules check the replacement arguments, the counterexamples, the conditional window certificates and the two common sequences. Separate C++ and JavaScript implementations enumerate the actual synthetic addresses. The shorter-window proof depends on those computed counts. None of the files uses a GPU, timing input or fitted coefficient.</p>
+<div class="scroll"><table><thead><tr><th>Download</th><th>Contents</th><th>Full check</th></tr></thead><tbody>
+<tr><th><a href="tree.zip" download>Common sequence ↓</a></th><td>Tree order, 33 and 47, cyclic counterexample, combined proof</td><td><code>--fresh</code></td></tr>
+<tr><th><a href="phase.zip" download>Age model ↓</a></th><td>Sixteen phases, 77-case lower bound, executable tests</td><td><code>--fresh</code></td></tr>
+<tr><th><a href="sweep.zip" download>Counts and windows ↓</a></th><td>21,762,048 counters and crossings, shortest-window witnesses</td><td><code>--rerun --fresh</code></td></tr>
+</tbody></table></div>
+<p>Extract one archive and run <code>python3 -BSu verify.py</code>. The optional flags rebuild Lean 4.37.1 proofs and replay imports with <code>leanchecker</code>. Rebuilding the counters also requires a C++17 compiler. The browser examples and verification scripts use JavaScript. The README files list the prerequisites.</p>
+<p><a href="History.md">Age experiment</a> · <a href="Tree.md">Tree experiment</a> · <a href="Sweep.md">Set counts</a> · <a href="Window.md">Search limits</a> · <a href="windows.json">Window certificates</a> · <a href="evidence.json">Independent checks</a></p>
+<details><summary>SHA-256 checksums</summary>
+<p>tree.zip<br><code class="hash">cebcc9d226b9bbc18097a55cebc07d7fc26a075cf0f505c87017177ae4ad3f64</code></p>
+<p>phase.zip<br><code class="hash">afbaddc4d539d358631f212785499676b05e1a7204ef2fdd7ffd44ac226d7ce1</code></p>
+<p>sweep.zip<br><code class="hash">57bba90c0dea0ad720fb6f5a6aa8bc5ac817fb4975b533215816e89b4b1bc9e9</code></p>
+</details>
+<p><a href="../">← Launch history and forecasts</a></p>
+</section>
+</main>
+</div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/sweep/"></script>
+</body></html>
