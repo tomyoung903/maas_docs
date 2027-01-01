@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Which cache rule survives three timings?</title>
+<meta name="description" content="Replay 116 vector kernel variants and design the most informative three-size B300 test. The two models differ by 7.899 µs at the last grid that exactly fills L2.">
+<link rel="icon" href="../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="replicas.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../"><img src="../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">The cache boundary</a>
+<a href="#run">Simulate a kernel</a>
+<a href="#test">Choose three sizes</a>
+<a href="#timings">Test your readings</a>
+<a href="#why">Why three suffice</a>
+<a href="#cost">What fits in L2?</a>
+<a href="#warming">Cold to hot</a>
+<a href="#results">Earlier measurements</a>
+<a href="#changes">All changed forecasts</a>
+<a href="#faster">The faster miss</a>
+<a href="#steps">Scheduling and progress</a>
+<a href="#verify">Code and proofs</a>
+<div class="aside">
+<a href="../../../">Virtual B300 ↗</a>
+<a href="../../">Blind test 2 ↗</a>
+<a href="../">Instruction models ↗</a>
+<a href="../triples/">Minimal failures ↗</a>
+<a href="../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Memory hierarchy</div>
+<h1>Does one more block cost 7.9 µs?</h1>
+<p>On a repeated FP16 <code>addcmul</code> launch, the original model predicts a jump from <strong>9.430 to 17.330 µs</strong> at 16,193 blocks. A model that stores extra copies of reads predicts a rise of just <strong>0.001 µs</strong>. A third size lets us test the difference even with an unknown launch cost and cost per block.</p>
+<div class="actions"><a href="#run" class="primary">Simulate the boundary</a><a href="#test">Design a test</a><a href="simulator.zip" download>Offline simulator ↓</a><a href="replicas.zip" download>Full study ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#test"><b class="blue">3 <i>sizes</i></b>Best worst-case separation<small>Out of 1,134 candidate inputs</small></a>
+<a href="#changes"><b>81 <i>changes</i></b>Held-out forecasts<small>Hardware timings pending</small></a>
+<a href="#results"><b>4 <i>of 560</i></b>Earlier forecasts changed<small>All four improved on both B300s</small></a>
+</div>
+<p class="note"><b>Evidence so far.</b> These rules share a scheduler and use zero per-kernel timing adjustments. The extra copies are a hypothesis. On the earlier panel, the revised model still predicts <strong>559 of 560</strong> inputs faster than the shortest recorded duration on each board.</p>
+<noscript><p>The browser simulator needs JavaScript. Read the <a href="README.md">technical guide</a> or download the <a href="replicas.zip">CPU package</a> to reproduce its results.</p></noscript>
+<p id="status" class="muted" role="status">Checking the local schedules…</p>
+<section id="run">
+<h2>Replay the same instructions with two cache rules</h2>
+<div class="card" id="simulator">
+<div class="controls">
+<label class="stretch" for="op">Kernel and precision<select id="op"></select></label>
+<label for="n">Grid in blocks<input id="n" type="number" min="1" max="32768" step="1" value="16192" inputmode="numeric"></label>
+<label for="known">Saved grids<select id="known"></select></label>
+<button id="play" class="go" type="button">Run both schedules</button>
+</div>
+<div class="controls examples">
+<button data-go="f16-addcmul,16192">Last fit</button>
+<button data-go="f16-addcmul,16193">One more block</button>
+<button data-go="mse,16384">Measured MSE</button>
+<button data-go="bf16-gelu_tanh_backward,21589">Faster GELU miss</button>
+<label class="check"><input id="ordered" type="checkbox">Strict event order</label>
+<label class="check"><input id="portable" type="checkbox">Reference JS</label>
+</div>
+<div id="simresult" aria-live="polite"></div>
+<div id="live" role="status"></div>
+<div id="hardware"></div>
+<details id="trace"><summary>Instruction order and service times</summary><div id="path"></div></details>
+</div>
+<p>The browser runs an event simulation on your CPU. Two workers evaluate the two read sources in parallel. They receive a numerical instruction path, a block limit and a grid size. They have no measured times or kernel names. The default scheduler uses WebAssembly. Choose Reference JS for a full warp scan. This can take over a minute on long paths. The original D rule compares the total footprint to L2. The alternative charges each partition for local read copies and can abstain. Both use 2,032 MHz for the time conversion.</p>
+</section>
+<section id="test">
+<h2>Which three sizes should we measure?</h2>
+<p>Each input is the median of 21 retained kernel durations. Allow each rule a fixed cost and an additional cost per block, different for each operator and precision. The clock can vary independently between readings. Choose a frequency interval and an absolute error limit. These are sensitivity tests. We have no hardware guarantee for either bound.</p>
+<div class="card" id="experiment">
+<div class="controls presets" aria-label="Clock scenarios">
+<button data-clock="2032,2032">Fixed 2,032</button>
+<button data-clock="2000,2400">2,000–2,400</button>
+<button data-clock="1800,2400">1,800–2,400</button>
+<button data-clock="1600,2400">1,600–2,400 MHz</button>
+</div>
+<div class="controls">
+<label for="slow">Slowest MHz<input type="number" min="1" max="99999" id="slow" value="2032"></label>
+<label for="fast">Fastest MHz<input type="number" min="1" max="99999" id="fast" value="2032"></label>
+<label for="error">Error per reading, ns<input type="number" min="0" step="0.001" id="error" value="100"></label>
+</div>
+<div id="plan" role="status"></div>
+<div id="bands"></div>
+<div id="timings">
+<h3>Try three timings</h3>
+<p class="caption">Enter FP16 addcmul medians in nanoseconds from one board. Use only the three sizes chosen above. Empty fields mean no reading. The examples use simulated durations.</p>
+<div class="controls">
+<label for="v1">1 block<input id="v1" type="number" min="0.001" step="0.001" placeholder="ns"></label>
+<label for="v8191">8,191 blocks<input id="v8191" type="number" min="0.001" step="0.001" placeholder="ns"></label>
+<label for="v16192">16,192 blocks<input id="v16192" type="number" min="0.001" step="0.001" placeholder="ns"></label>
+<label for="v16193">16,193 blocks<input id="v16193" type="number" min="0.001" step="0.001" placeholder="ns"></label>
+</div>
+<div class="controls examples">
+<button id="demoD">D example</button><button id="demoC">Copies example</button>
+<button id="reject">Reject both example</button><button id="reset">Clear readings</button>
+</div>
+<p id="decision" role="status"></p>
+</div>
+</div>
+<p>The chart shows a weighted difference between the three timings. A rule remains possible precisely when the result falls inside its band, including the endpoints. A weighted difference outside both bands rejects both rules under the chosen assumptions. All calculations use exact integers before display rounding.</p>
+</section>
+<section id="why">
+<h2>Why three timings can do as well as 1,134</h2>
+<p>The 81 held-out variants each have 14 grid sizes. For either model, any two observations of one variant can be explained by a straight line added to the simulated times. Two variants have separate lines, so splitting the observations does not help. At three points, curvature becomes measurable.</p>
+<div class="scroll"><table><thead><tr><th>FP16 addcmul</th><th>D ticks</th><th>Copies ticks</th><th>Test A weight</th><th>Test B weight</th></tr></thead><tbody>
+<tr><th>1 block</th><td>493</td><td>493</td><td>—</td><td>−8,001</td></tr>
+<tr><th>8,191 blocks</th><td>10,040</td><td>10,040</td><td>1</td><td>16,191</td></tr>
+<tr><th>16,192 blocks</th><td class="blue">19,161</td><td class="teal">35,211</td><td>−8,002</td><td>−8,190</td></tr>
+<tr><th>16,193 blocks</th><td>35,213</td><td>35,213</td><td>8,001</td><td>—</td></tr>
+</tbody></table></div>
+<p>Both sets of weights sum to zero. Their weighted block counts also sum to zero. That cancels both the constant and the slope. With an unknown constant positive clock and perfect timing, test A yields a positive result for D and a negative one for copies. Even without knowing the clock speed, the signs separate the two.</p>
+<details><summary>Exact boundary under clock drift</summary>
+<p>Let <i>L</i> be the shortest possible tick in ns, <i>W</i> the difference between the longest and shortest ticks, and <i>E</i> the maximum absolute error in one reading, also in ns. Both models can give identical answers to every query precisely when both of these conditions hold.</p>
+<div class="eq">128,432,100 L − 435,075,575 W ≤ 32,008 E<br>131,449,500 L − 323,430,723 W ≤ 64,764 E</div>
+<p>Use test A if 556,957,379 W ≤ 128,432,100 L. Use test B otherwise. The stronger of the two tests achieves the boundary of the entire panel. Even an adaptive search cannot improve this worst-case guarantee. At fixed 2,032 MHz, the error must be strictly less than 1,974.655511… ns for guaranteed discrimination. If the fastest clock divided by the slowest reaches 1 + 2,086,500 / 5,133,821, ambiguity is possible with zero timing error.</p>
+<p>The <a href="ClockRange.lean">proof</a> constructs a common set of possible observations for all 1,134 points at and beyond this boundary. For each variant, a fixed line places the two models close enough to overlap at every grid size. Checking three limiting cases and combining their lines suffices for all clock intervals and error budgets. Each model can have its own period for every timing in the interval. The result concerns guaranteed separation of two specified rules. It cannot prove that either rule describes a B300.</p>
+</details>
+</section>
+<section id="cost">
+<h2>When do two copies stop fitting?</h2>
+<p>Each block here has 128 threads. Each thread reads 16 bytes from each input and writes 16 bytes to the output. That is 2 KiB per array per block. The baseline compares the sum with 126.5 MiB, the reported L2 capacity. In the alternative, every 512-byte packet has two home tags in each half. Reads also touch the other two tags on the issuing side. Writes use only their home tags.</p>
+<div class="eq">With <i>n</i> blocks, <i>a</i> inputs and <i>p</i> blocks on this side, one partition needs <b>n(a + 1) + pa KiB</b>. Its capacity is <b>64,768 KiB</b>.</div>
+<div class="steps">
+<div><h3 class="blue">All reads fit</h3><p>Even if placement changes, at most <b>n(2a + 1)</b> KiB could be needed on a side. If this fits, all home tags survive after the first traversal.</p></div>
+<div><h3 class="teal">All reads miss</h3><p>If both sides overflow on the first cold traversal, repeating the same order with true least-recently-used eviction misses again. The scheduler then sees the same events.</p></div>
+<div><h3 class="orange">Unresolved</h3><p>If neither test settles a custom grid, check the order of visits. Withhold a forecast when a mix of hits and misses could change the schedule.</p></div>
+</div>
+<p>At 16,192 blocks, the three inputs and output of FP16 <code>addcmul</code> exactly fill the baseline cache. There is no space left for a replica on either side. One extra block makes both models miss. This explains why most grid sizes tell us little about which rule is right.</p>
+<p>The assumptions are full-width non-aliasing arrays, identical repeated launches, no competing traffic and deterministic dispatch. Alternating SM identifiers and a contiguous 74 + 74 split give the same read decisions on all 1,694 inputs. Closed-form bounds suffice for 1,690. The remaining four require a replay of block placement.</p>
+<p class="muted">The hypothesis draws on <a href="https://arxiv.org/pdf/2609.24270#page=7">partition experiments on B200 and H200</a> and <a href="https://arxiv.org/pdf/2612.19167#page=10">Blackwell experiments with fixed and rotating readers</a>. These studies leave the exact B300 tag placement, replacement rules and capacity under competing traffic open.</p>
+</section>
+<section id="warming">
+<h2>Can the cold launch actually warm the next one?</h2>
+<p><a href="feedback/"><b>What if only half a read hits? ↗</b></a> Follow the same buffers for up to 12 launches and see how the amount of data served by HBM changes the next schedule.</p>
+<p>When the total footprint leaves the answer open, the order of accesses matters. Simulate the first launch from an empty cache. Then try a fully hot launch. For each required home tag, count how many different tags were touched on that side since its previous use. Its rank is that count plus one. A hit requires a rank at most the capacity.</p>
+<p>Do this twice, once with the cold order followed by the hot order, then with the hot order repeated. The second check covers every later repetition. If the visits pass, the deterministic scheduler really does follow that hot path in the model.</p>
+<div class="scroll"><table><thead><tr><th>Grid</th><th>Cold to hot</th><th>Hot to hot</th><th>Prediction</th></tr></thead><tbody>
+<tr><th>FP16 addcmul · 10,000</th><td>221,768</td><td>220,096</td><td class="teal">5.951 µs</td></tr>
+<tr><th>FP16 addcmul · 11,776</th><td class="orange">260,852</td><td>259,072</td><td>Unresolved</td></tr>
+<tr><th>BF16 mse · 15,000</th><td>241,088</td><td>240,008</td><td class="teal">7.203 µs</td></tr>
+<tr><th>BF16 mse · 16,192</th><td class="orange">260,138</td><td>259,072</td><td>Unresolved</td></tr>
+</tbody></table></div>
+<p class="caption">Each number is the maximum required rank on either side, in adjacent pairs of 128-byte tags. Each side holds 259,072 pairs. These four sizes are additional simulated inputs, separate from both hardware panels.</p>
+<p>At 11,776 blocks the hot <code>addcmul</code> schedule would fit exactly. Getting there would require another 1,780 pairs. Conversely, storing every tag from both <code>mse</code> orders at 15,000 blocks would need 265,864 pairs on one side. The actual order lets the cache evict some of those tags safely. A total byte count misses both effects.</p>
+<div class="actions">
+<button class="go" data-go="f16-addcmul,10000">Replay 10,000</button>
+<button data-go="f16-addcmul,11776">Test the first failure</button>
+<button data-go="mse,15000">Inspect MSE</button>
+</div>
+<details><summary>Why is it enough to check twice?</summary>
+<p>In least-recently-used order, a fixed pass puts all tags it touched at the front, sorted by last visit. Untouched tags retain their relative order behind them. Repeating the same pass leaves that final order unchanged. If all required homes hit on the first transition and on the next repetition, they will keep hitting. This works even when the cold and hot schedules assign blocks to different SMs.</p>
+<p>If this condition fails, replica service or a mixture of hits and misses might still be fast. The simulator makes no claim about the timing of those packets. The test also assumes no hidden persistent state between launches. We checked the threshold against an independent 128-byte LRU simulation in 150 tests over 15 additional inputs.</p>
+<p><a href="Transition.lean">Repeated traversal proof</a> · <a href="Pairs.lean">Pair equivalence</a> · <a href="Rank.lean">Rank calculation</a> · <a href="Transition.md">Test design</a> · <a href="direct.json">Finite cache checks</a></p>
+</details>
+</section>
+<section id="results">
+<h2>Four improvements and a persistent timing error</h2>
+<p>The earlier 560 inputs cover 35 BF16 operators at 16 sizes. We had seen their timings before developing this hypothesis. All four changes occur at 16,384 blocks. Each improves the absolute error for every value between the shortest and longest of 21 retained durations on each board. Two of the four share the same numerical instruction path.</p>
+<div class="scroll"><table><thead><tr><th>Earlier test</th><th>D</th><th>Copies</th><th>B300 A</th><th>B300 B</th></tr></thead><tbody>
+<tr><th>fmax</th><td>7.830</td><td>13.155</td><td>13.824</td><td>13.792</td></tr>
+<tr><th>fmin</th><td>7.830</td><td>13.155</td><td>13.824</td><td>13.856</td></tr>
+<tr><th>lerp</th><td>7.605</td><td>13.157</td><td>13.312</td><td>13.216</td></tr>
+<tr><th>mse</th><td>7.877</td><td>13.154</td><td>14.911</td><td>14.816</td></tr>
+</tbody></table></div>
+<p class="caption">All values in µs. A and B are separate medians. Select Earlier under Panel in the next section, then choose a row to see its full measured range.</p>
+<div class="scroll"><table><thead><tr><th>Mean absolute error</th><th>D on A</th><th>Copies on A</th><th>D on B</th><th>Copies on B</th></tr></thead><tbody>
+<tr><th>4 changed · µs</th><td>6.182</td><td>0.813</td><td>6.135</td><td>0.765</td></tr>
+<tr><th>560 total · µs</th><td>1.956</td><td>1.918</td><td>1.936</td><td>1.898</td></tr>
+<tr><th>560 total · %</th><td>56.74%</td><td>56.47%</td><td>56.37%</td><td>56.10%</td></tr>
+<tr><th>Within 3% · count</th><td>0</td><td>1</td><td>0</td><td>1</td></tr>
+</tbody></table></div>
+<p>The gain on four inputs gives little improvement on the full panel. A separate <a href="../triples/">nine-reading test</a> already rules out several simpler explanations of the error. The held-out study keeps D primary and scores copies separately, without changing either forecast.</p>
+</section>
+<section id="changes">
+<h2>Which forecasts changed?</h2>
+<p>Of the 1,134 held-out inputs, 80 become slower in the model, one becomes faster and 1,053 stay the same. The two model clocks and all inputs are frozen for the hardware test. Each operator includes a precision label.</p>
+<div class="controls">
+<label for="group">Panel<select id="group"><option value="new">Held out · 81</option><option value="old">Earlier · 4</option><option value="all">Both · 85</option></select></label>
+<label class="stretch" for="find">Filter by operator<input id="find" type="search" placeholder="e.g. gelu or bf16" autocomplete="off"></label>
+<label for="sort">Show first<select id="sort"><option value="largest">Largest gap</option><option value="fast">Faster</option><option value="name">Name</option></select></label>
+</div>
+<div id="rows"></div><p id="count" class="caption"></p>
+</section>
+<section id="faster">
+<h2>Why routing two loads to HBM saved 45 ticks</h2>
+<p>In the simulated BF16 GELU tanh backward kernel at 21,589 blocks, changing either read alone makes it slower. Changing both makes it faster. To isolate the cause, replay the dispatch order from each of the four schedules under every choice of read source. Each row holds all 23,834,256 instruction grants in that order. The diagonal gives the live runs.</p>
+<div class="scroll"><table class="matrix"><thead><tr><th>Order from ↓ / HBM reads →</th><th>Neither</th><th>First</th><th>Second</th><th>Both</th></tr></thead><tbody>
+<tr><th>Neither</th><td class="blue">40,849</td><td>55,716</td><td>43,717</td><td>56,340</td></tr>
+<tr><th>First</th><td>40,957</td><td class="blue">40,957</td><td>42,816</td><td>45,523</td></tr>
+<tr><th>Second</th><td>40,887</td><td>55,207</td><td class="blue">40,901</td><td>55,548</td></tr>
+<tr><th>Both</th><td class="teal">40,799</td><td>40,799</td><td>40,804</td><td class="blue">40,804</td></tr>
+</tbody></table></div>
+<p>On SM 0 at tick 336, a read launched at tick 42 has completed on a hit. On a miss it waits until tick 476, so the scheduler chooses another warp. Taking the new order while keeping both loads hot saves 50 ticks. Routing both through HBM in that order adds five ticks. The net gain is 45 ticks, or 22 ns after conversion. Holding the order fixed eliminates the speedup.</p>
+<p class="caption">“First” and “second” follow compiled load order. This program reads pointer slot 2 before slot 1. The replay separates causes inside the model. The actual hardware order is unknown.</p>
+<div class="actions"><button data-go="bf16-gelu_tanh_backward,21589" class="go">Inspect GELU</button><a href="cross.json">Crossed replays ↓</a></div>
+</section>
+<section id="steps">
+<h2>How can the simulator skip an election?</h2>
+<p>Consider FP16 <code>addcmul</code> at 16,192 blocks. Each block has four warps, each warp follows 80 instructions and each block retires once. That gives 5,197,632 steps. Only 275,264 need a global decision in this model. They are reads, writes and block retirements. Private instructions still execute and take simulated time.</p>
+<div class="steps">
+<div><h3>Reuse local times</h3><p>After a private instruction, only its scheduler port and its local resource can delay the other warps. Refresh the issuing warp, update those waits, and compare the candidates by time and then age.</p></div>
+<div><h3>Preserve global order</h3><p>An independent instruction cannot expose an earlier shared request. Process those local steps in advance. Break local ties by warp slot and global ties by SM number.</p></div>
+<div><h3>Prove progress</h3><p>Count every pending block as four whole warp paths plus one retirement. Every step removes one unit of work, including a retirement that admits a new block. No legal execution can continue forever.</p></div>
+</div>
+<p>This argument requires finite service, a local candidate whenever work is resident, the specified priority updates and immediate reassignment of queued blocks at retirement. It proves a property of the abstract scheduler. The B300 has no such guarantee in this study.</p>
+<details><summary>What the implementation checks cover</summary>
+<p>The full workload contains 1,516 distinct pairs of instruction paths and grid sizes. For each pair, assign every read instruction independently to L2 or HBM. Across 4,652 schedules, this gives 12,340,543,744 instruction grants and 22,726,016 retirements. The optimized scheduler keeps 268,442,160 shared events in global order.</p>
+<p>For nine cases we also saved every memory transaction in two runs, one with all reads hot and one with all reads cold. WebAssembly and the JavaScript reference reproduced all 3,323,896 packet times and identifiers with both scheduling modes. These checks compare implementations. The Lean proofs cover the mathematical rules, and do not verify a compiler or a GPU.</p>
+<p><a href="IssueCache.lean">Readiness and ordering</a> · <a href="PrivateReplay.lean">Shared event order</a> · <a href="Launch.lean">Progress</a> · <a href="Workload.lean">Exact counts</a></p>
+</details>
+</section>
+<section id="verify">
+<h2>Reproduce the study on a CPU</h2>
+<p>For one prediction, extract the <a href="simulator.zip" download>offline simulator</a> (65 KiB) and run <code>node simulate.mjs f16-addcmul 16192</code> with Node.js 22. It needs no separate dependencies. The <a href="simulator.md">short guide</a> includes a raw instruction example. The predictor also works after removing the program names if you pass the path directly.</p>
+<p>For the complete checks, extract the <a href="replicas.zip" download>full study</a> and run <code>python3 -BSu run.py</code> in its extracted directory. It verifies the numeric inputs and regenerates both forecasts, the score, timing tests and proof tables. Use <code>--lean</code> for 40 modules, <code>--fresh</code> for a second check by the Lean kernel and <code>--cross</code> for the 16 order and service combinations.</p>
+<div class="downloads">
+<div><h3>Read and run</h3><p><a href="replicas.zip" download>Reproduction package ↓</a> · <a href="README.md">Guide</a></p><p><a href="Halves.md">Cache hypothesis</a> · <a href="Contrast.md">Decision protocol</a></p><p><a href="forecast.json">Frozen forecasts</a> · <a href="score.json">Measured comparisons</a> · <a href="contrast.json">Registration</a></p></div>
+<div><h3>Check the proofs</h3><p><a href="ReplicaCounts.lean">Storage counts</a> · <a href="ColdReplay.lean">Cold traversal</a> · <a href="ReplicaGain.lean">Earlier improvement</a></p><p><a href="Panel.lean">Two observations</a> · <a href="Regions.lean">Exact timing intervals</a></p><p><a href="Envelope.lean">Common observations</a> · <a href="ClockRange.lean">Sharp three-size test</a></p></div>
+</div>
+<p class="muted">Lean checks implications of the specified storage and timing laws and exact calculations on the supplied tables. Extraction, execution, extrapolation from traces to a chip and the physical assumptions remain separate checks. The three-size guarantee applies to discrimination between the two frozen rules on the held-out panel.</p>
+<details><summary>Download checksums</summary>
+<p>Offline simulator SHA-256</p><code class="hash">70f0eeceb432905a76d046dea4c46666880f8e71482345f41d1403e644b3477b</code>
+<p>Full study SHA-256</p><code class="hash">d39ddfaf7caa79c43971fef6f5bd313fcdd3dd657e7ff0342033c56bbeae2baf</code></details>
+</section>
+</main></div>
+  <script defer src="../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/"></script>
+</body>
+</html>

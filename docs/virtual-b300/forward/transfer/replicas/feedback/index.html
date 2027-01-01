@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · When half a read misses</title>
+<meta name="description" content="Replay 116 B300 vector kernels with two uncalibrated transfer rules. See which three launches distinguish them and what an LRU cache needs to remember.">
+<link rel="icon" href="../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../replicas.css">
+<link rel="stylesheet" href="feedback.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../"><img src="../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Half a read misses</a>
+<a href="#run">Repeated launches</a>
+<a href="#two">Two transfer rules</a>
+<a href="#test">Three timings</a>
+<a href="#timings">Check your readings</a>
+<a href="#limits">Sharp limits</a>
+<a href="#memory">Minimal cache state</a>
+<a href="#evidence">Independent checks</a>
+<a href="#verify">Code and proofs</a>
+<div class="aside">
+<a href="../">The cache boundary ↗</a>
+<a href="../../">Instruction models ↗</a>
+<a href="../../../">Blind test 2 ↗</a>
+<a href="../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../">Virtual B300 ↗</a>
+<a href="../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Repeated launches</div>
+<h1>When half a read misses</h1>
+<p>Suppose a warp requests 512 bytes and only half are in L2. Does HBM serve 256 bytes or 512? On the second launch of BF16 <code>fmax</code> at 16,192 blocks, those choices give <strong>8.22 and 13.00 µs</strong> in the model. They also change which blocks run next.</p>
+<div class="actions"><a href="#run" class="primary">Replay the launches</a><a href="#test">Choose a test</a><a href="feedback.zip" download>Offline simulator ↓</a><a href="experiment.zip" download>Reproduction kit ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#test"><b class="blue">3 <i>of 180</i></b>Readings for the sharp test<small>Fifteen input shapes</small></a>
+<a href="#run"><b>43 <i>of 60</i></b>Cache states recurred<small>Within 12 launches</small></a>
+<a href="#memory"><b>C − 1</b>Longest necessary prefix<small>Probe one tag in a C-way LRU set</small></a>
+</div>
+<p class="note"><b>Simulation only.</b> Neither policy has been established on a B300. Every program uses the same scheduling, latency and service rules. The two versions differ only in the HBM charge for a partial hit. These inputs are separate from the <a href="../../../">primary blind study</a>.</p>
+<noscript><p>Read the <a href="Guide.md">guide</a> for the numerical experiment and the <a href="Simulator.md">CPU instructions</a> to reproduce it offline.</p></noscript>
+<p id="status" role="status" class="muted">Reading the local controls…</p>
+<section id="run">
+<h2>Does the next launch run any faster?</h2>
+<div class="card" id="simulator">
+<div class="controls">
+<label for="op" class="stretch">Kernel and precision<select id="op"></select></label>
+<label for="n">Grid in blocks<input id="n" type="number" min="1" max="32768" value="16192"></label>
+<label for="split">SM layout<select id="split"><option value="0">Even / odd</option><option value="1">First 74 / last 74</option></select></label>
+<label for="count">Launches<input id="count" type="number" min="1" max="32" value="12"></label>
+<button class="go" id="play" type="button">Run locally</button>
+</div>
+<div class="controls examples">
+<button data-go="fmax,16192">Fmax at the boundary</button>
+<button data-go="f16-addcmul,11776">Partial hits</button>
+<button data-go="mse,15000">All hits after launch one</button>
+<button data-go="sign,25908">All misses</button>
+<label class="check"><input id="ordered" type="checkbox">Strict event order</label>
+</div>
+<div id="live" role="status"></div>
+<div id="answer"></div>
+<div id="chart" aria-live="polite"></div>
+<div id="actual"></div>
+<div id="details"></div>
+</div>
+<p>Use any of 116 kernel variants. <b>Run locally</b> computes both sequences using two CPU workers in this browser. Each receives an instruction path and launch geometry. No previous timing goes into either worker. Large grids can take several minutes. The 15 control shapes also have saved simulations for comparison.</p>
+</section>
+<section id="two">
+<h2>Why one missing half matters</h2>
+<p>The <a href="../#warming">earlier model</a> could certify that every read hit or that every read missed. It left partially resident cases open. Now each read looks up its two 256-byte home pairs in issue order. Read copies also take space on the issuing side. Either miss triggers the 434-tick latency floor. Only the HBM charge differs.</p>
+<div class="scroll"><table><thead><tr><th>Read packet</th><th>Whole transfer</th><th>Split transfer</th><th>Latency floor</th></tr></thead><tbody>
+<tr><th>Both halves hit</th><td>0 B</td><td>0 B</td><td>294 ticks</td></tr>
+<tr><th>One half misses</th><td class="blue">512 B</td><td class="teal">256 B</td><td>434 ticks</td></tr>
+<tr><th>Both halves miss</th><td>512 B</td><td>512 B</td><td>434 ticks</td></tr></tbody></table></div>
+<p>The table counts bytes charged to HBM. Every packet also uses the L2 queue. Stores write all 512 bytes. The model keeps the cache contents between launches and resets the scheduler and queues. A different completion time can change which SM takes the next block, which copies enter L2 and which homes hit next time.</p>
+<div class="steps"><div><h3>Whole transfer</h3><p>One overflowing partition is enough to repeat the cold schedule. Every packet needs a home on that side. Under true LRU it misses again on a repeat, so the same schedule follows by induction.</p></div>
+<div><h3>Split transfer</h3><p>One miss can still leave half the data resident. The scheduler must account for that saving before it can predict the next request. A repeated duration alone gives no proof that the next one will match.</p></div></div>
+<p class="muted">The argument assumes each home is touched once per pass, full-width aligned accesses, identical addresses, no competing traffic and no service from a local replica when a home misses.</p>
+</section>
+<section id="test">
+<h2>Which three launches are worth timing?</h2>
+<p>We took the first twelve launches of 15 input shapes under each policy and both layouts. That gives 180 possible readings. The three below attain the full panel’s worst-case ability to distinguish the two policies. A second design excludes the first launch from observation. <strong>Both require the same empty start.</strong></p>
+<div class="card" id="experiment">
+<div class="controls presets" aria-label="Launch selection"><button id="cold" aria-pressed="true">Include launch 1</button><button id="warm" aria-pressed="false">Skip launch 1</button></div>
+<h3 id="testname">BF16 fmax · 16,192 blocks</h3>
+<div id="markers"></div>
+<p id="procedure"></p>
+<div class="controls presets">
+<button data-mhz="2032,2032">Fixed 2,032 MHz</button>
+<button data-mhz="2000,2050">2,000–2,050</button>
+<button data-mhz="1950,2100">1,950–2,100</button>
+<button data-mhz="1800,2400">1,800–2,400</button>
+</div>
+<div class="controls">
+<label for="slow">Slowest MHz<input type="number" min="1" max="10000" id="slow" value="2032"></label>
+<label for="fast">Fastest MHz<input type="number" min="1" max="10000" id="fast" value="2032"></label>
+<label for="error">Error per reading, ns<input type="number" min="0" max="100000" step="0.001" id="error" value="100"></label>
+</div>
+<div id="plan" role="status"></div>
+<div id="bounds"></div>
+<div id="timings">
+<h3>Enter your three timings</h3>
+<p class="caption">Use the durations of the selected launches on one board, in ns. An empty box means no reading. A duration can have up to three decimals. Data stays in this page.</p>
+<div id="measure" class="controls"></div>
+<div class="controls presets"><button data-demo="0">Whole example</button><button data-demo="1">Split example</button><button data-demo="2">Reject both example</button><button id="clear">Clear</button></div>
+<div id="verdict" role="status"></div>
+<div id="testtable"></div>
+</div>
+</div>
+<p>Allow each candidate model a clock period anywhere in the specified range for each observation and an unknown nonnegative time offset per kernel and grid. It must keep the same offset across launches and use one SM layout throughout. These allowances test how easily the hypotheses can be confused. The simulator adds no offset.</p>
+<p>Repeat the same work with unchanged buffers. Record device durations without inserting other traffic between launches. If the starting state, clock limits or measurement error cannot be verified, the separation guarantee may fail. In particular, running a preparatory kernel could leave data in cache.</p>
+</section>
+<section id="limits">
+<h2>What does the guarantee cover?</h2>
+<p>Let <b>L</b> be the shortest allowed tick in ns and <b>W</b> the difference between the longest and shortest tick. Let <b>E</b> bound the error of each duration in ns. A row guarantees separation exactly when its expression is <em>strictly greater</em> than 4E.</p>
+<div class="scroll"><table>
+<thead><tr><th>Menu</th><th>BF16 fmax · 16,192</th><th>Launches</th><th>Expression</th></tr></thead>
+<tbody><tr><th>All 180</th><td>Sharp triple</td><td>1, 2, 5</td><td>9,824 L − 43,010 W</td></tr>
+<tr><th>Best two</th><td>Pair</td><td>1, 2</td><td>9,712 L − 43,122 W</td></tr></tbody></table></div>
+<div class="scroll"><table>
+<thead><tr><th>Menu</th><th>FP16 addcmul · 11,777</th><th>Launches</th><th>Expression</th></tr></thead>
+<tbody><tr><th>Later 165</th><td>Sharp triple</td><td>2, 3, 12</td><td>1,467 L − 43,602 W</td></tr>
+<tr><th>Best two</th><td>Pair</td><td>3, 12</td><td>1,371 L − 43,698 W</td></tr></tbody></table></div>
+<p>At 2,032 MHz, allowing 1,200 ns of error per reading puts the first experiment in a narrow gap. The best two timings can agree under both rules. The three timings cannot. Excluding the first observation reduces the best three-reading threshold to about 180.49 ns.</p>
+<details><summary>Why can a third reading help when the clock is fixed?</summary>
+<p>The true SM layout is unknown. For BF16 fmax, the first and fifth launches differ by 10,389 ticks under split transfers with alternating SMs. With contiguous groups, launches one and two give the larger drop of 9,824 ticks. Taking both comparisons protects against either grouping.</p>
+<p>For any fixed pair of candidate layouts, each observation restricts the difference between their offsets to an interval. A common explanation exists if all intervals for that job intersect. The two extreme endpoints give the sharp answer. Lean checks every pair of endpoints in all 15 jobs and all four layout combinations, and proves the bounds above for every allowed clock range.</p>
+<p>The lower bound on pair selection also covers choosing the second launch index in the same job after seeing the first time. Unknown offsets let both models raise the first time to a common value consistent with any available second choice. The result concerns worst-case discrimination in this menu. More observations can still help identify a problem with both models.</p></details>
+</section>
+<section id="memory">
+<h2>What must an LRU cache remember?</h2>
+<p>Pick a tag you want to probe. For a fixed capacity, the exact minimum information about that tag is either <strong>absent</strong> or the <strong>set of newer tags</strong>. Their order is irrelevant for this particular probe. The identities matter because touching one of those tags again does not push the target farther back.</p>
+<div class="card" id="minimal">
+<div class="controls">
+<label for="ways">Capacity<input id="ways" type="number" min="0" max="32" value="4"></label>
+<label for="key">Target tag<input id="key" type="number" min="0" max="999999" value="7"></label>
+<label for="left" class="stretch">Left, newest first<input id="left" value="2, 3, 7, 8"></label>
+<label for="right" class="stretch">Right, newest first<input id="right" value="2, 6, 7, 8"></label>
+</div>
+<div class="controls presets"><button data-probe="0">Same rank</button><button data-probe="1">Equivalent states</button><button data-probe="2">Worst case</button><button data-probe="3">Probe now</button></div>
+<div id="word" role="status"></div><div id="steps"></div>
+<p class="caption">Try integer tags from 0 through 999,999, separated by commas, with no duplicates per stack. Only the first C positions are resident. A new tag can be introduced at any step.</p>
+</div>
+<p>If two distinguishable states both contain the target, the shortest experiment takes <b>C − max(i, j)</b> intervening touches and then the probe. Here i and j are its zero-based indices. Different ranks can be exposed with fresh tags. At equal ranks, first touch a tag that is newer in only one state. The worst case takes C − 1 touches for C ≥ 2.</p>
+<p>Lean proves necessity and sufficiency when any sequence of touches is allowed. It also proves a useful shortcut for repeated launches. If the last launch visited every home key the next one can query, anything still older cannot affect a later home hit. A fixed kernel may restrict the possible continuations and need even less state.</p>
+</section>
+<section id="evidence">
+<h2>How the simulation was checked</h2>
+<p>Each scheduler processed 2,352,736,920 warp instruction grants over the same 310 simulated launches. One advanced local instructions in batches. The other processed events in global order. Their numerical records agreed. A separate C++ program used a queue of individual 128-byte tags to check the lookups and final cache contents.</p>
+<div class="scroll"><table><thead><tr><th>One pass over the controls</th><th>Count</th></tr></thead><tbody>
+<tr><th>Read packets</th><td>38,764,568</td></tr><tr><th>Store packets</th><td>20,782,776</td></tr>
+<tr><th>Read home tags present</th><td>95,900,544</td></tr><tr><th>Read home tags absent</th><td>59,157,728</td></tr>
+</tbody></table></div>
+<p>For the cache-state test, a separate enumeration compared 25,350 ordered pairs of small stacks. It tested every intervening sequence up to the proved length bound over four initial tags and enough fresh tags. All shortest lengths and indistinguishable pairs agreed.</p>
+<details><summary>Inspect all 15 controls</summary><div id="cases"></div></details>
+<p class="muted">The controls use five vector paths at three additional grids per path. They provide no hardware accuracy score. The <a href="../#results">earlier measured comparison</a> still underpredicts 559 of 560 inputs on both boards, including the cases where cache modeling alone cannot explain the timing gap.</p>
+</section>
+<section id="verify">
+<h2>Run the study offline</h2>
+<p>Extract the <a href="feedback.zip" download>offline simulator</a> and run the commands below with Node.js 22. No GPU or package install is required. The <a href="experiment.zip" download>reproduction kit</a> adds the controls, the independent C++ verifier, the timing test and all 24 Lean modules.</p>
+<pre><code>node replay.mjs fmax 16192 --launches 5
+node replay.mjs f16-addcmul 11777 --layout contiguous
+node distinguish.mjs 4 7 "[2,3,7,8]" "[2,6,7,8]"</code></pre>
+<div class="steps downloads">
+<div><h3>Reproduce the runs</h3>
+<p><a href="Simulator.md">How to supply an instruction path</a><br><a href="Guide.md">Study guide and checks</a><br><a href="Feedback.md">Study protocol</a><br><a href="controls.json">Control sequences</a></p>
+<p><a href="feedback.c">Scheduling and cache source</a><br><a href="independent.cpp">Independent LRU verifier</a><br><a href="measure.mjs">Timing calculator</a></p></div>
+<div><h3>Check the proofs</h3>
+<p><a href="Whole.lean">When every read is charged in full</a><br><a href="Period.lean">State recurrence</a><br><a href="Forget.lean">Sufficient and necessary state</a><br><a href="Shortest.lean">Shortest distinguishing experiment</a></p>
+<p><a href="TransferData.lean">Numerical certificate</a><br><a href="TransferTest.lean">Three-reading bounds</a><br><a href="Adapt.lean">Adaptive second choice</a><br><a href="Reading.lean">Reading feasibility</a></p></div></div>
+<p class="muted">Lean checks the mathematical implications and the exact bounds on the supplied timing table. Numerical replay verifies the table against the software model. A physical replacement policy, partial-transfer behavior and guaranteed hardware progress remain open.</p>
+<details><summary>Download checksums</summary>
+<p>Offline simulator SHA-256</p><code class="hash">4c16a603257c3a435519627bc40aff19939d06e482c0a5e19fc4bde33305f204</code>
+<p>Reproduction kit SHA-256</p><code class="hash">a90e883ff1c0202c8f24a971b960b908e0fa01669c801ec8035aae58a6b74479</code>
+</details>
+</section>
+</main></div>
+  <script defer src="../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/"></script>
+</body>
+</html>
