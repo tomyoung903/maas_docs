@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Where memory models fall short</title>
+<meta name="description" content="Compare 65 memory forecasts against 378 B300 timing windows. Test a scheduling rule and verify sharp bounds on all 126 inputs in Lean.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="bounds.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#try">Skip to the timing test</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">One chip, one rule</a>
+<a href="#try">Two launches</a>
+<a href="#rules">Shared arithmetic</a>
+<a href="#panel">All 126 inputs</a>
+<a href="#proof">What Lean proves</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../conflicts/">Cache replacement ↗</a>
+<a href="../writeback/">Delayed writes ↗</a>
+<a href="../repeats/">Repeated calls ↗</a>
+<a href="../origins/">Read origins ↗</a>
+<a href="../">Memory and history ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div></nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Error bounds</div>
+<h1>Where memory models fall short</h1>
+<p>Can one memory rule predict every launch on a B300? We let 65 forecasts share the work, choosing the best blend <strong>after seeing all the timings</strong>. At 2,032 MHz, the smallest possible mean absolute percentage error is still <strong>24.875%</strong>. Two launches point to a missing part of the model.</p>
+<div class="actions"><a class="primary" href="#try">Test the two launches</a><a href="#panel">Compare error bounds</a><a href="#verify">Check the proofs</a></div>
+</header>
+<div class="kpis">
+<a href="#panel"><b>378</b>Measured time windows<small>126 inputs × three consecutive launches</small></a>
+<a href="#try"><b class="blue">3.099 <i>µs</i></b>Smallest worst miss<small>Even with flexible clocks and one offset</small></a>
+<a href="#rules"><b class="teal">1 <i>of 8</i></b>New rules that clear the pair<small>Still misses at the fixed clock</small></a>
+</div>
+<p class="note"><b>Retrospective analysis.</b> These are limits on a specific family of models. The best blend is a diagnostic calculation. The <a href="../../../../../../">blind forecasts</a> stay frozen and use no fitted weights.</p>
+<section id="try">
+<h2>Can one delay explain both launches?</h2>
+<p>On the same GPU, a large GELU launch took <b>29.504–29.920 µs</b>. A small SwiGLU launch took <b>1.888–1.920 µs</b>. Let each run at any clock from 1,800 to 2,400 MHz. The bars show how much delay each would still allow, with the tolerance you choose. A shared delay has to fit both bars.</p>
+<div class="card">
+<div class="presets" id="samples">
+<button type="button" data-case="memory" aria-pressed="true">Best memory case</button>
+<button type="button" data-case="short" aria-pressed="false">One tick short</button>
+<button type="button" data-case="edge" aria-pressed="false">First possible tick</button>
+<button type="button" data-case="five" aria-pressed="false">New rule 5</button>
+</div>
+<div class="controls">
+<label class="stretch" for="gx">GELU · ticks<input id="gx" type="number" min="0" max="100000" step="1" value="39887"></label>
+<label class="stretch" for="sy">SwiGLU · ticks<input id="sy" type="number" min="0" max="10000" step="1" value="1854"></label>
+<label class="stretch" for="tol">Tolerance · ±ns<input id="tol" type="number" min="0" max="10000" step="1" value="32"></label>
+</div>
+<div id="barplot" class="bandplot" role="img" aria-label="Allowable shared delay in microseconds"></div>
+<div class="summary" id="paircards"></div>
+<p id="decision" class="answer" aria-live="polite">Checking the two intervals…</p>
+<details><summary>Why these two inputs?</summary>
+<p>The first call to ATen GELU processes 6,144 rows. The third call to FlashInfer SwiGLU processes 256. Both use width 4,096 and a 384 MiB preparation sweep. Each range comes from 13 measurements. Column 48, counting from zero, gives the largest GELU prediction and smallest SwiGLU prediction across the 65 columns.</p>
+<p>At zero tolerance GELU needs at least 7.345 µs more, while SwiGLU allows at most 1.148 µs. Splitting that gap in half gives 3.098528 µs. The same choice fits all 378 ranges after expanding them by this amount.</p>
+<div class="formula"><code>40 × GELU ticks − 30 × SwiGLU ticks ≥ 1,986,048 − 144 × tolerance in ns</code></div>
+<p>The inequality follows from the two inner edges. The calculator also checks the other edges and requires a nonnegative delay. At ±32 ns, keeping SwiGLU at 1,854 ticks requires at least <b>50,927 ticks</b> for GELU, 11,040 more than the memory models can supply.</p>
+</details>
+</div>
+</section>
+<section id="rules">
+<h2>What if arithmetic instructions compete?</h2>
+<p>The GELU path contains 64 selects and eight floating-point comparisons. We tested eight ways to schedule them on three hypothetical sets of arithmetic units. Each row uses the same memory model. Choose a row to put its two predictions into the calculator.</p>
+<div class="card">
+<div class="rulehdr"><b>Scheduling rule</b><span>GELU ticks</span><span>Pair at ±32 ns</span></div>
+<div id="rulelist"></div>
+<p class="muted">The marker shows the fewest GELU ticks needed for that row’s SwiGLU prediction. The four initial address layouts agree on both selected positions. Each bar starts at zero.</p>
+<div class="formula"><code>17,991 / 20,140 ≈ 89.33%</code><br><span>Smallest share of rule 5 in any blend that meets this two-launch test</span></div>
+</div>
+<p>Rule 5 gives integer multiplication and floating comparisons or selects the same resource. Ordinary floating arithmetic waits for two resources to be free together. Rule 5 alone can span both ranges under the flexible clocks. A blend with rule 6 reaches the exact threshold above.</p>
+<p><b>The fixed clock still exposes a gap.</b> At 2,032 MHz every blend of the 97 columns misses one of these windows by at least 3.914 µs. A common delay reduces the minimum to 1.452 µs. Neither result tells us which units B300 silicon uses. The two-launch test cannot establish accuracy on other inputs.</p>
+<details><summary>How the eight rules differ</summary>
+<p>Each scheduler has three modeled resources. F handles floating arithmetic, A handles logic, and H can serve either. Integer multiplication requires H. Floating arithmetic can use H and F. Logic can use H and A. With <b>first free</b>, a pair can start on one resource if the other is busy. With <b>both free</b>, it waits for both. The letter or letters on each row identify which resources can serve comparisons and selects.</p>
+<p>NVIDIA describes <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html">shared execution units</a>. Their exact assignment here is a hypothesis. We also checked the <a href="https://arxiv.org/pdf/1804.06826#page=32">two-bank rule measured on Volta</a>. None of the 56 scalar fused multiply-adds in this GELU path reads three ordinary source registers of the same parity. That mechanism alone cannot explain the missing time.</p>
+<p>The <a href="Lanes.md">test plan</a> chose rule 0 as the primary hypothesis before this replay. It failed. Rule 5 is a sensitivity test identified on these same two inputs. Its forecasts use the same instruction mapping across programs. The percentage above is a necessary condition, never a calibration parameter.</p>
+</details>
+</section>
+<section id="panel">
+<h2>How much error is unavoidable?</h2>
+<p>Return to the 65 original memory forecasts. Pick a group and an error measure. Each row gives the smallest error any one blend can achieve across that group. The browser checks the exact fraction for the selected row.</p>
+<div class="card">
+<div class="controls">
+<label class="stretch" for="scope">Inputs<select id="scope"><option value="all">All 126 inputs</option><option value="primary">90 ATen inputs</option><option value="diagnostic">36 diagnostics</option></select></label>
+<label class="stretch" for="metric">Error measure<select id="metric"><option value="mape">Mean absolute percentage error</option><option value="range">Worst miss outside a range</option><option value="center">Worst miss from a median</option><option value="contrast">Mean miss on the paired change</option></select></label>
+</div>
+<div id="floors"></div>
+<p id="context" class="muted"></p>
+<div class="controls"><label for="subset" class="stretch">Check which inputs<select id="subset"><option value="all">Entire group</option></select></label></div>
+<div id="verified" class="answer" aria-live="polite">Loading exact witnesses…</div>
+<details><summary>Inspect the best possible blend</summary>
+<div id="fraction" class="fraction"></div>
+<div id="mixlist" class="scroll"></div>
+<p class="muted">More than one blend may be optimal. The mixture shown is a proof witness. Its weights can use the observed values. A zero means the model can reach the chosen targets under those assumptions.</p>
+</details>
+<details><summary>Inspect the individual launch errors</summary>
+<div class="controls"><label for="operator" class="stretch">Operator<select id="operator"></select></label><button type="button" id="save">Save these rows as CSV ↓</button></div>
+<div class="scroll" id="positions"></div>
+<p class="muted">Values are in ns. “Allowed” is the prediction interval for this particular witness after adding its permitted delay. The rows are ordered by absolute miss in ns.</p>
+</details>
+</div>
+<p>The five primary operators are ATen add, multiply, GELU, tanh GELU and SiLU. The diagnostics are FlashInfer SwiGLU and vLLM MoE sum. Each has 18 inputs. The archive holds 1,634 triples, with 12 or 13 usable trials per input. They are repeated measurements of seven operator families.</p>
+<p>One column is the earlier model. Another 32 combine <a href="../conflicts/">cache replacement and read charges</a> with four initial layouts. The last 32 vary <a href="../origins/">the source of each read</a> across the same layouts. Four controls occur twice. A blend must use identical weights for every selected input and position.</p>
+</section>
+<section id="proof">
+<h2>What Lean proves</h2>
+<div class="boxes"><div><strong>Achievable error</strong>The proof checks a concrete blend, the permitted clocks and any nonnegative delays. It verifies the error on every selected launch.</div><div><strong>Unavoidable error</strong>A weighted sum of timing constraints bounds every column. The same bound then applies to all rational blends. It equals the achievable value.</div></div>
+<p>There are 756 single-input decisions, 48 decisions for whole groups, 29 for inputs that pass individual tests, and 28 for small counterexamples. The separate scheduling proof uses 97 columns for just two positions. Lean checks the mathematical statements for the encoded integers. The transfer from CUDA measurements and instruction simulation into those integers is checked separately.</p>
+<p><b>What remains open</b> is how a real B300 assigns instructions, shares resources and schedules ready warps. These results rule out specific explanations. They do not establish a complete hardware model or an optimal kernel.</p>
+<div class="card"><button type="button" id="recheck" class="go">Recheck all 861 results</button><p class="muted" id="status" role="status">Uses exact integer arithmetic in a browser worker.</p></div>
+</section>
+<section id="verify">
+<h2>Reproduce both results</h2>
+<p><a href="whole.zip" download><b>All 861 decisions ↓</b></a> · <a href="README.md">Run guide</a> · <a href="earlier.json">Recorded times</a> · <a href="columns.json">Tick columns</a> · <a href="certificates.json">Witnesses</a> · <a href="proofs.json">Proof index</a></p>
+<p><a href="lane-pair.zip" download><b>Eight scheduling rules ↓</b></a> · <a href="lane-guide.md">Replay guide</a> · <a href="lane-pair.json">Two-input predictions</a> · <a href="TimingGap.lean">Gap proof</a> · <a href="LaneChoice.lean">Scheduling proof</a> · <a href="ExactPrices.lean">Error proof</a></p>
+<p>Extract the packages into separate directories. Each supports <code>python3 -BSu verify.py</code> and <code>python3 -BSu verify.py --lean</code> with Lean 4.37.1. Replaying the simulations is optional. The <a href="audit.mjs">JavaScript checks</a> also run with Node.js 22 using <a href="bounds.mjs">bounds.mjs</a> and the three timing files.</p>
+<details><summary>SHA-256 checksums</summary><p>whole.zip</p><code class="hash">c7a90a065204cd95a266c1fb8827d9b1e1d09ba8254076fe8267351e67a0d97c</code><p>lane-pair.zip</p><code class="hash">b6c0cf8056135f376f7c6969108ca80bdb7186711c82fc4588a36eed0fe141a0</code></details>
+<p><a href="../pressure/">← Testing writeback</a> · <a href="../">Memory and history</a></p>
+</section>
+</main></div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/whole/"></script>
+</body></html>
