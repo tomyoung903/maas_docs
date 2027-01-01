@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Why can a longer read finish the grid sooner?</title>
+<meta name="description" content="Replay one PyTorch kernel on a simulated B300. Separate a read’s data dependency from the space it occupies, inspect the write queue and check the Lean proofs.">
+<link rel="icon" href="../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../benchmarks/bench.css">
+<link rel="stylesheet" href="delay.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#experiment">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="On this page">
+<a class="brand" href="../../../"><img src="../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">A faster finish</a>
+<a href="#experiment">Separate the delays</a>
+<a href="#write">Where time is saved</a>
+<a href="#slots">Change the read limit</a>
+<a href="#order">Hold the order fixed</a>
+<a href="#supply">How many slots?</a>
+<a href="#limits">Evidence and limits</a>
+<a href="#check">Reproduce it</a>
+<div class="aside">
+<a href="../">Blind test 2 ↗</a>
+<a href="../design/">Select an experiment ↗</a>
+<a href="../../window/">Read limits on hardware ↗</a>
+<a href="../../state/">Cache history ↗</a>
+<a href="../../vectors/">Measured vector kernels ↗</a>
+<a href="../../">Virtual B300 ↗</a>
+<a href="../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Blind test 2 &nbsp; / &nbsp; Scheduling</div>
+<h1>Why can a longer read finish the grid sooner?</h1>
+<p>Extend each read by 140 ticks in a simulated FP16 <code>cosh</code> kernel. The grid finishes <strong class="teal">158 ticks earlier</strong>. A read also occupies a slot. Holding that slot longer changes which warps issue next, and the memory system has fewer writes left to finish at the end.</p>
+<div class="actions"><a class="primary" href="#experiment">Run the two clocks</a><a href="#order">Inspect the 17 cases</a><a href="inversion.zip" download>Get the proofs ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#write"><b class="teal">3,740 → 3,582 <i>ticks</i></b>Same kernel, same 2,367 blocks<small>1.841 → 1.763 µs after rounding</small></a>
+<a href="#slots"><b class="blue">21 <i>slots per SM</i></b>Change what a read blocks<small>Check all 64 possible limits for this grid</small></a>
+<a href="#order"><b class="orange">17 <i>of 1,134</i></b>Faster with cold reads in the model<small>16 survive rounding to nanoseconds</small></a>
+</div>
+<p class="scope"><strong>These are predictions.</strong> Lean checks the instruction model. Neither B300 board has supplied timings for this experiment.</p>
+<noscript>The interactive clocks require JavaScript. The tables, proofs and downloads work without it.</noscript>
+<p id="fail" role="alert" hidden></p>
+<section id="experiment">
+<h2>Two delays that normally move together</h2>
+<p>The compiled path has 151 instructions per warp. Each warp reads 512 bytes and writes 512 bytes. A read delays its first consumer. It also holds one of the SM’s slots for outstanding reads. Vary just one delay while keeping reads on the L2 path. All writes use HBM.</p>
+<div class="card bench">
+<div class="cases" aria-label="Example settings">
+<button type="button" data-sample="both">Delay both</button>
+<button type="button" data-sample="data">Data only</button>
+<button type="button" data-sample="slot">Slot only</button>
+<button type="button" data-sample="cold">Route through HBM</button>
+<button type="button" data-sample="free">64 slots · L2</button>
+<button type="button" data-sample="queue">64 slots · HBM</button>
+</div>
+<form id="run">
+<div class="fields">
+<label>Blocks<input type="number" id="blocks" min="1" max="2368" step="1" value="2367" required></label>
+<label>Slots per SM<input type="number" id="capacity" min="1" max="64" step="1" value="21" required></label>
+<label>Data delay · ticks<input type="number" id="data" min="4" max="1024" value="434" required></label>
+<label>Slot hold · ticks<input type="number" id="retention" min="4" max="1024" value="434" required></label>
+<label>Read path<select id="path"><option value="0">L2 only</option><option value="1">L2 → HBM</option></select></label>
+</div>
+<div class="controls"><button class="primary" id="go">Run simulator</button><button type="button" id="cancel" disabled>Cancel</button><span id="progress" role="status">Loading the program…</span></div>
+</form>
+<p class="muted">The reference keeps your block count and slot limit. It always uses L2 reads with both delays set to 294 ticks. Actual queue service can extend either delay. One tick is 1/2,032 µs.</p>
+<div id="result" hidden>
+<div id="caption"></div>
+<div class="comparison" id="times"></div>
+<div class="stats" id="counts"></div>
+<p id="reason"></p>
+<p id="witness" class="muted"></p>
+</div>
+</div>
+<h3>What Lean checks at 2,367 blocks</h3>
+<div class="scroll" tabindex="0" aria-label="Four delay settings">
+<table>
+<thead><tr><th>Change on L2</th><th>Data ready</th><th>Slot free</th><th>Grid ticks</th><th>Difference</th></tr></thead>
+<tbody>
+<tr><th>Reference</th><td>294</td><td>294</td><td>3,740</td><td>0</td></tr>
+<tr><th>Data only</th><td>434</td><td>294</td><td>3,781</td><td class="orange">+41</td></tr>
+<tr><th>Slot only</th><td>294</td><td>434</td><td>3,467</td><td class="teal">−273</td></tr>
+<tr><th>Both</th><td>434</td><td>434</td><td>3,582</td><td class="teal">−158</td></tr>
+</tbody></table></div>
+<p>The differences don’t add. Delaying data costs 41 ticks under the original slot rule and 115 once slots are held longer. With the longer hold, even sending any subset of the reads through HBM leaves the two results unchanged. Lean checks every order of requests tied at a tick for these fixed issue streams.</p>
+</section>
+<section id="write">
+<h2>Where the 158 ticks go</h2>
+<p>Look at the last continuous stretch of work on the HBM queue. At 2,367 blocks and 21 slots, holding both delays at 294 leaves <b>5,738 writes</b> in that stretch. At 434 it starts 199 ticks later but contains just <b>3,106 writes</b>. The 2,632 writes that moved earlier take about 357 ticks to serve. That more than covers the later start.</p>
+<div class="card queueBox">
+<div class="figurehead"><h3>Outstanding HBM work</h3><span class="muted" id="queueKey"></span></div>
+<div class="legend"><span><i class="blue"></i>Reference</span><span><i class="teal"></i>Selected run</span><span>Dashed lines mark the start of the final stretch</span></div>
+<div id="debt" class="plot" role="img" aria-label="Queue work remaining at every issue tick"></div>
+<label for="tick" class="axislabel">Inspect a tick <output id="cursorTime"></output></label>
+<input type="range" min="0" max="3740" id="tick" value="2961" step="1">
+<div id="cursor" class="cursor"></div>
+<div class="scroll"><table><thead><tr><th>Run</th><th>First write</th><th>Last issue</th><th>Final stretch starts</th><th>Requests left</th><th>HBM finishes</th></tr></thead><tbody id="edge"></tbody></table></div>
+<p class="muted">The vertical axis gives the ticks needed to drain all HBM requests already issued. Each new request needs 512 bytes of service. Reads that hit L2 skip HBM. Finishing the grid also requires all local instructions to complete.</p>
+</div>
+</section>
+<section id="slots">
+<h2>Does one more slot help?</h2>
+<p>Each of the 148 SMs has at most 64 resident warps here. Each warp issues exactly one read. That puts every distinct uniform slot limit for these two grids between 1 and 64. The lines below cover the full range, including settings where extra slots slow the simulated launch.</p>
+<div class="card">
+<div class="figurehead"><h3>Finish time by slot limit</h3><label>Blocks <select id="setN"><option>2367</option><option>2368</option></select></label></div>
+<div class="legend"><span><i class="blue"></i>L2 · 294</span><span><i class="teal"></i>L2 · 434</span><span><i class="orange"></i>HBM · 434</span></div>
+<p class="muted">Both delays change together. Each point comes from a complete C++ schedule. Select a position to rerun it above.</p>
+<div id="sweep" class="plot" role="img" aria-label="Grid ticks over all 64 uniform read limits"></div>
+<label class="axislabel" for="setK">Slots per SM <output id="kDisplay">21</output></label><input id="setK" type="range" min="1" max="64" value="21">
+<div class="stats" id="sweepStats"></div>
+<div id="sweepCompare"></div>
+<div class="controls"><button id="replayHit">Replay L2 at 434</button><button id="replayMiss">Replay HBM at 434</button><button id="expandScale" aria-pressed="false">Zoom from 6 slots</button></div>
+</div>
+<p>For 2,367 blocks the all-hit grid at 294 ticks finishes fastest with <strong>8 slots</strong>, taking 3,028 ticks. At 434 the fastest uniform limit is <strong>13 slots</strong>, taking 3,190 ticks on either path. Giving the machine enough slots to fill the bus and minimizing one kernel’s finish time are different objectives. The registered model still uses 21.</p>
+<p><strong>Keep the path fixed to isolate the delay.</strong> At 64 slots and 2,368 blocks, prolonging both delays on L2 adds 71 ticks. Send reads through HBM as well and some responses now arrive after the assumed delay. The scheduler sees different ready times and the grid finishes 55 ticks earlier than the L2 reference. The full event simulation handles those late responses. The simpler Lean certificate applies only when both deadlines are met.</p>
+</section>
+<section id="order">
+<h2>What if the grant order stays fixed?</h2>
+<p>The second blind test contains 1,134 variants and sizes. Compare its all-hit rule <code>DF</code> and all-miss rule <code>DC</code> on the same input. We examined all 17 strict reversals, one tie and 11 controls. Choose a case to replay the reasoning.</p>
+<div class="card order">
+<label for="case">Inspect one of 29 cases</label>
+<select id="case"></select>
+<div id="decompose" class="equation"></div>
+<p id="explain"></p>
+<div class="scroll" tabindex="0" aria-label="Service and scheduler comparison"><table id="matrix">
+<thead><tr><th>Order chosen by</th><th>L2 · 294</th><th>L2 · 434</th><th>HBM · 294</th><th>HBM · 434</th></tr></thead>
+<tbody></tbody></table></div>
+<p class="muted">Each row keeps one order of grants, queue entries and retirements. Each column changes how long the same events take. The diagonal runs use their own scheduler. All entries are ticks. Highlighted cells give the three times used above.</p>
+</div>
+<p>Along any row, adding service and extending the wait cannot improve completion time. The <a href="FixedOrder.lean">fixed-order theorem</a> proves that fact for a list of causal constraints. The event checker verifies the translation on these runs. Across rows, the scheduler can choose another order. On 15 of the 17 reversals the new order absorbs the entire extra service cost. On two BF16 GELU backward cases the new order saves 50 ticks and service costs 5 or 7.</p>
+<p class="muted">The order with the shortest time here need not be optimal over all feasible schedules. These are diagnostic interventions. They leave the original prediction table intact.</p>
+<div class="actions"><a href="screen.csv" download>All 1,134 comparisons ↓</a><a href="screen.json">29 order matrices</a><a href="../#frozen">Original registration ↗</a></div>
+</section>
+<section id="supply">
+<h2>How many slots sustain peak traffic?</h2>
+<p>Step back from <code>cosh</code>. Suppose there is an unlimited supply of independent 512-byte loads. Every load goes through the L2 and HBM queues and holds a position for at least 434 ticks. How many positions allow HBM to run at 7.67232 TB/s indefinitely?</p>
+<div class="card supply">
+<div class="figurehead"><h3>Pack whole reads into 148 SMs</h3><span class="muted">32 B per sector · 16 sectors per read</span></div>
+<div class="cases"><button data-limit="347">347 per SM</button><button data-limit="352">352 per SM</button><button data-limit="mixed">Redistribute 347</button></div>
+<label for="sectorCount" class="axislabel">Sector budget per SM <output id="sectorOut">347</output></label><input type="range" id="sectorCount" min="320" max="368" step="1" value="347">
+<div id="slotMap" role="img" aria-label="Slots per SM"></div>
+<div class="legend"><span><i class="orange"></i>20 slots</span><span><i class="blue"></i>21 slots</span><span><i class="teal"></i>22 slots</span><span><i class="purple"></i>23 slots</span><span>One square per SM</span></div>
+<div class="stats" id="slotNumbers"></div>
+<p id="slotClaim"></p>
+<div class="controls"><button id="period">Verify one full period</button><span class="muted" id="periodResult" role="status">15,988,995 load admissions</span></div>
+</div>
+<div class="two">
+<div class="card"><h3>Why fewer cannot work</h3><p>Each slot admits at most one load in any 434 consecutive ticks. To keep up with service forever, even after a finite startup delay, the model needs at least <b>3,201 slots</b>. Rounding the bandwidth-delay product to 347 sectors leaves 11 unused on each SM. A further five would fit one more load.</p></div>
+<div class="card"><h3>Why 3,201 suffice here</h3><p>Number loads from zero. Give load <i>i</i> slot <code>i mod 3201</code> at tick <code>⌊2032 i / 14985⌋</code>. Slot <i>b</i> belongs to SM <code>b mod 148</code>. Serve ties by load number. Each SM issues at least 12 ticks apart. The two queues together finish a load within two ticks, and its slot stays occupied for 434.</p></div>
+</div>
+<p>The difference between 347 and 352 is a rounding decision in the model. A uniform 347 budget holds 3,108 complete reads and limits this read-only stream to at most <b>7.450492 TB/s</b>. Giving 22 slots to 93 SMs and 21 to the other 55 fits within the original total, with 140 sectors to spare. The proof assumes ready requests. It says nothing about a kernel’s ability to generate them fast enough.</p>
+</section>
+<section id="limits">
+<h2>What is established?</h2>
+<div class="scroll" tabindex="0" aria-label="Scope of the evidence">
+<table class="limits"><thead><tr><th>Claim</th><th>Evidence</th><th>What it assumes</th></tr></thead>
+<tbody>
+<tr><th>Longer holds can help</th><td>Lean replays the 151-instruction program on 15 and 16 blocks per SM. It combines the local results into two grids and bounds every permitted queue order at tied ticks.</td><td>The specified launch times, warp selection, pipeline and dependency rules. The bound on response time must cover both waits.</td></tr>
+<tr><th>Fixed order is monotone</th><td>Lean proves monotonicity and earliest completion under a fixed graph. C++ checks 524,565,120 simulated grants and 2,098,260,480 replays under alternative costs.</td><td>The graph retains resource order and retirement dependencies. The extraction from the C++ engine is checked empirically.</td></tr>
+<tr><th>3,201 whole positions</th><td>Lean gives a lower bound and an explicit infinite stream that attains it in the two-queue model.</td><td>Ready, independent 512-byte requests, 434-tick hold, a four-tick local issue gap or longer and the stated service rates.</td></tr>
+<tr><th>What the chip does</th><td>The current results do not identify the hardware scheduler, its slot count, routing or progress guarantee.</td><td>Matched B300 launches can test elapsed-time predictions. They cannot by themselves establish a unique internal mechanism.</td></tr>
+</tbody></table></div>
+<p>The timing inputs come from the model’s <a href="Vector.md">vector assumptions</a> and <a href="BlockDispatch.md">block distribution rules</a>. Table 3 of <a href="https://arxiv.org/pdf/2612.19167#page=9">Dissecting NVIDIA Blackwell</a> reports 293.1 cycles for L2, 433.6 for the sequential DRAM walk and 23 TB/s for the L2 probe. The simulator rounds those waits up to 294 and 434 and uses 2,032 MHz. The paper’s B300 HBM measurement is 6.66 TB/s. The 7.67232 TB/s used in the capacity theorem is the model’s nominal bus rate. Neither wait is a universal timing guarantee. NVIDIA’s <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#l2-cache">profiling guide</a> describes 32-byte sectors and 128-byte lines. Treating sixteen sectors as one indivisible read is an extra modeling assumption.</p>
+</section>
+<section id="check">
+<h2>Reproduce the experiment</h2>
+<p>Run the simulator above in a browser or extract the archive and run <code>python3 -BSu run.py</code> from its <code>inversion</code> directory. The default audit rechecks the archived matrices, regenerates the proof inputs and exercises the browser model locally. It uses Python and Node.js. The C++ and Lean checks are optional.</p>
+<pre><code>python3 -BSu run.py --native small
+python3 -BSu run.py --lean
+python3 -BSu run.py --full --fresh --jobs 2</code></pre>
+<p class="muted">The last command rebuilds all 230 Lean files and replays their dependencies in the kernel. It can take hours. The Lean version is 4.37.1. See the README for the complete 1,024-run test and independent event checks.</p>
+<div class="actions"><a class="primary" href="inversion.zip" download>Download the study ↓</a><a href="README.md">Reproduction guide</a><a href="sweep.csv" download>1,024 schedules ↓</a><a href="cosh.json">Warp program</a></div>
+<div class="actions"><a href="DualDeadlines.lean">Two waits</a><a href="InversionMain.lean">Reversal</a><a href="FixedOrder.lean">Fixed order</a><a href="SaturationBound.lean">Lower bound</a><a href="Saturation.lean">Stream construction</a><a href="Throughput.lean">Sharp threshold</a></div>
+<p class="muted">SHA-256 for inversion.zip</p>
+<code class="hash">4577665c900b73354683e0284fb9ccbda5688aec27ed24f72371c6d954d1e150</code>
+</section>
+</main>
+</div>
+  <script defer src="../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/inversion/"></script>
+</body>
+</html>
