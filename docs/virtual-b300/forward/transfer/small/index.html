@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · The missing time on small grids</title>
+<meta name="description" content="Vary each read in 104 instruction paths. Inspect the exact reachable times on grids of up to 148 blocks and compare them to 5,880 B300 measurements.">
+<link rel="icon" href="../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="small.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../"><img src="../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">The timing gap</a>
+<a href="#run">Try to close the gap</a>
+<a href="#edit">Change a single read</a>
+<a href="#offset">Test a fixed overhead</a>
+<a href="#ends">Why the interval is exact</a>
+<a href="#minimum">Remove a store check</a>
+<a href="#verify">Reproduce the result</a>
+<div class="aside">
+<a href="../../../">Virtual B300 ↗</a>
+<a href="../">All eight timing rules ↗</a>
+<a href="../../">Blind test 2 ↗</a>
+<a href="../../inversion/">When longer reads win ↗</a>
+<a href="../../inversion/placement/">118 store checks ↗</a>
+<a href="../../../dependencies/">Register dependencies ↗</a>
+<a href="../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Small grids</div>
+<h1>Can slower reads explain the missing time?</h1>
+<p>Give every load its own route and delay. Even the slowest permitted simulation finishes at least <strong class="orange">749 ns early</strong> across 5,880 recorded B300 timings. Lean proves the gap for all eight timing rules in this model. The mismatch tells us where to look next. It does not identify a launch cost.</p>
+<div class="actions"><a href="#run" class="primary">Run a small grid</a><a href="#offset">Test the overhead explanation</a><a href="small.zip" download>Experiment and proofs ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#run" id="closestA"><b class="orange">807 <i>ns</i></b>Closest on board A<small>Mish · 64 blocks · 729 vs 1,536 ns</small></a>
+<a href="#run" id="closestB"><b class="orange">749 <i>ns</i></b>Closest on board B<small>Mish · 37 blocks · 723 vs 1,472 ns</small></a>
+<a href="#ends"><b class="teal">123,136 <i>intervals</i></b>Every integer tick inside is reachable<small>104 paths × 8 rules × 148 grid sizes</small></a>
+</div>
+<p class="note"><strong>Scope.</strong> Four warps share one memory issue port on each active streaming multiprocessor (SM). Each SM receives at most one thread block. We have measurements for 35 BF16 operations at four grid sizes on each card. The 243 entries from the next panel still have predictions only. This experiment leaves the <a href="../../">registered blind test</a> unchanged.</p>
+<p role="status" id="status" class="muted">Verifying the instructions and the measurement archive…</p>
+<noscript><p>Enable JavaScript to run the simulator or <a href="README.md">read the offline guide</a>.</p></noscript>
+<section id="run">
+<h2>Try to close the gap</h2>
+<p>Move the slider to any reachable tick. The simulator constructs a schedule, then runs every warp and both memory queues. Choose mixed reads to vary the requests independently. Changing the input, seed or baseline clears individual edits. A tick lasts about 0.492 ns at the model’s nominal 2,032 MHz.</p>
+<div class="card">
+<div class="controls">
+<label class="stretch" for="example">Instruction path and input<select id="example"></select></label>
+<label for="law">Timing rule<select id="law"></select></label>
+<label for="blocks">Blocks<input id="blocks" type="number" required min="1" max="148" step="1"></label>
+<button id="reset" type="button">Original grid</button>
+</div>
+<div id="examples" class="controls examples"><span>Try</span>
+<button type="button" id="one">Board A closest</button>
+<button type="button" id="two">Board B closest</button>
+<button type="button" id="defer">Two read waves</button>
+<button type="button" id="triple">Three reads per warp</button>
+</div>
+<div class="controls modes">
+<label for="mode">Read choices<select id="mode">
+<option value="tick">Reach a tick</option>
+<option value="free">Independent delays</option>
+<option value="edges">294 or 434 ticks</option>
+<option value="routes">Hit at 294, miss at 434</option>
+<option value="checker">Alternating routes</option>
+</select></label>
+<label for="target" class="stretch" id="seek"><span>Baseline finish &nbsp;<output id="chosen"></output></span><input id="target" type="range" step="1" min="0" max="1" value="1"></label>
+<div id="seeder" hidden><label for="seed">Pattern seed<input type="number" required id="seed" min="0" max="4294967295" value="923" step="1"></label><button type="button" id="shuffle">Next pattern</button></div>
+<label for="reverse" class="check"><input type="checkbox" id="reverse"> Reverse queue ties</label>
+</div>
+<div class="controls examples"><button type="button" id="hot">All hits · 294</button><button type="button" id="cold">All misses · 434</button>
+<span id="recipe"></span><button type="button" id="share">Copy link</button></div>
+<div class="compare" id="result" aria-live="polite"></div>
+<div id="bars" class="graph"></div>
+<p id="compare" class="muted"></p>
+<details><summary>See every timing rule on this input</summary>
+<div class="scroll"><table><thead><tr><th>Rule</th><th>First tick</th><th>Last tick</th><th>Width</th><th>Time in ns</th></tr></thead><tbody id="ruleRows"></tbody></table></div>
+<p class="muted">Pipe is the prespecified alternative in the <a href="../">full comparison</a>. With one block per active SM, the endpoint clocks of Own and Wait equal Pipe on these paths. The other rules change arithmetic service, result delay or resource sharing.</p>
+</details>
+<details id="observed"><summary>Inspect all 21 samples per card</summary><div id="rounds"></div></details>
+</div>
+</section>
+<section id="edit">
+<h2>Change one read at a time</h2>
+<p>Each 512-byte packet visits L2. A miss also visits high-bandwidth memory (HBM). A read returns at the later of queue completion and the requested delay after issue. You can set these independently, including combinations a real cache might never produce.</p>
+<div class="card">
+<div class="controls">
+<label for="sm">SM<input type="number" required id="sm" value="0" min="0" max="147" step="1"></label>
+<label for="warp">Warp<select id="warp"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
+<label for="read">Read<select id="read"></select></label>
+<label for="route">Route<select id="route"><option value="hit">L2</option><option value="miss">L2 + HBM</option></select></label>
+<label for="delay">Delay in ticks<input type="number" required id="delay" min="294" max="434" value="434" step="1"></label>
+<button type="button" id="apply" class="primary">Apply edit</button>
+<button type="button" id="clear">Clear edits</button>
+</div>
+<div id="impact" class="eq" aria-live="polite"></div>
+<div id="timeline" class="graph"></div>
+<div class="legend"><span class="teal">L2 read</span><span class="blue">L2 + HBM read</span><span class="orange">Store</span><span>Bar ends when the packet is ready</span></div>
+<div class="scroll packet"><table><thead><tr><th>Warp</th><th>Packet</th><th>Issue</th><th>Service ends</th><th>Ready</th><th>Route</th></tr></thead><tbody id="packets"></tbody></table></div>
+<p id="credit" class="muted"></p>
+</div>
+</section>
+<section id="offset">
+<h2>Could the model just be missing a fixed overhead?</h2>
+<p>Suppose each case could take any time inside its interval, and one nonnegative delay could be added to every prediction on that board. How close could the worst case get? For Pipe and the medians on board B, two cases force at least <strong>3.125%</strong> error. Use the two rows below to check the conflict.</p>
+<div class="card">
+<div class="controls">
+<label for="card">Board<select id="card"><option>B</option><option>A</option></select></label>
+<label for="family">Prediction interval<select id="family"></select></label>
+<label for="window">Observed time<select id="window"><option value="median">Median</option><option value="range">Full range</option><option value="pad32">Range ±32 ns</option></select></label>
+<label class="grow" for="goal"><span>Allowed error &nbsp;<output id="tolerance"></output></span><input type="range" id="goal" min="0" max="10000" value="3000"></label>
+<button type="button" id="three">3%</button>
+<button type="button" id="tightest">Exact limit</button>
+</div>
+<div id="room" class="compare"></div>
+<div class="scroll"><table><thead><tr><th>Binding case</th><th>Model · ns</th><th>Observed · ns</th><th>Offset · ns</th></tr></thead><tbody id="pairRows"></tbody></table></div>
+<div id="answer" class="eq" aria-live="polite"></div>
+<p class="muted">Each of the 140 inputs restricts the allowed offset. The most restrictive lower and upper bounds must overlap. The calculation uses exact fractions after converting to nanoseconds. The expanded range is a sensitivity test. No offset enters the simulator.</p>
+</div>
+<p>Allowing an entire sample range can hide the contradiction. That makes the numerical limit sensitive to how timing uncertainty is represented. For larger grids, even <a href="../#proof">much more flexible corrections</a> leave a larger discrepancy.</p>
+</section>
+<section id="ends">
+<h2>Why is every tick in the interval reachable?</h2>
+<ol>
+<li><b>Bound the queues.</b> At most 1,776 reads reach the first phase. Even if they all use HBM, 241 ticks of service suffice. A second phase has at most 592 reads and needs at most 81 ticks. Both service bounds lie below the shortest allowed read delay of 294 ticks. The instruction paths also leave enough room between phases.</li>
+<li><b>Follow the dependencies.</b> For 100 paths, shifting all delays by <i>p</i> ticks shifts the finish by exactly <i>p</i>. The other four are GELU backward paths. A later read waits for an earlier one. Adding <i>p</i> to the first delay and <i>t</i> to the second moves the finish by <i>p</i> + max(0, <i>t</i> − <i>k</i>), with <i>k</i> equal to 0 or 9. In every case 0 ≤ <i>p</i>, <i>t</i> ≤ 140.</li>
+<li><b>Enclose all possible schedules.</b> Different delays can reorder later requests. The proof bounds the sorted issue times and local drain on each SM, then the last store completion. No mix can finish outside the two endpoints. The shared-delay constructions above reach each integer tick between them.</li>
+</ol>
+<p>The difference matters for experiment design. On a single-wave path, a shared one-tick read delay and one extra tick of fixed overhead look identical. A path with a dependent read can separate those two explanations. The clock measures duration alone, so it cannot always identify what caused a wait.</p>
+</section>
+<section id="minimum">
+<h2>How many store checks do the endpoints need?</h2>
+<p>Subtract the first local store time from each of the four store times. Only four patterns occur at the endpoints. Keep the local completion check and count the stores still to issue at the second store’s tick. That single count suffices for a fixed pattern on every grid from 1 to 148 blocks.</p>
+<div class="card">
+<div class="controls">
+<label for="pattern">Normalized store ticks<select id="pattern"></select></label>
+<label class="stretch" for="size"><span>Grid &nbsp;<output id="sizeN"></output></span><input type="range" min="1" max="148" step="1" value="52" id="size"></label>
+<button type="button" id="witness">Show counterexample</button>
+</div>
+<div class="compare" id="demands"></div>
+<div class="graph" id="suffix"></div>
+<p class="muted">Each dot is the earliest possible finish implied by stores still to issue at that tick. The dashed line marks the end of local work. Times are relative to the first store.</p>
+<div id="omitted" class="eq" aria-live="polite"></div>
+</div>
+<p>For one shared list covering all patterns, the unique least set of checks is <strong>4, 8 and 12 ticks</strong>. For each pattern, the counterexample shows what goes wrong if its second tick is removed and every other tick is kept. This is a minimum within the stated class of store checks. The simulator uses the full queues for mixed reads.</p>
+<details><summary>Evaluate the two-term formula</summary>
+<p>Let <i>s</i> be the first local store tick, <i>a</i> the normalized second tick and <i>c</i> the fourth. For <i>n</i> blocks, the end is <i>s</i> plus the larger of the two values below. The second term starts at <i>a</i> and includes every store on or after that tick.</p>
+<div class="eq">Local work = c + 4 + floor((n − 1) / 4)<br>
+Stores = a + ceil((L + H × (3n + max(n − 4a, 0))) / D)</div>
+<p>Each packet costs L / D ticks at L2 and H / D at HBM. The rational service constants are L = 48,719,232, H = 146,050,000 and D = 1,077,046,875. The proof treats the service rates, the admission order, four warp partitions per SM and the read-delay interval as assumptions.</p>
+</details>
+</section>
+<section id="verify">
+<h2>Reproduce the result</h2>
+<p>The C++ simulator replays all 3,680 distinct endpoint runs and 6,648 mixed schedules in issue order. The JavaScript simulator checks the same schedules by resolving the local partitions first, then replaying memory traffic. The comparison uses literal measurements from the earlier panel. No measurement is an input to the predictor.</p>
+<div class="downloads">
+<div><h3>Run on CPU</h3><p><a href="small.zip" download>Code, inputs and proofs ↓</a> · <a href="README.md">Offline guide</a></p>
+<p><code>python3 -BSu run.py --node</code><br><code>python3 -BSu run.py --replay</code><br><code>python3 -BSu run.py --fresh --resume</code></p>
+<p>The last command compiles 167 modules and checks their proofs again. Use Lean 4.37.1.</p></div>
+<div><h3>Read the evidence</h3>
+<p><a href="Plan.md">Scope</a> · <a href="TransferRules.md">Eight rules</a> · <a href="sim.mjs">Simulator</a></p>
+<p><a href="Possible.lean">Reachable ticks</a> · <a href="ShortProfile.lean">Least store checks</a> · <a href="SmallPanel.lean">Timing gaps</a> · <a href="OffsetTest.lean">Offset lower bound</a></p>
+<p><a href="cases.json">383 inputs</a> · <a href="samples.json">Original samples</a> · <a href="report.json">All scores</a> · <a href="offset.json">Offset certificates</a></p>
+</div>
+</div>
+<p class="muted">Lean checks the defined model and the supplied numbers. The projection of the compiled instructions, the measurement process, and the correspondence between the virtual machine and B300 hardware remain outside the proof. New kernels, multiple resident blocks and other timing laws need separate checks.</p>
+<details><summary>SHA-256 of the archive</summary><code class="hash">b3c62025ba17a1db5669545c705ec33fe64fc4aab958e18732850357e89b6924</code></details>
+</section>
+</main>
+</div>
+  <script defer src="../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/small/"></script>
+</body>
+</html>

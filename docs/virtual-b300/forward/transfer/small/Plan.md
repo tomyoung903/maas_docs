@@ -1,0 +1,19 @@
+# How much can the read route explain?
+
+This diagnostic preserves all existing clocks and protocols. It covers all 104 distinct projected paths of the two panels wherever the whole grid is at most 148 blocks. With dispatcher D this gives at most one block per SM. There are four named grid sizes on the retrospective part and three on the prospective part. Test all eight instruction laws from TransferRules.md. Report pipe separately. No timing observations change any forecast or decide which symbols enter the analysis.
+
+## What varies
+
+A memory transfer is a 512-byte packet. Use the original exact service rates at 2,032 MHz. A read can visit L2 or both L2 and HBM, with an independent response floor from 294 to 434 integer ticks after issue. The return is the later of the floor and service completion. Even choices inconsistent with any single cache are allowed in this relaxation. The original counterfactuals, all hits at 294 and all misses at 434, are included. Every store visits both servers. Preserve tick order for the queues but allow arbitrary ordering within each tick. This changes neither instruction order nor packet size. Each SM uses the existing four partitions, memory port, barriers, resource, admission, service and issue conventions. These are model assumptions. No chip latency, service guarantee, tracer effect or clock frequency is inferred.
+
+## Tests
+
+Calculate the smallest and largest possible model finish over the read choices. Obtain the endpoints from anonymous single-block instruction descriptions before joining operator labels and measurements. Check each registered small workload at each endpoint with the full chronological implementation. Compare the hot side against the existing transfer ledger. Separately check every integer grid size from one through 148 against independent queue service and vary the read delays and destinations to try to falsify the bound. A second read sometimes depends on the first. Detect this from the instruction sequence and prove the bound separately. Do not discard exceptions or label them first-wave reads. Report all profiles.
+
+Check the smallest list of store-tail conditions needed to give both endpoints over these 148 grid sizes, after normalizing the first store time. Retain the local work condition. Test both a common list and a list for each local store pattern. The reduced condition concerns endpoints. An arbitrary mixture can have a different store pattern.
+
+## Comparison with the two boards
+
+There are 140 archival cases on each board. Do not score the other 243 named small cases until real measurements are available. Use the original integer-nanosecond ceiling for both endpoint clocks. Compare each interval to the complete range of 21 retained measurements and to its median. Show the counts outside the endpoints, signed shortfall and minimum shortfall, mean absolute percentage error of the nearest endpoint or interior value, and coverage at 3% and 10%. Also repeat using the interval envelope of all eight instruction laws. A diagnostic may allow a common nonnegative additive delay and free choices within each interval. Test medians, ranges and ranges expanded by 32 ns in both directions. Find the least possible worst relative error and the range of offsets that could reach 3% on the specified rows. None of these offsets enters a timing rule. Agreement with an interval test cannot validate the cache, delay, scheduler or any inferred measurement overhead. It cannot certify the physical B300.
+
+The small-panel timings were already available before this work. The 104 paths, hardware intervals and instruction rules are inherited from the preceding study. The new statements refer to those inputs. The separation from the hardware times is a falsification test on the archive. It is not a fresh accuracy claim.
