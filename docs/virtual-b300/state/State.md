@@ -1,0 +1,11 @@
+# Minimal history under controlled observations
+
+This secondary analysis asks what a summary could possibly encode, regardless of the scheduler. It is a falsification test, never a predictor for deployment. Include every synthetic target that passed the original quality check, including all six operators without an instruction model.
+
+For each target and scenario, analyze (a) the observed median, (b) the interval from fastest to slowest activity and (c) the interval extended on each side by 32 ns. For the interval analyses grant an independent, optimistically chosen real target in each interval. These sensitivity analyses do not make inferential or future coverage claims.
+
+Test the following known summaries separately, reporting the number of programs with at least one impossible group at 3% and at 10%. Also retain the largest necessary relative error and the witnesses. Test all scenarios collapsed, final sweep instruction only, total intervening bytes only, the two footprint sizes in order, distinct footprint alone, and the entire footprint description without address order. Test the binary tag-residency hypothesis per program. For equal-work pairs test the 32, 48 and 64 MiB groups separately.
+
+Next, allow an arbitrary shared encoding of the intervening scenario, independent of which kernel is later queried. Give the decoder the target operator, shape and encoding. It may choose a different number for every target and label. Two scenarios conflict at tolerance e if some target gives disjoint admissible prediction intervals. For each group of scenarios sharing a label, pairwise interval intersection suffices for a single choice per target. Determine the minimum number of labels by exact graph coloring. Keep exclusion and sufficiency evidence at 3% and 10%, and a minimax envelope as the tolerated error varies. Compare to allowing the encoder to know the target, so that every target can have its own grouping. Cutoffs will use rational arithmetic.
+
+This finite label count only bounds representations that factor as specified. It neither identifies physical state nor authorizes using an arbitrary timing table to predict new kernels. The separate clock comparison and the serialized LRU theorem use no such decoder.

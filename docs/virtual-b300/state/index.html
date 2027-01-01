@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · How much cache history can we discard?</title>
+<meta name="description" content="Change the addresses touched before a kernel. Compare 528 targets on a B300, run an instruction model, and check the exact history requirements for each error budget.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="state.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#pair">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../"><img src="../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Cache history</a>
+<a href="#pair">Change one address range</a>
+<a href="#capacity">How much history?</a>
+<a href="#proof">Check the bound</a>
+<a href="#forecast">Predict the change</a>
+<a href="#step">Replay the instructions</a>
+<a href="#recency">A minimal LRU state</a>
+<a href="#verify">Reproduce the results</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../transport/">Memory timing ↗</a>
+<a href="../ordering/">Warp scheduling ↗</a>
+<a href="../history/">MLA history ↗</a>
+<a href="../agreement/">Replay evidence ↗</a>
+<a href="../benchmarks/">Held-out operators ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Cache history</div>
+<h1>How much cache history can we discard?</h1>
+<p>The same PyTorch sum had median runtimes of <strong class="teal">5.440 µs</strong> and <strong class="orange">10.177 µs</strong> on one B300. The preceding two kernels moved the same number of bytes in both tests. We changed which addresses the first one touched. A simulator that remembers only traffic volume and the last kernel has to make the same prediction twice.</p>
+<div class="actions"><a class="primary" href="#pair">Inspect the measurements</a><a href="#step">Run the simulator</a><a href="interventions.zip" download>Get the offline study ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#pair"><b>528 <i>targets</i></b>44 operators · 12 sizes · 23 histories<small>157,872 retained device durations</small></a>
+<a href="#capacity"><b class="teal">20 <i>history labels</i></b>Minimum to fit every median within 3%<small>8 if any time in each observed range counts</small></a>
+<a href="#forecast"><b class="orange">1.907 <i>µs error</i></b>Mean absolute error in the change<small>Predicting no change did better at 1.796 µs</small></a>
+</div>
+<p class="note"><strong>Two different tests.</strong> The first asks how much information a summary must retain, even with a decoder that knows the results. The second runs a fixed instruction model that never sees kernel timings. Both use archived B300 recordings. <a href="../benchmarks/">See separate tests on held-out operators.</a></p>
+<p role="status" id="loading">Loading measurements and bounds…</p>
+<noscript><p>The <a href="interventions.csv">CSV</a> includes every observation range, median and forecast. Enable JavaScript for interactive checks.</p></noscript>
+
+<section id="pair">
+<h2>Change one address range</h2>
+<p>Run the target twice to prime the device, run two scratch kernels, then time the target alone. Each scratch kernel reads one array and writes another. Its size counts both arrays. The second scratch kernel always starts at the same address. Moving the first changes the overlap.</p>
+<div class="card">
+<div class="controls">
+<label>Target operator<select id="op"></select></label>
+<label>Input size<select id="size"></select></label>
+<label>Per sweep<select id="sweep"><option value="14">32 MiB</option><option value="17">48 MiB</option><option value="20">64 MiB</option></select></label>
+<label>Timing assumption<select id="pairBand"><option value="pad32">Range ± 32 ns</option><option value="range">Observed range</option><option value="median">Median only</option></select></label>
+</div>
+<div class="actions shortcuts"><span>Examples</span><button data-case="137">Sum</button><button data-case="71">LayerNorm</button><button data-case="216">FlashInfer</button><button data-case="375">vLLM</button><button data-case="143">Largest spread</button><a id="share" href="#pair">Link to selection ↗</a></div>
+<div id="pairHead" class="stats"></div>
+<div class="traces" id="traces" aria-live="polite"></div>
+<div class="legend">
+<span><i class="purple"></i>First sweep</span><span><i class="blue"></i>Final sweep</span><span><i class="teal"></i>Target median</span><span>Thin lines span all 13 retained times</span>
+</div>
+<div id="needed" class="eq"></div>
+<details><summary>Inspect the 13 measurements per scenario</summary>
+<p>Each column is one round with a different scenario order. Timing values are nanoseconds. The separate warm-up round stays in the download and is excluded here.</p>
+<div id="trials" class="scroll"></div>
+</details>
+</div>
+<p>At a 3% error budget, equal-work pairs rule out a single answer for <strong>352 of 528 targets</strong> by median. The count falls to <strong>253</strong> if we accept any time between each minimum and maximum, then to <strong>235</strong> with another 32 ns on each side. Delay-only controls caused zero such conflicts at 3%. The timings cannot identify a physical cache hit or isolate every source of interference.</p>
+</section>
+
+<section id="capacity">
+<h2>How many histories must stay distinct?</h2>
+<p>Imagine handing the simulator a label for the intervening work. The decoder learns the target operator and shape and can choose any duration for each label. If two histories share a label, the decoder has to reuse its answer for the same target. Start with one labeling for every target, then allow the labeling itself to depend on the target.</p>
+<div class="card">
+<div class="controls">
+<label>Reference times<select id="band"><option value="median">Observed medians</option><option value="range">Full sample ranges</option><option value="pad32">Ranges ± 32 ns</option></select></label>
+<label class="slider">Maximum error for any case<input id="budget" type="range" min="0" max="5000" value="300" step="1"></label>
+<output id="percent" for="budget">3.00%</output>
+<button data-budget="0">Exact</button><button data-budget="300">3%</button><button data-budget="1000">10%</button>
+</div>
+<div class="dual" id="labelCounts" aria-live="polite"></div>
+<div class="legend"><span><i class="teal"></i>One labeling for all targets</span><span><i class="purple"></i>Target known before encoding</span></div>
+<div class="curve" id="curve"></div>
+<p class="muted">Each step is an exact rational threshold. At a boundary the smaller code becomes feasible. The lines describe this finite panel. A 32 ns extension is a sensitivity check, with no statistical coverage guarantee.</p>
+<div class="scroll"><table aria-label="Can a restricted summary answer every timing?"><thead><tr><th>Information retained</th><th>Targets that fail</th><th>Worst required error</th><th>Witness</th></tr></thead><tbody id="omissions"></tbody></table></div>
+<p class="muted">Each count includes a target once if any group of histories forces a conflict. Zero failures mean the data allow an arbitrary decoder. A physical clock still has to compute its answer.</p>
+</div>
+</section>
+
+<section id="proof">
+<h2>Check the minimum for a shared labeling</h2>
+<p>At the selected tolerance, one history permits an interval of predictions for each target. Two histories must be separated if those intervals are disjoint for even one target. A set of mutually incompatible histories gives a lower bound. A grouping of all 23 histories that passes every comparison proves the same number suffices.</p>
+<div class="card">
+<div id="proofTop" class="stats"></div>
+<div class="two">
+<div><h3>Why fewer labels fail</h3>
+<div id="clique" class="tokens"></div>
+<p class="muted" id="obstruction"></p>
+<label id="edgeLabel">Inspect an incompatible pair<select id="edge"></select></label>
+<div id="edgeDetail"></div>
+</div>
+<div><h3>A labeling that works</h3>
+<div id="colors"></div>
+<p id="checked" class="muted"></p>
+</div></div>
+<details><summary>Scenario key and interval arithmetic</summary>
+<p>Each label group must have a common predicted time for each target. A response in [L, H] and relative error ε allow predictions from (1 − ε)L to (1 + ε)H. Taking the largest lower endpoint constructs a valid answer exactly when it does not exceed the smallest upper endpoint.</p>
+<p>For two disjoint ranges, let <em>u</em> be the upper end of the faster range and <em>v</em> the lower end of the slower range. The smallest error that allows one answer is (v − u) / (v + u). For overlapping ranges the threshold is zero. All comparisons here use integer cross products.</p>
+<div id="key" class="scenarioKey"></div>
+</details>
+</div>
+<p>The upper bound allows an arbitrary answer for every target and label. It makes no prediction for an unseen target. The lower bound applies to any clock that compresses these histories in the specified way. It says nothing about how many physical bits a B300 devotes to caching.</p>
+</section>
+
+<section id="forecast">
+<h2>Can an instruction model predict the change?</h2>
+<p>We reconstructed instruction paths for 456 targets from earlier launches with matching signatures and resources. The paths are model inputs. We have no dynamic trace of these calls. The primary rule counts distinct 128-byte tags across the target and both scratch arrays. All reads hit if these tags fit into 1,036,288 slots. Otherwise every read misses. This follows for an ideal fully associative LRU cache when the target visits each distinct tag exactly once per pass in the same order. Real instructions can violate that assumption.</p>
+<div class="card">
+<div class="controls"><label>Evaluate on<select id="subset"><option value="all">All 38 modeled operators</option></select></label>
+<label>Score to highlight<select id="metric"><option value="change">Error in change · µs</option><option value="mape">Absolute time · MAPE</option><option value="within">Within 10% of median</option></select></label></div>
+<div id="evalHead" class="stats"></div>
+<div class="scroll"><table class="results" aria-label="All rules compared with measured times"><thead><tr><th>Rule</th><th id="barTitle">Mean error</th><th>Change MAE</th><th>Time MAPE</th><th>Within 10%</th><th>Below minimum</th></tr></thead><tbody id="evalRows"></tbody></table></div>
+<p class="muted">The primary score compares each predicted change with the change in measured medians from no sweep. Time MAPE is the mean absolute percentage error. The last two columns count forecasts within 10% of the median and below the fastest sample. All three include the reference. Each case has equal weight. Choose a rule in the table to inspect it below.</p>
+<div id="ruleNotes" class="eq"></div>
+<h3>How sensitive is the change score?</h3>
+<p>Positive values mean lower mean absolute error than predicting no change. Allow each measured time to vary over its full sample range, with one shared baseline for all 22 changes per target.</p>
+<div class="trio" id="gain"></div>
+<p id="gainNote" class="muted"></p>
+</div>
+<div class="two">
+<div class="card"><h3>A failure in LayerNorm</h3>
+<p>At size 6,048, a 320 MiB sweep increased the measured median from <strong>36.961 to 39.712 µs</strong>. The primary forecast jumped from 33.468 to 84.395 µs. The model bills 495,452,160 bytes of read requests against a logical input footprint of 49,561,600 bytes. It treats repeated reads as fresh traffic on the cold path.</p>
+<button id="layer">Inspect LayerNorm</button></div>
+<div class="card"><h3>Why test replicas?</h3>
+<p><a href="https://arxiv.org/pdf/2609.24270#page=7">Fan et al.</a> observed cross-partition replication on B200. We tested the hypothesis that half the tags occupy a second slot. Across the 38 modeled operators it reduced the change error by 0.142 µs against the zero-change control. The data leave the actual B300 replication policy unresolved. Always assuming cold reads gave a smaller overall percentage error in absolute time.</p>
+<button id="replica">Examine the replica rule</button></div>
+</div>
+</section>
+
+<section id="step">
+<h2>Replay a target in the browser</h2>
+<p>Choose a target and a memory rule. A browser worker schedules the reconstructed instructions and recomputes every endpoint needed for all 23 histories. It receives no device time or operator name. The page checks each recomputed result against compiled Lean. The table also shows the device recordings.</p>
+<div class="card">
+<div class="controls">
+<label class="wide">Operator and input size<select id="target"></select></label><label>Memory rule<select id="policy"></select></label>
+<button class="primary" id="play" disabled>Run replay</button><button id="stop" hidden>Stop</button>
+</div>
+<div class="actions"><a id="deep" href="#step">Link to this replay ↗</a><a href="#pair" id="back">View sweep overlap ↑</a></div>
+<p id="runNote" class="muted" role="status">Waiting for input…</p>
+<div id="review" class="eq" hidden></div>
+<div id="machine"></div>
+<div id="histories" class="scroll"></div>
+<p class="muted">The two priming calls and scratch kernels stay outside the forecast duration. A positive change means the target ran longer than the no-sweep reference. Delay controls request 32,000 and 100,000 clock cycles. In the archive, each scenario was measured once per shuffled round.</p>
+</div>
+<details><summary>Which quantities are assumed, measured or simulated?</summary>
+<div class="scroll"><table class="params"><thead><tr><th>Quantity</th><th>Value</th><th>Role in this experiment</th></tr></thead><tbody>
+<tr><td>SMs and reported L2 capacity</td><td>148 · 126.5 MiB</td><td>Device properties. The effective capacity for any address pattern remains unknown.</td></tr>
+<tr><td>Clock and HBM transfer rate</td><td>2,032 MHz · 7.67232 TB/s</td><td>Nominal model inputs. Every read or write charged to HBM reserves shared service time.</td></tr>
+<tr><td>Minimum read waits</td><td>294 · 434 cycles</td><td>Rounded up from an independent B300 probe. We wait for both the service and the delay. A dependent walk does not establish a universal latency floor.</td></tr>
+<tr><td>Optional second queue</td><td>23 TB/s</td><td>Sensitivity test using an independent 32-bit L2 probe. <a href="https://arxiv.org/pdf/2612.19167#page=9">Read the source for both probes.</a></td></tr>
+<tr><td>Execution</td><td>4 issue ports per SM</td><td>Conditional scheduler with cohorts of identical SMs, in-order warp paths, barriers, scoreboard waits, oldest-ready choices and full drains between waves.</td></tr>
+<tr><td>Device response</td><td>13 retained activities</td><td>One target kernel per CUDA graph replay. We discard only the initial round and retain every remaining measurement.</td></tr>
+</tbody></table></div>
+<p>The clock uses static instruction paths transferred across grid sizes with matching launch signatures, occupancy, block shapes and resource counts. It assumes no measured launch fee and has no operator-specific timing parameter. <a href="Interventions.md">Original comparison plan</a> · <a href="Fabric.lean">Lean scheduler</a> · <a href="chip.mjs">JavaScript scheduler</a></p>
+</details>
+</section>
+
+<section id="recency">
+<h2>When is the full LRU order necessary?</h2>
+<p>Consider a simpler mathematical machine. It stores up to <em>c</em> distinct tags, places each accessed tag first and evicts the least recently used one. Requests run one at a time. We observe only a whole sequence’s duration. A hit costs 294 ticks and a miss 434. How much of the cache can we forget?</p>
+<div class="card">
+<div class="controls">
+<label>Initial states<select id="start"><option value="reverse">Same two tags in opposite order</option><option value="singleton">Empty versus one tag</option></select></label>
+<label>Capacity in tags<select id="slots"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label>
+<label>Allowed absolute error<select id="error"><option value="0">0 ticks</option><option value="69" selected>69 ticks</option><option value="70">70 ticks</option></select></label>
+<button id="next">Next access</button><button id="reset">Reset</button>
+</div>
+<div class="stack" id="stack"></div>
+<div class="eq" id="noise" aria-live="polite"></div>
+<p class="muted">The newest tag is on the left. The two sequences receive exactly the same probes. Select any row to inspect its cumulative durations.</p>
+<div class="scroll"><table aria-label="LRU trace"><thead><tr><th>Probe</th><th>First state</th><th>Second state</th><th>First total</th><th>Second total</th><th>Shared prediction?</th></tr></thead><tbody id="trace"></tbody></table></div>
+</div>
+<p>For this serial machine, an error allowance below 70 ticks requires distinguishing every valid order if any sequence of up to <em>c</em> requests can follow. The horizon is sharp for capacities of at least two. At 70 ticks the empty state and a singleton can share a prediction for every future sequence, however long. Their total times differ by at most one miss penalty.</p>
+<p><a href="ExactRanks.lean">Distinguishable states</a> · <a href="Cyclic.lean">Cyclic eviction</a> · <a href="DurationRanks.lean">Total time and the noise threshold</a></p>
+</section>
+
+<section id="verify">
+<h2>Reproduce the results</h2>
+<p>The offline package contains the 170,016 deidentified activity records, including warm-up, the numeric instruction paths, both clocks and the Lean proofs. Run <code>python3 -BSu run.py</code> with Python 3.12 and Node.js 22. The optional clock and proof checks use Lean 4.37.1.</p>
+<p>Lean checks the mathematical consequences of the supplied measurements and assumptions. Separate programs reproduce the measurements’ summaries and compare all 29,184 clock fields. Physical scheduling, cache placement, overlap and progress remain open. None of these results proves optimality on the chip.</p>
+<div class="actions"><a href="interventions.zip" download class="primary">Download the 4.8 MB study ↓</a><a href="README.md">Run the checks</a><a href="interventions.csv" download>All 12,144 cases ↓</a><a href="prior.json">Forecast manifest</a><a href="State.md">History plan</a></div>
+<div class="actions"><a href="ScenarioCodes.lean">Label theorem</a><a href="TagPad32Pairs.lean">Equal-work pairs</a><a href="TagMedianAt3.lean">3% threshold</a><a href="ChangePanel.lean">Shared baseline</a><a href="ReplicaTable.lean">Replica score</a><a href="audit.mjs">Independent check</a></div>
+<p class="muted">SHA-256 for interventions.zip</p>
+<code class="hash">2eac12a1ee92653bf81af08b0c64f073ad4c70229a4dfd3d3e3660e2f8daacc3</code>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/state/"></script>
+</body>
+</html>
