@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Three launches, three states</title>
+<meta name="description" content="Explore 10,241 timing triples on one B300. See why the vLLM MoE sum needs three states under a deterministic timing rule, and replay seven operators from instruction sequences.">
+<link rel="icon" href="../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../replicas.css">
+<link rel="stylesheet" href="starts.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#example">Skip to measured launches</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../"><img src="../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Three launches</a>
+<a href="#example">Measured times</a>
+<a href="#states">Minimum states</a>
+<a href="#reason">Why two fail</a>
+<a href="#survey">All 791 inputs</a>
+<a href="#simulator">Simulate locally</a>
+<a href="#accuracy">Prediction errors</a>
+<a href="#pairs">Match the trials</a>
+<a href="#method">How we measured</a>
+<a href="#verify">Data and proofs</a>
+<div class="aside">
+<a href="../">Partial cache hits ↗</a>
+<a href="../../">The L2 boundary ↗</a>
+<a href="../../../../">Blind test 2 ↗</a>
+<a href="../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Hardware observations</div>
+<h1>Three launches, three states</h1>
+<p>Run vLLM’s MoE sum three times on the same tensors after a large memory sweep. The median durations are <strong>16.992, 15.104 and 10.176 µs</strong>. Why is the third call still getting faster? A deterministic model with only a cold state and a warm state cannot explain this example, even if each launch gets its own clock between 1,800 and 2,400 MHz.</p>
+<div class="actions"><a href="#states" class="primary">Test the clock assumption</a><a href="#simulator">Run the simulator</a><a href="history.zip" download>Timing data and proofs ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#survey"><b>791 <i>inputs</i></b>44 operators on one B300<small>10,241 recorded timing triples</small></a>
+<a href="#reason"><b class="teal">1,748 <i>cycles</i></b>Minimum gap between calls 2 and 3<small>MoE sum at 2,256 rows · ±32 ns</small></a>
+<a href="#accuracy"><b class="blue">35.93<i>%</i></b>Mean absolute percentage error<small>Five ATen operators · 270 positions</small></a>
+</div>
+<p class="note"><b>Retrospective test.</b> These are archived device activity durations. The state bound concerns a model of repeated execution under explicit assumptions. It leaves open whether scheduling, cache replacement, write traffic or another effect causes the gap. No device time is used as a tuning parameter.</p>
+<noscript><p>See <a href="States.md">the finite state calculation</a> and the <a href="Replay.md">timing study</a>. The tables below summarize both studies without JavaScript.</p></noscript>
+<p id="status" role="status" class="muted">Loading the recorded trials…</p>
+<section id="example">
+<h2>How long did each launch take?</h2>
+<div class="card">
+<div class="controls">
+<label class="stretch" for="op">Operator<select id="op"></select></label>
+<label for="rowsCount">Rows<select id="rowsCount"></select></label>
+<label for="sweep">Disjoint sweep<select id="sweep"></select></label>
+</div>
+<div class="controls examples">
+<button data-case="v_combine-2256">MoE sum</button><button data-case="fi_swiglu-3888">FlashInfer SwiGLU</button><button data-case="at_add-3888">ATen add</button><button data-case="at_silu-2048">SiLU</button><button data-case="at_layernorm-560">Layer normalization</button>
+</div>
+<div id="description" class="caption"></div>
+<div id="timegraph" class="graphbox"></div>
+<div id="readings"></div>
+<details><summary id="rawlabel">See the individual trials</summary><div id="rawtable"></div></details>
+</div>
+<p>The dots show every retained trial. The median of the paired drops can differ from the difference between the two medians. All times exclude CPU gaps and the sweep. The selected operation and sweep also drive the comparisons below.</p>
+</section>
+<section id="states">
+<h2>How much state must a simulator remember?</h2>
+<p>Fix the kernel, input and grid. A deterministic simulator reads its current state, predicts a cycle count and moves to its next state. Each launch can pick a clock within the chosen interval. The clock converts cycles to time and cannot alter the transition. Each state includes <b>everything</b> carried between calls, including any pending memory traffic.</p>
+<div class="card">
+<div class="controls">
+<label for="interval" class="stretch">Admissible time<select id="interval"><option value="ranges">Any time in the observed range</option><option value="medians">Only the median</option></select></label>
+<label for="slow">Low clock · MHz<input id="slow" type="number" value="1800" min="1" max="10000" step="1" required></label>
+<label for="fast">High clock · MHz<input id="fast" type="number" value="2400" min="1" max="10000" step="1" required></label>
+<label for="margin">Margin · ±ns<input id="margin" type="number" value="32" min="0" max="1000000" step="1" required></label>
+</div>
+<div class="controls examples">
+<button data-band="1800,2400,32">Independent clocks</button>
+<button data-band="2032,2032,32">Fixed 2,032 MHz</button>
+<button data-band="1800,2400,447">447 ns</button>
+<button data-band="1800,2400,448">448 ns</button>
+</div>
+<div id="alert" role="alert"></div>
+<div id="verdict" class="summary" aria-live="polite"></div>
+<div class="graphbox" id="costs"></div>
+<div id="logic"></div>
+</div>
+<p>Multiply each permitted duration by its permitted clock to get the range of cycle counts. The lower end uses the slowest clock and the upper end uses the fastest. We allow fractional cycles for this test. Changing any of the four controls updates the bound for every input. The scheduling simulator below retains its original parameters.</p>
+</section>
+<section id="reason">
+<h2>Why can’t a single warm bit do it?</h2>
+<div class="steps">
+<div><h3>One state</h3><p>All three intervals must share a cycle count. The same state always predicts the same cost.</p><div class="path">A → A → A</div></div>
+<div><h3>Two states</h3><p>The third state must repeat the first or second. If the first two match, determinism forces the third to match too.</p><div class="path">A → B → A &nbsp; or &nbsp; A → B → B</div></div>
+<div><h3>Three states</h3><p>Three separate states can represent all three positions. Their costs need not be different, and the fourth launch remains unconstrained by these observations alone.</p><div class="path">A → B → C</div></div>
+</div>
+<p>Take the <button class="link" data-case="v_combine-2256">2,256-row MoE sum</button> after 320 MiB of disjoint traffic. Even the fastest second launch took 14,912 ns. The slowest third launch took 10,400 ns. Assume a common nonnegative overhead A and a timing error of at most E ns. To share a cycle count, those two calls require</p>
+<div class="eq">1.8 × (14,912 − E − A) ≤ 2.4 × (10,400 + E − A)</div>
+<p>That requires <b>E ≥ 448 ns</b>. A positive A widens the gap. With whole cycles, the minimum is 32,257/72 ns, about 448.014 ns. Call one is even slower. At ±32 ns the cycle count must drop by at least 1,748 from the second launch to the third. The <a href="MoEBounds.lean">arithmetic</a> and <a href="MoE.lean">all 13 observations</a> are checked in Lean.</p>
+<p class="warning"><b>What the proof leaves open.</b> An independent input such as elapsed host time, random scheduling or clock-dependent queue behavior can change the state transition. The clock interval and the ±32 ns allowance are assumptions. Three states suffice to describe the recorded triples under this test. They give no guarantee about a fourth call or another chip.</p>
+</section>
+<section id="survey">
+<h2>Does the result generalize?</h2>
+<p>Among the largest sweeps, 101 inputs need three states at a fixed 2,032 MHz. With independent 1,800–2,400 MHz clocks, just one still needs three. Both checks use full observed ranges plus ±32 ns. Other qualifying sweeps yield four additional cases for the wider clock band, all from the same operator.</p>
+<div class="card">
+<div id="census" class="summary"></div>
+<div id="distribution"></div>
+<p class="caption">The survey uses the largest sweep for each input. It follows the clock, margin and admissible time controls above.</p>
+<div class="controls">
+<label class="stretch" for="filter">Find an operator or row count<input type="search" id="filter" placeholder="Search all 791 inputs"></label>
+<label for="minstates">States required<select id="minstates"><option value="0">All</option><option value="3">Three</option><option value="2">Two</option><option value="1">One</option></select></label>
+</div>
+<div id="found" class="caption"></div>
+<div class="scroll" id="alltable"></div>
+</div>
+<p>The minimum two-state margin is the smallest allowance at which the last position can share a cycle count with either earlier position. The table is ordered by the required state count and then by this margin. Each row is tested independently. <a href="Table.lean">Lean checks the counts</a> for the two default clock settings on all 2,636 qualifying input and sweep combinations.</p>
+</section>
+<section id="simulator">
+<h2>What does the instruction model predict?</h2>
+<p>Replay the same three launches with two L2 partitions. Each keeps the home lines assigned to it and also receives copies of reads that it issued to the other partition. The event simulator starts with the target absent and carries only cache state between calls.</p>
+<div class="card">
+<div class="controls examples">
+<button data-case="v_combine-2256">vLLM MoE sum</button><button data-case="fi_swiglu-3888">FlashInfer SwiGLU</button><button data-case="at_add-3888">ATen add</button><button data-case="at_mul-4096">Multiply</button><button data-case="at_gelu-1024">GELU</button>
+</div>
+<div id="simtitle"></div>
+<div class="controls">
+<label class="stretch" for="layout">Modeled placement<select id="layout"><option value="alternating">Even and odd SMs</option><option value="contiguous">First and last 74 SMs</option></select></label>
+<label class="stretch" for="service">HBM charge on a half miss<select id="service"><option value="whole">Whole packet · 512 B</option><option value="split">Missing half · 256 B</option></select></label>
+<button type="button" id="play" class="go">Simulate in browser</button>
+</div>
+<div id="live" role="status"></div>
+<div id="forecast"></div>
+<div id="trace"></div>
+</div>
+<p>The browser worker receives one numeric instruction path, block geometry and the two policy choices. It receives no operator identity, past timings or saved predictions. It computes schedules locally, then the page checks each result against the saved cycle count. Stored forecasts use a fixed 2,032 MHz conversion without a launch correction. The other operators have measured durations for the state study.</p>
+</section>
+<section id="accuracy">
+<h2>Where does the model miss?</h2>
+<p>The original comparison includes all 18 sizes of five ATen operators with a single full-width path. The first-to-second drop is the median of the paired differences for each input. An equal-weight average across the 90 inputs gives the following errors.</p>
+<div class="scroll"><table><thead><tr><th>Launch comparison</th><th>Assume no change</th><th>Simulator MAE</th><th>Largest miss</th></tr></thead><tbody>
+<tr><th>First to second</th><td>2.378 µs</td><td>1.749 µs</td><td>2.906 µs</td></tr>
+<tr><th>Second to third</th><td>0.316 µs</td><td>0.316 µs</td><td>2.624 µs</td></tr>
+<tr><th>First to third</th><td>2.695 µs</td><td>1.979 µs</td><td>4.480 µs</td></tr>
+</tbody></table></div>
+<p>Every one of the 1,166 first-to-second pairs got faster. The predicted change beat zero on 76 inputs, tied on 12 and lost on two. All 270 predicted durations were below the fastest observed time at their position. Only two predictions were within 10% of the median.</p>
+<p>Even after allowing an arbitrary constant overhead per input, the simulator needs more than 32 ns of additional error on all 90 inputs at 2,032 MHz. Independent 1,800–2,400 MHz clocks reduce this to 29. These comparisons allow the full observed time range at each position.</p>
+<h3>Extending the engine to eight warps</h3>
+<p>FlashInfer SwiGLU and vLLM MoE sum were selected after inspecting the archived measurements. This separate test uses 36 inputs. The engine now accepts up to four loads, two stores and eight warps per block. A 256-row FlashInfer launch uses a different compiled program with 231 instructions instead of 213. Both use the same chip rules.</p>
+<div class="scroll"><table><thead><tr><th>Diagnostic set</th><th>Position medians</th><th>Mean absolute % error</th><th>Within 10%</th><th>MAE of drop 2 → 3</th></tr></thead><tbody>
+<tr><th>vLLM MoE sum</th><td>54</td><td>21.31%</td><td>3</td><td>1.579 µs</td></tr>
+<tr><th>FlashInfer SwiGLU</th><td>54</td><td>30.86%</td><td>2</td><td>0.974 µs</td></tr>
+<tr><th>Combined</th><td>108</td><td>26.09%</td><td>5</td><td>1.276 µs</td></tr>
+</tbody></table></div>
+<p>In 107 positions, the prediction was faster than the fastest retained trial. The simulator reduced the first-to-second error from 2.680 to 1.725 µs. It predicted zero change from second to third on all 36 inputs. For the <button class="link" data-case="v_combine-2256">2,256-row MoE sum</button>, the paired median drop was 4.896 µs.</p>
+<p>The two placement rules produced identical cycle counts. Of 62,631,936 simulated reads, none produced a partial hit, so the two transfer rules also agreed. Even with a common nonnegative overhead per input, the wider clock band, full observed ranges and an extra 32 ns, 19 of the 36 inputs still fail.</p>
+</section>
+<section id="pairs">
+<h2>Could a different trial order explain the gap?</h2>
+<p>For this check we ignore cycle counts. Pair each second launch with any third launch of the same input and sweep. Two measurements can share a predicted time if their allowed intervals overlap. The allowance is 32 ns plus the selected fraction of each duration. The clock controls above do not apply here.</p>
+<div class="card">
+<div class="controls"><label for="extra">Additional allowance<select id="extra"><option value="0">0%</option><option value="3">3%</option><option value="10">10%</option></select></label>
+<div id="matched" role="status"></div></div>
+<div id="matchingdetails"></div>
+</div>
+<p>At 32 ns, 479 of the 1,166 pairs in the original five-operator test cannot match under any reordering. With another 3%, 108 still cannot match. At 10% every pair can. Over all 791 inputs, the counts are 3,913, 517 and 54 of 10,241. The last 54 come from six inputs across just two operators.</p>
+<p>For a guarded LRU model, assume each preceding launch touched every home tag that the next launch tests. Then identical multisets of the preceding access order and the following decision tree imply identical multisets of predicted times. The <a href="Driver.lean">proof</a> allows the order to vary. Two finite samples from a shared probability distribution need not have identical frequencies, so these counts cannot rule out a stochastic scheduler.</p>
+</section>
+<section id="method">
+<h2>Which observations count?</h2>
+<p>Two earlier profiler runs on one NVIDIA B300 SXM6 AC recorded 44 PyTorch, vLLM and FlashInfer operators over 18 sizes, each with a width of 4,096. The 256-row attention graph contained two kernels. We keep it as a separate control in the archive and use the 791 single-kernel graphs here.</p>
+<ol>
+<li>Two primer launches, zero to two interventions and a final target form one observation. The stream synchronizes after every graph. The profiler captures device activity durations, excluding the gaps between launches.</li>
+<li>Take the final target after the chosen sweep and the two primers of the next observation on the same buffers. No explicit GPU work occurs between those three launches. We keep transitions across round boundaries within the same descriptor.</li>
+<li>Remove the initial round and any transition that has no successor. Use the largest disjoint sweep for the primary comparisons, 384 MiB in the first run or 320 MiB in the second. Keep all complete triples. There are 10,241 of 10,283 possible primary triples.</li>
+</ol>
+<p>Another 1,845 combinations use 128 to 256 MiB of distinct disjoint data. One includes two separate 64 MiB sweeps. Actual residency and distribution between the two physical halves are unknown. If these sweeps really erase all observable differences, the same input should admit a common timing at each position. Using position medians, six inputs require more than 3% tolerance across sweeps. Using full ranges, all fit within 1%. Passing that check leaves open what the hardware actually evicted.</p>
+<h3>What a new board test can settle</h3>
+<p>The reported cache holds 132,644,864 bytes. In the replica model, a balanced sweep can evict every relevant tag with 172,715 distinct 512-byte reads. Without a guarantee of local read copies, the sharp count in the two-home model is 259,072. The <a href="Preparation.md">preparation guide</a> explains the construction and when the guarantee applies.</p>
+<p>The new measurement plan covers 14 cases, 21 scored trials and 12 successive launches. Its predictions are sealed. The CPU checks and CUDA compilation passed. New B300 timing results are still pending.</p>
+<p class="muted">See NVIDIA’s <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#cache-operators">PTX cache operators</a>, <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#special-registers-smid">SM identifier</a> and <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html">CUDA scheduling model</a>. A cache hint does not specify actual residency. The placement choices and timing constants here are hypotheses.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the experiments</h2>
+<p>Each ZIP contains its own guide. Extract them separately. The default checks use Python 3.11 or later. The optional proof pass for the history and five-operator kits uses Lean 4.37.1. The full simulation also needs Node.js 22 and g++.</p>
+<div class="steps downloads">
+<div><h3>Hardware evidence</h3>
+<p><a href="history.zip" download>44 operators · 38 Lean modules ↓</a><br><a href="States.md">State-count guide</a><br><a href="Orders.md">Retrospective protocol</a><br><a href="primary.json">Primary triples</a><br><a href="other.json">Additional sweeps</a></p></div>
+<div><h3>Simulation</h3>
+<p><a href="recovery.zip" download>Five ATen operators ↓</a><br><a href="Replay.md">Selection and verification</a><br><a href="Recovery.md">Frozen protocol</a><br><a href="wide.zip" download>Eight-warp extension ↓</a><br><a href="Transfer.md">Extension assumptions</a></p></div>
+<div><h3>Next measurement</h3>
+<p><a href="fresh.zip" download>Preparation kit ↓</a><br><a href="Preparation.md">Device instructions</a><br><a href="Fresh.md">Measurement plan</a><br><a href="prepare.cu">CUDA source</a><br><a href="../#test">Separating experiments</a></p></div>
+</div>
+<pre><code>python3 -BSu verify.py
+python3 -BSu verify.py --fresh   # history.zip and recovery.zip</code></pre>
+<p>For the five-operator replay, add <code>--run both</code> to regenerate the 1,080 launches in two different execution orders. A C++ implementation checks cache activity at 128-byte granularity. The two executions produced byte-identical records over 7,891,623,936 warp issues per pass.</p>
+<p><a href="ThreeLaunches.lean">Timing selection</a> · <a href="Cover.lean">Optimal matching</a> · <a href="Edges.lean">Common profiles</a> · <a href="MinimumThree.lean">Minimum states</a> · <a href="Lasso.lean">Arbitrary sequence length</a> · <a href="Intervals.lean">Finite test</a> · <a href="wide.c">Step implementation</a> · <a href="wide.cpp">Independent replay</a></p>
+<details><summary>SHA-256 checksums</summary>
+<p>Hardware evidence</p><code class="hash">2b4121bd2d85d452813d1a92770ec46a6bc30ff7f9afee655809d78f39fa6d96</code>
+<p>Five operators</p><code class="hash">1e750b152d7ba63c387bc39754110ef291dc1ed22c99550b2899f002bfa3c5a8</code>
+<p>Eight-warp extension</p><code class="hash">d0c5d9103fb193affe5a8cfaa1638f9b387bd949101b1ec6c34c31c7d7a2670e</code>
+<p>Preparation kit</p><code class="hash">443e20c86a7ffb0618e6a45c584a00ce1bb77536b861afd3634e6f273a7def9a</code>
+</details>
+</section>
+</main></div>
+  <script defer src="../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/"></script>
+</body>
+</html>
