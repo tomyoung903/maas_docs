@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · How much can a timestamp tell us?</title>
+<meta name="description" content="Check all 53,760 endpoints from 1,120 B300 activity traces. Reconstruct the possible periods and test which kernel durations could have stayed constant.">
+<link rel="icon" href="../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="stamps.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to the trace explorer</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../"><img src="../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Timing resolution</a>
+<a href="#run">Inspect a trace</a>
+<a href="#bands">Other periods</a>
+<a href="#shared">Compare two traces</a>
+<a href="#phase">What can vary?</a>
+<a href="#proof">How the proof works</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../../../">Virtual B300 ↗</a>
+<a href="../choices/">Which kernel to time ↗</a>
+<a href="../small/">The missing 749 ns ↗</a>
+<a href="../">All eight timing rules ↗</a>
+<a href="../../">Blind test 2 ↗</a>
+<a href="../../../benchmarks/">Benchmark dashboard ↗</a>
+<a href="../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Timing resolution</div>
+<h1>How much can a timestamp tell us?</h1>
+<p>Our <a href="../choices/">three-probe test</a> can distinguish instruction rules if each reading is accurate to <strong>1.97 ns</strong>. The profiler saves integer nanoseconds. But across 1,120 B300 traces, the recorded starts and ends cluster around marks spaced <strong class="teal">about 32 ns</strong> apart. We checked which spacings are possible, including every alternative way to number the marks.</p>
+<div class="actions"><a class="primary" href="#run">Inspect a trace</a><a href="#phase">Test a constant duration</a><a href="stamps.zip" download>Code and proofs ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#run"><b>53,760</b>Recorded start and end times<small>35 BF16 operators × 16 shapes × 2 boards</small></a>
+<a href="#shared"><b class="teal">358 <i>of 1,120</i></b>Traces consistent with exactly 32 ns<small>One phase per trace, within 1 ns per endpoint</small></a>
+<a href="#phase"><b class="orange">540 <i>of 1,120</i></b>Need varying durations under a counter model<small>21 retained launches per input</small></a>
+</div>
+<p class="note">These are retrospective checks on <strong>reported timestamps</strong>. They do not identify the chip’s physical timer or establish sub-nanosecond hardware accuracy. The results leave the simulator and the <a href="../../">frozen 81-operation predictions</a> unchanged.</p>
+<p role="status" id="status" class="muted">Checking the archived events…</p>
+<noscript><p>Read the <a href="README.md">offline guide</a> for the results. The trace explorer requires JavaScript.</p></noscript>
+<section id="run">
+<h2>Put the timestamps on a ruler</h2>
+<p>Each dot is a reported start or end. A ruler has evenly spaced marks and can slide to any starting position. Choose a spacing and see how far each dot falls from its nearest mark after the best slide. A trace passes if every dot stays in the shaded band.</p>
+<div class="card">
+<div class="controls">
+<label for="board">Board<select id="board"><option>A</option><option>B</option></select></label>
+<label for="op">BF16 operator<select id="op"></select></label>
+<label for="shape">Input shape<select id="shape"></select></label>
+<label for="mode">Activities<select id="mode"><option value="0">All 24 launches</option><option value="3">21 scored launches</option></select></label>
+<button id="share" type="button">Copy link</button>
+</div>
+<div class="controls examples" id="examples"><button id="example0" type="button">Exact 32 ns</button><button id="example1" type="button">32 ns misses</button><button id="example2" type="button">Tightest tolerance</button><button id="example3" type="button">Extra interval</button><button id="example4" type="button">Large spread</button></div>
+<div class="controls secondary">
+<label for="snap">Spacing<select id="snap"><option value="fixed">Exactly 32 ns</option><option value="best">Smallest error</option><option value="top">Largest allowed</option><option value="custom">Set manually</option></select></label>
+<label for="period">Period in ns<input id="period" type="number" min="15" max="40" step="0.000001" value="32"></label>
+<label class="slide" for="fine">Near 32 ns<input id="fine" type="range" min="-4000" max="4000" step="1" value="0"></label>
+</div>
+<div id="outcome" class="compare" aria-live="polite"></div>
+<div class="chart" id="endpoints"></div>
+<div class="legend"><span><i class="start"></i>Start</span><span><i class="end"></i>End</span><span><i class="zone"></i>Within 1 ns</span></div>
+<p class="muted" id="readout"></p>
+<details><summary>Inspect each launch and its two errors</summary>
+<div class="scroll data"><table><thead><tr><th>Launch</th><th>Start · ns</th><th>End · ns</th><th>Duration · ns</th><th>Start error · ns</th><th>End error · ns</th><th>Code difference</th></tr></thead><tbody id="measurements"></tbody></table></div>
+<p class="muted">The last column uses the selected ruler. Positive error means that the recorded timestamp falls after its mark. Displayed values are rounded.</p></details>
+</div>
+</section>
+<section id="bands">
+<h2>Which other periods work?</h2>
+<p>The browser searches every period of at least 15 ns from the events you selected. Each line below covers a complete interval at the 1 ns allowance. Try an interval to see one possible numbering of the marks.</p>
+<div class="card"><div id="intervals"></div><p class="muted" id="aliases"></p></div>
+<p>A tighter ruler can assign more than one mark between observed ticks. Halving a valid period and doubling every label always works. Lean proves the complete list above half the largest period. With warmups included there is exactly one interval there for every trace. Remove the warmups and four traces admit a second interval near 16.02 ns.</p>
+<p class="muted">The independent browser search finds another interval near 15.9774 ns for board A, Mish, 1,472 × 4,096 after removing the warmups. That interval is below the half-period covered by the Lean theorem.</p>
+</section>
+<section id="shared">
+<h2>One spacing fails even on the same board</h2>
+<p>Allow a different starting position in every recording. A single period of 17 ns or more still cannot cover all traces on either board. These two inputs are enough to show why. Their allowed intervals do not touch.</p>
+<div class="card">
+<div class="controls">
+<label for="pairBoard">Board<select id="pairBoard"><option>A</option><option>B</option></select></label>
+<label for="pairMode">Activities<select id="pairMode"><option value="0">All 24 launches</option><option value="3">21 scored launches</option></select></label>
+</div>
+<div id="comparison"></div><p id="separation"></p>
+</div>
+<p>The gaps between allowed periods are small. Over thousands of marks between the first and last timestamp they accumulate. The recorder may transform clocks. NVIDIA describes linear interpolation from GPU time to CPU time during processing. <a href="https://docs.nvidia.com/cupti/api/group__CUPTI__ACTIVITY__API.html">CUPTI Activity API ↗</a></p>
+<div class="scroll"><table><thead><tr><th>Recorded material</th><th>Exactly 32 ns</th><th>Within 0.5 ns</th><th>No error</th><th>Worst required error</th></tr></thead>
+<tbody>
+<tr><td>A · 24 launches</td><td>200</td><td>135</td><td>18</td><td>0.8637 ns</td></tr>
+<tr><td>B · 24 launches</td><td>158</td><td>110</td><td>19</td><td>0.7747 ns</td></tr>
+<tr><td>A · 21 launches</td><td>234</td><td>164</td><td>25</td><td>0.8360 ns</td></tr>
+<tr><td>B · 21 launches</td><td>187</td><td>145</td><td>25</td><td>0.7389 ns</td></tr>
+</tbody></table></div>
+<p class="muted">Each row contains 560 traces. The first count fixes the spacing at 32 ns and allows 1 ns per endpoint. The other columns allow any period of at least 17 ns, chosen independently for each trace. The last column is the smallest allowance that covers the entire row.</p>
+</section>
+<section id="phase">
+<h2>Could each launch take the same time?</h2>
+<p>Consider a possible recorder. It rounds both endpoints down to counter marks. A launch lasting 37.4 ticks can then span 37 or 38 marks depending on when it begins. Seeing both is consistent with one duration. Seeing 37 and 39 rules it out.</p>
+<div class="card">
+<div class="controls">
+<label for="clockx" class="slide">True duration in ticks<input type="range" min="3600" max="4000" step="1" value="3740" id="clockx"></label>
+<label for="clockp" class="slide">Start phase in ticks<input type="range" min="0" max="99" step="1" value="42" id="clockp"></label>
+<button type="button" id="flip">Change the phase</button>
+</div>
+<div id="ticks" class="compare"></div>
+<div id="phaseChart" class="chart"></div>
+<p class="muted" id="phaseHelp"></p>
+<h3>Retained samples from the selected input</h3>
+<p id="which"></p><div id="distribution"></div><p id="verdict"></p>
+<div class="controls examples"><button id="stable" type="button">Can stay constant</button><button id="slight" type="button">Two ticks apart</button><button id="extreme" type="button">49 ticks apart</button></div>
+</div>
+<p>This is a separate physical hypothesis. If it holds, <strong>270 of 560 traces on each board</strong> rule out a constant duration after warmups. Restrict the study to the 140 small grids on each board and that count falls to 27 on A and 31 on B. Every one of these small cases spans at most two ticks.</p>
+<p>When the code range is R ≥ 2, two durations must differ by strictly more than R − 2 counter ticks. This measures what the hypothetical counter could hide. The measurements alone cannot tell us whether the difference comes from the kernel, the recorder or changes in execution conditions.</p>
+</section>
+<section id="proof">
+<h2>Why the intervals are complete</h2>
+<p>Take any two reported endpoints. If the difference between their labels is n and the reported gap is d, both endpoints can be within 1 ns of their marks only if the following inequality holds.</p>
+<div class="eq">d − 2 ≤ n × period ≤ d + 2</div>
+<p>A difference of two gaps gives a similar bound with 4 ns. Lean checks chains of these inequalities that exclude whole ranges for <strong>all</strong> label choices. It also checks solutions at the boundaries and proves that every period between them works. The browser takes another route. It starts by enumerating all possible label differences for the shortest adjacent gap and intersects the remaining constraints.</p>
+<details><summary>How do we prove the minimum error?</summary>
+<p>At periods of at least 17 ns, all successful labelings in these records agree on every label difference. Now take three endpoints with time gaps a and b and label gaps i and j. Multiplying by the opposite label gap eliminates the period. Any line with endpoint error e must obey</p>
+<div class="eq">|a × j − b × i| ≤ 2 × (i + j) × e</div>
+<p>For each trace Lean checks a triple that requires the claimed minimum error and a line that achieves it on every endpoint. This closes both directions. The browser computes the minimum independently from the largest and smallest residuals.</p></details>
+</section>
+<section id="verify">
+<h2>Reproduce the checks</h2>
+<p>The independent search agrees with the Lean intervals above half the largest period and with every minimum error across 2,240 checks. The two panels use overlapping data. The second panel drops warmups from the first.</p>
+<div class="downloads">
+<div><h3>Run on CPU</h3><p><a href="stamps.zip" download>Experiment and proofs ↓</a> · <a href="README.md">Offline guide</a></p>
+<p><code>python3 -BSu run.py --node</code><br><code>python3 -BSu run.py --fresh --resume</code></p>
+<p>Use Python 3.10+, Node.js 22 and Lean 4.37.1. The full check covers 224 Lean modules.</p></div>
+<div><h3>Inspect the evidence</h3>
+<p><a href="Recording.md">Recording protocol</a> · <a href="events.json">Relative timestamps</a> · <a href="stamps.mjs">Interval search</a></p>
+<p><a href="ClockBands.lean">Complete intervals</a> · <a href="UniqueCodes.lean">Forced labels</a> · <a href="Precision.lean">Sharp error</a> · <a href="Censored.lean">Counter phase</a></p>
+<p><a href="BoardA.lean">Board A</a> · <a href="BoardB.lean">Board B</a> · <a href="StampResults.lean">Both boards</a></p></div>
+</div>
+<p class="muted">Lean checks arithmetic about the supplied records under explicit mathematical assumptions. Recording the physical event, extracting a trace and implementing the browser search remain outside the proof. The trace audit provides no per-kernel correction to the predictor.</p>
+<details><summary>SHA-256 of the archive</summary><code class="hash">86dbcc735f75fe24d347a4e73ea71a0f1a93e4e5a0da62216abcf724dfe9590a</code></details>
+</section>
+</main>
+</div>
+  <script defer src="../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/stamps/"></script>
+</body>
+</html>
