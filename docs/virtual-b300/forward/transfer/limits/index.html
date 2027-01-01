@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Three timings that rule out 3%</title>
+<meta name="description" content="Move the clock, remove an observation or test a synthetic change. Lean certifies the error floor and the minimum evidence for a restricted B300 timing model.">
+<link rel="icon" href="../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="limits.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../"><img src="../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">The 3% question</a>
+<a href="#run">Test the three rows</a>
+<a href="#proof">What forces the limit?</a>
+<a href="#grids">What if grids differ?</a>
+<a href="#edits">Change four readings</a>
+<a href="#units">Absolute errors</a>
+<a href="#clock">Clock evidence</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../../../">Virtual B300 ↗</a>
+<a href="../order/">Which kernel wins? ↗</a>
+<a href="../stamps/">Original timestamps ↗</a>
+<a href="../small/">The missing 749 ns ↗</a>
+<a href="../">Instruction models ↗</a>
+<a href="../../">Blind test 2 ↗</a>
+<a href="../../../benchmarks/">Benchmark dashboard ↗</a>
+<a href="../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Raw timing evidence</div>
+<h1>Three timings that rule out 3%</h1>
+<p>Can our Pipe model predict every small BF16 kernel within 3% if it can choose a clock rate and a fixed overhead for each board? <strong>No. Three rows on one B300 already contradict that target.</strong> They force a worst error of at least <strong>3.16049%</strong>, rounded to five decimal places. Lean checks that the same limit is attainable across all 280 rows.</p>
+<div class="actions"><a href="#run" class="primary">Try to fit the three rows</a><a href="#edits">Test the sensitivity</a><a href="limits.zip" download>Code and proofs ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#proof"><b>3 <i>rows</i></b>Smallest rejection at 3%<small>Every pair can pass</small></a>
+<a href="#edits"><b>4 <i>of</i> 5,880</b>Fewest readings that could flip it<small>Three in abs and one in log10</small></a>
+<a href="#units"><b>26.06 <i>ns</i></b>Worst error even with eight clocks<small>One clock and overhead per board and grid</small></a>
+</div>
+<p class="note"><b>Scope.</b> We give a single instruction model three adjustable result delays. All three apply to the entire chip. We use the median of each row’s 21 recorded durations, in nanoseconds, without assuming a 32 ns counter. This is a test of a model family on past observations. The predictor and its blind predictions stay frozen.</p>
+<p id="status" class="muted" role="status">Checking the raw samples and instruction paths…</p>
+<noscript><p>JavaScript runs the controls. See the <a href="README.md">technical guide</a> for all results.</p></noscript>
+<section id="run">
+<h2>Can one clock explain all three timings?</h2>
+<p>Each kernel has a fixed duration in model ticks. Multiply it by the length of a tick, then add the same overhead to all three kernels on board B. The colored bars show which overheads are allowed by the selected error tolerance. All selected bars must overlap.</p>
+<div class="card">
+<div class="eyebrow">Select observations &nbsp; / &nbsp; board B</div>
+<div class="choices" id="rows"></div>
+<div class="sliders">
+<div>
+<label for="rate">Length of one tick <output id="rateValue" for="rate"></output></label>
+<input type="range" min="300" max="1000" value="492" id="rate">
+</div>
+<div>
+<label for="tol">Allowed error on each row <output id="tolValue" for="tol"></output></label>
+<input type="range" min="0" max="600" value="300" id="tol">
+</div>
+</div>
+<div class="controls examples"><button id="reset">2,032 MHz · 3%</button><button id="opt">Best tick · 3%</button><button id="exact">Exact limit</button><button id="pair">Fit a pair</button></div>
+<div id="chart" class="chart"></div>
+<div id="offset" class="eq" aria-live="polite"></div>
+<div id="any" class="muted"></div>
+</div>
+<p><b>Try the exact limit.</b> The three bars meet at one point. Return to 3% and even the best choice of clock fails. Turn off any row and a clock becomes possible. A picosecond (ps) is 0.001 ns. The buttons use exact rational values before the labels are rounded.</p>
+</section>
+<section id="proof">
+<h2>What forces the limit?</h2>
+<p>Let <b>q</b> be the duration of one model tick in nanoseconds. Take time differences between two kernels. Any fixed overhead disappears.</p>
+<div class="two">
+<div class="card"><div class="eyebrow">lerp_tensor vs abs</div><h3>q ≥ 119.04 / 174 ns</h3><p>The measured gap is 192 ns. Together the two error allowances cover 72.96 ns. The model has 174 ticks to cover the remaining 119.04 ns.</p><code>174q ≥ 119.04</code></div>
+<div class="card"><div class="eyebrow">lerp_tensor vs log10</div><h3>q ≤ 46.79 / 77 ns</h3><p>lerp_tensor took 31 ns longer, but the model gives it 77 fewer ticks. The combined allowance is 77.79 ns. That leaves 46.79 ns for those 77 ticks.</p><code>77q ≤ 46.79</code></div>
+</div>
+<p>The intervals are disjoint. Changing the <a href="../order/">three global EX2, RCP and RSQ delays</a> cannot help because none changes these three programs’ tick counts. Letting the error rise, the first possible overlap occurs at <b>10,089 / 319,223</b> of each median. One set of shared model delays reaches this fraction on all 280 rows. Any two rows can pass 3%, even with one clock for both.</p>
+<details><summary>Derive the exact fraction</summary>
+<p>For a fraction <i>r</i>, the two inequalities become <code>192 − 174q ≤ 2432r</code> and <code>31 + 77q ≤ 2593r</code>. Multiply the first by 77 and the second by 174. Adding them eliminates q. Equality forces <code>q = 211232/319223 ns</code>. This is a mathematical example. It is not a measured clock speed.</p></details>
+</section>
+<section id="grids">
+<h2>Does a grid cost fix the model?</h2>
+<p>Now hold the clock at 2,032 MHz. Give each board its own overhead and add any common function of the number of blocks. Four rows still force an error above 3%. Each cell shows <b>median ns</b> and model ticks.</p>
+<div class="card">
+<div class="matrix">
+<div></div><strong>37 blocks</strong><strong>148 blocks</strong>
+<strong>A</strong><div><span>log10</span><b>1,375 ns</b><small>655 ticks</small></div><div><span>abs</span><b>1,216 ns</b><small>462 ticks</small></div>
+<strong>B</strong><div><span>abs</span><b>1,120 ns</b><small>404 ticks</small></div><div><span>lerp_tensor</span><b>1,312 ns</b><small>578 ticks</small></div>
+<strong>A − B</strong><div class="diff"><b>+255 ns</b><small>+251 ticks</small></div><div class="diff"><b>−96 ns</b><small>−116 ticks</small></div>
+</div>
+<div class="eq">Subtract the second column’s difference from the first. Both the board and grid costs cancel. The observations give <strong>351 ns</strong>. The model gives 367 ticks, or <strong>180.61 ns</strong>. At 3% the four rows can absorb 150.69 ns of the 170.39 ns disagreement.</div>
+</div>
+<p>That forces a maximum error of at least <b>3.39219%</b>. Lean proves the bound is sharp and every three-row subset can pass this test. If the grid cost may differ between boards, the limit falls to <b>2.86760%</b>. This shows which flexibility the model needs to match this archive. It does not identify the hardware mechanism.</p>
+</section>
+<section id="edits">
+<h2>How fragile is the first rejection?</h2>
+<p>Each dot below represents one retained launch. On a synthetic copy, replace a few durations with larger values already seen in the same row. The orange dots mark replacements. The medians change only when a value crosses the middle of the sorted list.</p>
+<div class="card">
+<div class="eyebrow">Sensitivity test &nbsp; / &nbsp; raw durations in recorded order</div>
+<div id="strips"></div>
+<div class="controls examples"><button id="zero">Original data</button><button id="three">Change three abs readings</button><button id="four">Change all four</button></div>
+<div class="controls"><label for="nabs" class="grow">abs substitutions<select id="nabs"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
+<label for="nlog" class="grow">log10 substitutions<select id="nlog"><option>0</option><option>1</option></select></label></div>
+<div class="eq" id="decision" aria-live="polite"></div>
+<p id="audit" class="muted"></p>
+<details><summary>Inspect the hypothetical copy</summary><div id="raw"></div></details>
+</div>
+<p><b>No three substitutions anywhere suffice.</b> The proof permits replacing any of the 5,880 elapsed times with any nonnegative integer number of nanoseconds. With four changes, three must raise the 37-block abs median and one must raise the 37-block log10 median, both on B. The original data remain untouched.</p>
+<details><summary>Why four changes are necessary</summary>
+<p>Two arguments share the 147-block lerp_tensor record on B. Its median stays at least 1,312 ns after as many as eight substitutions.</p>
+<ul><li>Against abs and log, the model still fails if at most two abs values change and at most six log values change. Within a total budget of four, at least three changes must therefore be in abs.</li>
+<li>Against fmax and log10, the model still fails if at most four fmax values change and no log10 value changes. This requires a fourth substitution in log10.</li></ul>
+<p>The example uses a tick of 0.662 ns, fixed overheads of 918 ns on A and 890.33 ns on B, and the same three delay values of one tick on both boards. It shows what would be mathematically sufficient. It says nothing about how often a fresh hardware run would produce that outcome.</p></details>
+</section>
+<section id="units">
+<h2>What if we count nanoseconds instead?</h2>
+<p>These are the smallest possible <strong>maximum absolute errors</strong> over the same raw medians. Every row of this table has a separate impossibility proof and an example attaining it. The settings that minimize absolute and relative error can differ.</p>
+<div class="scroll"><table class="plain"><thead><tr><th>Clock rate</th><th>Added time</th><th>Worst absolute error</th></tr></thead><tbody>
+<tr><td>2,032 MHz</td><td>Per board</td><td>A 36.69 ns · B 53.19 ns</td></tr>
+<tr><td>2,032 MHz</td><td>Per board and grid</td><td>A 36.69 ns · B 35.46 ns</td></tr>
+<tr><td>Free per board</td><td>Per board</td><td>40.82 ns across both</td></tr>
+<tr><td>One free rate</td><td>Per board and grid</td><td>27.55 ns across both</td></tr>
+<tr><td>Free per board or grid</td><td>Per board and grid</td><td>26.06 ns across both</td></tr>
+</tbody></table></div>
+<p>At the nominal clock, the A limit comes from log10 and leaky_relu at 37 blocks. Their raw median gap is 191 ns. The model gives 239 ticks, or 117.62 ns. Splitting the difference equally leaves 36.69 ns per row.</p>
+</section>
+<section id="clock">
+<h2>Is the clock rate wrong?</h2>
+<p>The saved monitoring data show <b>2,032 MHz</b> for the SM clock at all <a href="clocks.json">28 checkpoints</a>, 14 per card. They were taken before every fortieth task, so they cannot establish the clock during each individual launch.</p>
+<p>As a separate check, suppose the <a href="../stamps/">near-32 ns spacing</a> really counted boundaries of a 32 ns counter. Allow a free offset for each board and grid. Lean shows that the model can reproduce the median codes for all rows under a free phase per launch exactly when the effective common frequency is strictly between <b>1,551.14 and 1,812.50 MHz</b>, rounded. This is inconsistent with using 2,032 MHz throughout under those assumptions.</p>
+<p class="note">The 3% result above uses the raw timings directly. It survives even if the counter hypothesis is wrong. The <a href="README.md">technical guide</a> gives the open interval as exact fractions and explains the separate assumptions.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the evidence</h2>
+<div class="downloads"><div><h3>Run on CPU</h3>
+<p><a href="limits.zip" download>Code and proofs ↓</a> · <a href="README.md">Technical guide</a></p>
+<p><code>python3 -BSu run.py --node</code><br><code>python3 -BSu run.py --fresh --resume</code></p>
+<p>Use Python 3.12, Node 22 and Lean 4.37.1. The full check builds 544 Lean modules and can take hours.</p>
+<p><a href="samples.json">Raw samples</a> · <a href="curves.json">Timing functions</a> · <a href="units.mjs">Calculator</a></p></div>
+<div><h3>Lean proof entry points</h3>
+<p><a href="RawPanel.lean">Raw medians</a> · <a href="Percent.lean">Relative limits</a> · <a href="PercentSharp.lean">Attainment</a></p>
+<p><a href="ThreeNeeded.lean">Why three?</a> · <a href="FourNeeded.lean">Why four?</a></p>
+<p><a href="Resistance.lean">Necessary changes</a> · <a href="FourChanges.lean">Exact edit budget</a></p>
+<p><a href="RawSharp.lean">Fixed clock</a> · <a href="ClockBudget.lean">Free clocks</a> · <a href="UnitBand.lean">Counter interval</a></p></div></div>
+<p class="muted">The archive covers 35 BF16 operators, 30 instruction paths, four block counts and two cards. Lean proves results for the supplied paths, assignments and one-block-per-SM model. The hardware, disassembly and original measurement process are outside the proof. A matching observation cannot prove the model complete.</p>
+<details><summary>Archive SHA-256</summary><code class="hash">a04dc5e58a3f1e539ca7b62fff03eef325568b0a6fa42ed1185aead1f61d24cc</code></details>
+</section>
+</main>
+</div>
+  <script defer src="../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/limits/"></script>
+</body>
+</html>
