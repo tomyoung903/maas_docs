@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Which memory rule changes the forecast?</title>
+<meta name="description" content="Run a virtual B300 on 2,153 archived programs. Isolate memory routing and read delays, test timing errors across recorded sample ranges, and check which traffic fits the time available.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="transport.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#compare">Skip to the results</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../"><img src="../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Memory timing</a>
+<a href="#compare">Four memory rules</a>
+<a href="#pair">How robust is the gain?</a>
+<a href="#budget">Do the bytes fit?</a>
+<a href="#replay">Run a kernel twice</a>
+<a href="#mechanism">What can overlap?</a>
+<a href="#verify">Reproduce the study</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../ordering/">Warp scheduling ↗</a>
+<a href="../latency/">MLA read delays ↗</a>
+<a href="../#sectors">Sector replay ↗</a>
+<a href="../agreement/">Replay evidence ↗</a>
+<a href="../benchmarks/">Held-out operators ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Memory timing</div>
+<h1>Which memory rule changes the forecast?</h1>
+<p>Splitting a single memory queue into 240 queues reduced mean timing error by <strong>0.085 percentage points</strong>. Adding a minimum wait for each read reduced it by another <strong class="teal">7.94 points</strong>. Even then, 1,562 predictions finished before the fastest recorded B300 sample for that program.</p>
+<div class="actions"><a href="#replay" class="primary">Run a kernel</a><a href="#budget">Test the bandwidth assumption</a><a href="transport.zip" download>Download the replay ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#compare"><b>2,153 <i>programs</i></b>20 PyTorch, FlashInfer and vLLM operators<small>52,703 historical device durations</small></a>
+<a href="#pair"><b class="teal">17 <i>of 20 operators</i></b>Read delays help across the full range<small>Two regressions and one uncertain result</small></a>
+<a href="#budget"><b class="orange">9 <i>programs</i></b>Even the input reads exceed the budget<small>8 TB/s · 32 extra ns · stores free</small></a>
+</div>
+<p class="note"><strong>Retrospective study.</strong> We had seen the device timings for these programs. The <a href="SectorTransport.md">test plan</a> fixed the memory rules and primary comparison before scoring. No measured kernel time enters any simulation. See the <a href="../benchmarks/">separate held-out results</a> for tests on new inputs.</p>
+<noscript><p>Use JavaScript to run the simulator. The full comparison is available as a CSV and in the offline package.</p></noscript>
+<section id="compare">
+<h2>Hold the instructions fixed. Change the memory system.</h2>
+<p>All four machines have the same instruction paths, issue rules, addresses, nominal bandwidth and cache capacity. We change how requests share the bus and how soon a read can finish. Every predicted call is compared with the original device median for the same program.</p>
+<div class="card">
+<div class="controls"><label>Simulated call<select id="call"><option value="a">First · empty cache</option><option value="b">Repeat · surviving tags</option></select></label>
+<label>Operator group<select id="operator"><option value="all">All 20 operators</option></select></label>
+<label>Score<select id="metric"><option value="mape">Mean absolute percentage error</option><option value="median">Median absolute percentage error</option><option value="within">Share within 10%</option><option value="p90">90th percentile of absolute error</option></select></label></div>
+<p class="muted" id="domain"></p>
+<div id="chart" aria-live="polite"></div>
+<div class="scroll"><table aria-label="Forecasts relative to the range of device samples"><thead><tr><th>Rule</th><th>Within 10%</th><th>Below minimum</th><th>Inside range</th><th>Above maximum</th><th>Below median</th></tr></thead><tbody id="counts"></tbody></table></div>
+<p class="muted">The middle three columns partition the selected programs. A prediction can be below the median and still be inside the observed range. Each program has the same weight.</p>
+</div>
+<div class="two">
+<div class="card"><h3>Routing</h3><p><strong>C</strong> sends all traffic to one queue. <strong>R</strong> partitions the same total throughput across 240 queues. A hash of the normalized sector address chooses a queue. The primary test was R0 on the first call. The lane count and hash are hypotheses.</p></div>
+<div class="card"><h3>Read delays</h3><p><strong>0</strong> waits for queue service or an outstanding fill. <strong>1</strong> also waits at least 294 ticks on a hit and 434 on a miss. We rounded up independent B300 observations of 293.1 and 433.6 cycles. The latter used a sequential walk. <a href="https://arxiv.org/pdf/2612.19167#page=9">Table 3 ↗</a></p></div>
+</div>
+<p>The B300 samples came from synchronized CUDA graph replays after warm-up. We did not reset the device cache. First and repeat are alternative assumptions about the starting state. Their scores use the same hardware targets.</p>
+</section>
+<section id="pair">
+<h2>Would a different device sample reverse the result?</h2>
+<p>Pick a time anywhere between each program’s shortest and longest recorded run. Use that same time to score both forecasts. Let each program choose independently. The table shows how much the average error can fall or rise across <em>all</em> these choices.</p>
+<div class="card">
+<div class="controls"><label>Rule change<select id="change">
+<option value="R0R1">Add read delays · 240 queues</option>
+<option value="C0R0">Split the queue · service only</option>
+<option value="C0C1">Add read delays · one queue</option>
+<option value="C1R1">Split the queue · with read delays</option>
+<option value="C0R1">Change both rules</option>
+</select></label>
+<label>Simulated call<select id="pairCall"><option value="a">First</option><option value="b">Repeat</option></select></label></div>
+<div class="gain" id="gain" aria-live="polite"></div>
+<p class="muted" id="decision"></p>
+<div class="scroll"><table class="improvements" aria-label="Mean absolute percentage error saved in percentage points"><thead><tr><th>Operator</th><th>Cases</th><th>Smallest gain</th><th>At median targets</th><th>Largest gain</th><th>All targets</th></tr></thead><tbody id="pairs"></tbody></table></div>
+<p class="muted">Positive values mean less error. Negative values mean more error. Select an operator to inspect its four forecasts. The ranges describe sensitivity to the recorded times and carry no probability claim.</p>
+</div>
+<details><summary>Why three target times per program suffice</summary>
+<p>For forecasts <em>p</em> and <em>q</em>, the gain at a positive target <em>y</em> is <code>(|p − y| − |q − y|) / y</code>. For a lower bound, test the two measured endpoints and <em>p</em> if it lies between them. For an upper bound use <em>q</em> instead. The maximum and minimum may come from different targets.</p>
+<p><a href="TimingGain.lean">Lean proves this test is necessary and sufficient</a>. The <a href="GainSum.lean">sum proof</a> keeps each denominator separate. On the first call the verified routing gain lies between 0.07485 and 0.10444 points. The additional gain from delaying reads lies between 7.74385 and 8.15845 points. These bounds include outward rounding.</p>
+</details>
+</section>
+<section id="budget">
+<h2>Can every input byte have crossed the bus?</h2>
+<p>A PyTorch reduction of 7,104 × 5,120 bfloat16 values reads <strong>72,744,960 bytes</strong>. The slowest of 31 measured calls took 7,488 ns. Even granting an 8 TB/s link and 32 extra ns, only 60,160,000 bytes fit. At least <strong class="orange">12,584,960 input bytes</strong> escape that charge. No change to warp order can close the gap.</p>
+<div class="card">
+<div class="controls presets">
+<span>Try</span>
+<button id="loose">Reads only · 8 TB/s + 32 ns</button>
+<button id="nominal">Nominal · reads and stores</button>
+<button id="moe">vLLM MoE sum</button>
+</div>
+<div class="controls budget">
+<label>Upper rate (TB/s)<input id="rate" type="number" min="1" max="32" step="0.000001" value="8"></label>
+<label>Extra time (ns)<input id="pad" type="number" min="0" max="100000" step="1" value="32"></label>
+<label>Traffic to charge<select id="bill"><option value="read">Distinct input sectors</option><option value="both">Inputs and every modeled store</option></select></label>
+<label class="search">Program to inspect<select id="witness"></select></label>
+</div>
+<div id="account" aria-live="polite"></div>
+<div class="scroll"><table aria-label="Largest compulsory traffic deficits"><thead><tr><th>Largest shortfalls</th><th>Longest sample</th><th>Needed</th><th>Outside budget</th><th>Inspect</th></tr></thead><tbody id="conflict"></tbody></table></div>
+<p class="muted">Use decimal TB/s and 32-byte sectors. We allow the entire window for memory, with perfect overlap and no other traffic. Passing the budget test says only that the bytes could fit.</p>
+</div>
+<p class="eq">Sector charges outside the budget ≥ max(0, demand − floor(rate in bytes/ns × allowed ns / 32)).</p>
+<p>At the model’s nominal 7.67232 TB/s, charging each distinct input once plus each store request rules out a completely cold transfer in 98 cases. Ignore all stores and 23 still exceed the limit. The result can reflect prior residency, an earlier transfer, compression, a different accounting window or incorrect assumptions about traffic or rate. It cannot identify which explanation is true.</p>
+</section>
+<section id="replay">
+<h2>Run a program twice</h2>
+<p>Choose a library kernel and a memory rule. The simulator starts empty, executes every warp instruction, drains the work and repeats with the surviving cache state. Neither call uses fitted parameters. The worker receives only a program and a rule.</p>
+<div class="card">
+<div class="controls presets"><span>Examples</span>
+<button data-pick="31">LayerNorm</button><button data-pick="2106">Read shortfall</button><button data-pick="162">Slower reads, earlier finish</button><button data-pick="2278">Slower repeat</button>
+</div>
+<div class="controls selection">
+<label>Operator<select id="searchOp" disabled><option value="all">All 20 operators</option></select></label>
+<label class="narrow">ID or dimension<input type="search" placeholder="e.g. 2106" id="find" disabled></label>
+<label class="program">Program<select id="pick" disabled></select></label>
+</div>
+<div class="stats" id="shape"></div>
+<div class="scroll">
+<table aria-label="Program forecasts in nanoseconds">
+<thead><tr><th>Rule</th><th>First</th><th>Repeat</th><th>First error</th><th>Repeat error</th></tr></thead><tbody id="program"></tbody></table>
+</div>
+<div class="controls selection">
+<label>Replay<select id="mode" disabled><option value="R0">R0 · 240 queues, service only</option><option value="R1" selected>R1 · 240 queues and read delays</option><option value="C0">C0 · one queue, service only</option><option value="C1">C1 · one queue and read delays</option></select></label>
+<button class="primary" id="run" disabled>Run both calls</button>
+<button id="cancel" hidden>Cancel</button>
+<progress id="progress" max="1" aria-label="Replay progress" hidden></progress>
+<a id="direct" href="#replay">Link to this case</a>
+</div>
+<p id="status" role="status">Loading the input index…</p>
+<div hidden id="observed">
+<h3>What did the cache change?</h3>
+<div class="scroll"><table aria-label="Cache and service accounting"><thead><tr><th>Event</th><th>First</th><th>Repeat</th><th>Repeat − first</th></tr></thead><tbody id="ledger"></tbody></table></div>
+<details><summary>Inspect the issue and completion times for each wave</summary>
+<div class="scroll"><table aria-label="Wave events in integer ticks"><thead><tr><th>Wave</th><th>Issued</th><th>Last issue · first</th><th>Finish · first</th><th>Last issue · repeat</th><th>Finish · repeat</th></tr></thead><tbody id="waves"></tbody></table></div></details>
+</div>
+<details id="samples"><summary>See the original device samples</summary><p id="sample"></p></details>
+</div>
+<p class="muted">Each block runs on one of 148 virtual SMs. Four issue ports, unit occupancy, warp dependencies and barriers constrain issue. A read allocates a 128-byte tag with four separate sector validity bits. There are 1,036,288 fully associative tags. A store invalidates its sector and joins the service queue. One tick is 125/254 ns. The model rounds up once per call. Large programs may take minutes in a browser.</p>
+</section>
+<section id="mechanism">
+<h2>Earlier bus completion can delay the last instruction</h2>
+<p>Consider 360 distinct sectors ready at tick 0. A consumer needs three ticks after receiving sector 239, the final request. Separate queues speed up its input while another queue drains in parallel.</p>
+<div class="card">
+<div class="trace" aria-label="Service and consumer timing in ticks">
+<span>One queue</span><b class="band blue" style="grid-column:2/6">Service · 4</b><b class="band purple" style="grid-column:6/9">Use · 3</b>
+<span>240 queues</span><b class="band teal" style="grid-column:2/5">Input · 3</b><b class="band purple" style="grid-column:5/8">Use · 3</b>
+<span>Last queue</span><b class="band orange" style="grid-column:2/7">Service · 5</b>
+<span>Tick ends</span><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>6</i><i>7</i>
+</div>
+<p class="muted">The last queue belongs to the 240-queue run. The consumer finishes at tick 6, one tick earlier than with the pooled queue. <a href="LaneExample.lean">Check the exact sector order and arithmetic.</a></p>
+</div>
+<p><a href="ServiceCut.lean">For fixed requests and arrival times</a>, pooling cannot delay the last transfer. Dependent instructions can still finish later. The warp scheduler may also change the request order. In 91 of these 2,153 first calls, adding read delays under striped routing led to fewer total ticks. See the <a href="../ordering/">fixed-order comparison</a> for the condition that prevents that reversal.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the study</h2>
+<p>The C++ simulator ran 20,040,058,716 instruction grants for each of the eight conditions. The package includes the input streams, sorted hardware samples, both simulators, the recorded results, the proof generator and the Lean sources. It runs offline without a GPU.</p>
+<p>Lean verifies bounds conditional on the supplied inputs. The browser independently recomputes the selected case and checks every summary field against the C++ records. The proofs leave physical cache mapping, SM arbitration and guaranteed progress unresolved.</p>
+<div class="actions">
+<a class="primary" href="transport.zip" download>Download the 10 MB package ↓</a><a href="README.md">Run the checks</a><a href="transport.csv" download>All forecasts CSV ↓</a><a href="summary.json">Scores</a><a href="Traffic.lean">Traffic bound</a><a href="TrafficExamples.lean">Packet layouts</a><a href="GainRecords.lean">Score certificate</a>
+</div>
+<p class="muted">SHA-256 for transport.zip</p>
+<code class="hash">3d10ef55929fb0e1afd4a84c7be82a2b5acf499b305cd6c2d0b80b0f29546f67</code>
+</section>
+</main>
+</div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/transport/"></script>
+</body>
+</html>
