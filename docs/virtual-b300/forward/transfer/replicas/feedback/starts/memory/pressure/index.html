@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can one reading change the result?</title>
+<meta name="description" content="Test a cache writeback experiment against drift, timing resolution and one exceptional reading. Inspect a 21-trial decision and reproduce the Lean checks.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="pressure.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#try">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Timing a store</a>
+<a href="#try">The eleventh vote</a>
+<a href="#measure">Four reads</a>
+<a href="#design">Compare designs</a>
+<a href="#proof">What Lean proves</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../writeback/">Delayed writes ↗</a>
+<a href="../repeats/">Repeated calls ↗</a>
+<a href="../origins/">Read origins ↗</a>
+<a href="../">Memory and history ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div></nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Test design</div>
+<h1>Can one reading change the result?</h1>
+<p>A write can leave data waiting in the cache. If a later read pushes it out, can we infer how much was waiting? In a small simulated test, <strong>one of 84 readings</strong> can make two different cache limits fit. A larger test separates them even when the recorded times have no regular spacing.</p>
+<div class="actions"><a class="primary" href="#try">Change one reading</a><a href="#design">Compare sizes</a><a href="#verify">Reproduce</a></div>
+</header>
+<div class="kpis">
+<a href="#measure"><b>21 × 4</b>Read durations per test<small>Allow a separate trend in each group</small></a>
+<a href="#try"><b class="blue">11 <i>votes</i></b>Needed to pass<small>Two limits can share one group</small></a>
+<a href="#design"><b class="teal">147 <i>ns</i></b>Largest safe whole-ns error<small>Primary test · 128 MiB then 96 MiB</small></a>
+</div>
+<p class="note"><b>Before the hardware run.</b> The examples are synthetic. An earlier B300 timing archive motivates the spacing check. The primary test makes no assumption about this spacing. Its error budget stays at ±32 ns.</p>
+<section id="try">
+<h2>Who gets the eleventh vote?</h2>
+<p>Suppose a cache set can hold 16 lines. A <b>dirty line</b> holds a change that has yet to reach memory. We try each limit from 0 to 16 dirty lines per set, each with four possible address mappings, A through D. A vote means all four read durations fit one prediction after allowing a constant delay and a linear trend.</p>
+<div class="card">
+<div class="presets" id="setups">
+<button type="button" data-mode="exception" aria-pressed="true">One exception</button>
+<button type="button" data-mode="snap" aria-pressed="false">Move it by 6 ns</button>
+<button type="button" data-mode="trend" aria-pressed="false">Linear drift</button>
+<button type="button" data-mode="ambiguous" aria-pressed="false">Primary boundary</button>
+<button type="button" data-mode="flat" aria-pressed="false">Misleading average</button>
+</div>
+<p id="intro" class="muted">Select a synthetic test or enter your own read durations.</p>
+<div class="controls">
+<label class="stretch" for="size">Write → probe · MiB<select id="size" title="Buffer sizes in MiB"></select></label>
+<label for="need">Required votes<select id="need"><option value="11">11 of 21</option><option value="12">12 of 21</option><option value="21">All 21</option></select></label>
+<label class="stretch" for="err">Error per read · <span id="epsilon">32 ns</span><input id="err" type="range" min="0" max="300" value="32"></label>
+</div>
+<div class="summary" id="summary" aria-live="polite"></div>
+<div class="legend"><span><i class="hit"></i>Fits</span><span><i class="fail"></i>Outside tolerance</span><span><i class="alert"></i>Off the observed grid</span><span>Choose a column to inspect a group</span></div>
+<div class="matrix" id="matrix"></div>
+<p id="verdict" class="answer" aria-live="polite">Loading predictions…</p>
+<div class="controls">
+<label for="turn">Group<select id="turn"></select></label>
+<label class="stretch" for="u">1 · Outer read<input type="number" min="1" max="100000000" id="u"></label>
+<label class="stretch" for="v">2 · Inner read<input type="number" min="1" max="100000000" id="v"></label>
+<label class="stretch" for="w">3 · Inner read<input type="number" min="1" max="100000000" id="w"></label>
+<label class="stretch" for="z">4 · Outer read<input type="number" min="1" max="100000000" id="z"></label>
+</div>
+<div class="presets"><button type="button" id="restore">Reset example</button><span id="notice" class="muted" role="status">All four fields use ns.</span></div>
+<div class="scroll" id="detail"></div>
+<p class="muted">Each row uses one fixed mapping across all 21 groups. The matrix shows the two highest vote counts for different limits. Ties favor a smaller required error. Each limit uses its best mapping under this ranking.</p>
+<details><summary>Show all 17 limits or paste 84 durations</summary>
+<div class="scroll" id="full"></div>
+<label for="data">Enter 21 rows of four positive whole numbers in ns. The two middle probes follow writes. The first and fourth follow reads.</label>
+<textarea id="data" rows="7" spellcheck="false"></textarea>
+<div class="presets"><button type="button" id="paste">Score these rows</button><button type="button" id="copy">Show current rows</button><span class="muted" id="inputstatus" role="status"></span></div>
+</details></div>
+<p>In the small example, ten groups support 15 and ten support 16. Group 11 can support both. Moving its third reading from 72,730 to 72,736 ns leaves 16 as the only surviving limit. These are two constructed records. <b>Keep the measured reading as recorded.</b></p>
+</section>
+<section id="measure">
+<h2>What are the four readings?</h2>
+<p>Every arm starts with a 512 MiB sweep. Run either a read or a write on one buffer. Then time a read of a separate probe buffer. Read the probe again to check carryover. The reset and second probe are diagnostics.</p>
+<div class="sequence" aria-label="One of the two test orders">
+<div>1 · Control<b>Read</b><span>Time u</span></div>
+<div class="treat">2 · Write A<b>Store</b><span>Time v</span></div>
+<div class="treat">3 · Write B<b>Store</b><span>Time w</span></div>
+<div>4 · Control<b>Read</b><span>Time z</span></div></div>
+<p>Test the opposite order too. Either way the time positions of the two treatments average to 2.5, the same as the controls. A linear trend cancels when you take the difference of means.</p>
+<div class="formula"><code>Observed extra time = (v + w − u − z) / 2</code><br><span>For the reverse order, change the sign.</span></div>
+<p>The mean can hide an impossible reading. Try <a href="#try" id="mislead">Misleading average</a>. Its mean difference is zero, but a zero-cost hypothesis needs at least ±72 ns. The full test checks whether one line can pass through all four error bands after subtracting the predicted effect.</p>
+<details><summary>Four exact inequalities</summary>
+<p>Let D be the predicted extra time for the inner pair, negative for the reverse order. Let E be the error allowed per read. The following four tests are jointly necessary and sufficient when a separate constant and slope are allowed for each group.</p>
+<div class="formula"><code>|2v − u − w − D| ≤ 4E<br>|2w − v − z − D| ≤ 4E<br>|3v − 2u − z − 3D| ≤ 6E<br>|3w − u − 2z − 3D| ≤ 6E</code></div>
+<p>For each pair of positions, the two error bands give an interval of allowed slopes. The four tests imply these intervals intersect. For any common slope, the possible intercepts overlap.</p></details>
+</section>
+<section id="design">
+<h2>How much timing error can the test stand?</h2>
+<p>A bar ends at the smallest error for which <b>two different limits can both pass</b> some set of 21 groups. Longer bars mean better separation. At equality an ambiguous record exists. Uniqueness below that boundary still allows all hypotheses to fail.</p>
+<div class="card">
+<div class="controls">
+<label class="stretch" for="grid">Allowed read durations<select id="grid"><option value="raw">Continuous</option><option value="whole">Whole ns</option><option value="exact">Multiples of 32 ns</option><option value="near" selected>Within 1 ns of a multiple of 32</option><option value="two">Within 2 ns of a multiple of 32</option></select></label>
+<label class="stretch" for="margin">Error per read · <span id="mtext">32 ns</span><input type="range" id="margin" min="0" max="280" value="32"></label>
+</div>
+<div class="legend"><span><i class="hit"></i>At most one limit</span><span><i class="risk"></i>Ambiguity possible</span><span>Vertical mark · chosen error</span></div>
+<div id="designs"></div>
+<p id="boundary" class="answer" aria-live="polite"></p>
+<p class="muted">Select a row to see its closest pair. Sizes show the buffer written and the probe read, in MiB. The combined row requires the same mapping and limit at every size. The compact design is a separate theoretical exercise.</p>
+</div>
+<p>On <a href="earlier.json">4,902 earlier B300 readouts</a>, 4,186 were multiples of 32 ns. Another 234 were 1 ns below and 482 were 1 ns above. The spacing could come from the measurement path. The new experiment may produce different values.</p>
+<p>The compact design uses 306,212 packets of 512 bytes. It saves 4,121 packets, about 2 MiB, against the shortest design with continuous readings. Its margin at ±32 ns under the observed spacing is just <b>0.001668 ns</b>. Allow a 2 ns deviation from that spacing and the margin disappears.</p>
+</section>
+<section id="proof">
+<h2>Where the proof stops</h2>
+<div class="boxes">
+<div><strong>Assumed on the device</strong>A sweep gives the intended starting state. A displaced dirty line adds its full 128-byte service time at 7.67232 TB/s. The same one of four address mappings applies to all tests.</div>
+<div><strong>Proved for this model</strong>Given the predicted counts, the primary order allows at most one limit at ±147 ns. At ±148 ns, limits 15 and 16 can share the same record. The result permits ten arbitrary groups per hypothesis.</div>
+<div><strong>Checked by enumeration</strong>Two searches agree on the compact design. The Python check covers 739,936 candidate lengths after the necessary lower bounds and constructs a common observation for every rejected pair of lengths.</div>
+</div>
+<p>For the smaller example, the proof guarantees separation at ±32 ns with 11 votes when all 84 durations obey the spacing assumption. One exception suffices to break that guarantee. With at most one exceptional group, the vote counts of two different limits sum to at most 22. Requiring 12 votes from each rules out a double pass.</p>
+<p>The actual experiment uses 11 votes at ±32 ns. Two null controls must pass. The same limit and mapping must survive both orders at the primary size. The other eight sizes test transfer. A delay or second probe cannot rescue a failed prediction. The <a href="Measurement.md">frozen protocol</a> explains the assumptions about <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#cache-operators">PTX cache operators</a> and timing.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the result</h2>
+<p><a href="pressure.zip" download><b>Download the offline package ↓</b></a> · <a href="README.md">Run guide</a> · <a href="contiguous.json">Line counts</a> · <a href="grid.json">Exact thresholds</a> · <a href="shortest.json">Compact design</a></p>
+<p>Extract and run <code>python3 -BSu verify.py</code> with Node.js 22+. Use <code>--fresh</code> for eleven Lean modules and <code>--search</code> for the two independent searches. A standalone hardware adapter is included for inspection. Its device path awaits validation.</p>
+<details><summary>SHA-256 of pressure.zip</summary><code class="hash">8c5788bbc814e7de18d05ee08b16bb92e4eee2fd687c94df9d051b093e96e0f0</code></details>
+<p><a href="../writeback/">← Where do the writes go?</a> · <a href="../">Memory and history</a></p>
+</section>
+</main></div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/pressure/"></script>
+</body></html>
