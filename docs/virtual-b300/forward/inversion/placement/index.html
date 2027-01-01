@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · A minimal timing rule for one FP16 program</title>
+<meta name="description" content="Try a placement on 148 SMs. Check the smallest set of store deadlines for four FP16 cosh schedules and see a counterexample for each omitted test.">
+<link rel="icon" href="../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="place.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#remove">Skip to the minimality test</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../"><img src="../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">The result</a>
+<a href="#remove">Remove one check</a>
+<a href="#run">Choose a placement</a>
+<a href="#compare">Compare four schedules</a>
+<a href="#scope">What the bound covers</a>
+<a href="#math">Prove the rule</a>
+<a href="#verify">Reproduce the result</a>
+<div class="aside">
+<a href="../../../">Virtual B300 ↗</a>
+<a href="../">When longer reads win ↗</a>
+<a href="../#supply">Sustaining peak traffic ↗</a>
+<a href="../../">Blind test 2 ↗</a>
+<a href="../../transfer/">Eight timing rules ↗</a>
+<a href="../../../ordering/">Warp order ↗</a>
+<a href="../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header id="top" class="hero">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Timing proofs</div>
+<h1>Which 118 checks determine the finish?</h1>
+<p>For one FP16 <code>cosh</code> program, we reduced 3,408 timing checks to <strong class="teal">118</strong> without changing a single simulated finish time. Lean proves the result for every way to give each of 148 SMs either 21 or 22 outstanding reads. Remove any one of the 118 checks and some placement finishes later than the reduced test says.</p>
+<div class="actions"><a class="primary" href="#remove">Remove a check</a><a href="#run">Try a placement</a><a href="placement.zip" download>Code, proof and cases ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#remove"><b class="teal">118 <i>of 3,408</i></b>Smallest common subset<small>Two grid sizes × two read delays</small></a>
+<a href="#run"><b>2<sup>148</sup> <i>placements</i></b>Each SM has two possible capacities<small>All legal memory tie orders</small></a>
+<a href="#compare"><b class="orange">3 <i>ticks</i></b>Smallest worst loss to the best placement for each row<small>4 ticks with a throughput requirement</small></a>
+</div>
+<p class="note"><strong>This is a model result.</strong> The instruction schedule determines when the stores issue. The reduced rule determines when the model finishes from those stores. The physical B300 scheduler and its queue sizes remain unverified.</p>
+<p class="muted" role="status" id="status">Checking the local schedules and the integer certificates…</p>
+<noscript><p>Enable JavaScript for the experiment or <a href="README.md">read the proof guide</a>.</p></noscript>
+<section id="remove">
+<h2>Remove one check and see what breaks</h2>
+<p>At a chosen tick, count every 512-byte store that still has to issue, including stores issued on that tick. Add the time needed to service them. The largest such finish across the grid is the exact simulated clock. Each dot below marks a required check for at least one scenario.</p>
+<div class="card">
+<div class="controls">
+<label for="scenario" class="grow">Grid and read delay<select id="scenario"></select></label>
+<label for="tick">Check to remove<select id="tick"></select></label>
+<button type="button" id="prev" aria-label="Previous required tick">←</button>
+<button type="button" id="next" aria-label="Next required tick">→</button>
+<button type="button" id="use" class="primary">Try this placement below</button>
+</div>
+<div id="bands" class="region"></div>
+<div class="legend"><span class="teal">Required here</span><span class="orange">Removed</span><span>Used only by another scenario</span></div>
+<div id="proofResult" class="compare"></div>
+<div id="rowReason" class="eq" aria-live="polite"></div>
+<div id="chart" class="graph"></div>
+<p class="muted">The chart shows the finish required by 73 nearby store counts, in whole ticks. The horizontal axis is the tick at which we count the remaining stores. Select a different check to construct a new counterexample.</p>
+<details><summary>Inspect all 148 capacity choices</summary>
+<p id="witnessBits" class="bits"></p><p id="witnessDesc" class="muted"></p>
+</details>
+</div>
+<p>Each counterexample satisfies every one of the other <strong>3,407</strong> conditions at the displayed earlier deadline. Adding back any number of discarded checks cannot rescue a test that omits the selected one.</p>
+</section>
+<section id="run">
+<h2>Where should the extra read slots go?</h2>
+<p>A slot holds one outstanding 512-byte read. Every streaming multiprocessor (SM) has 21 slots or 22. Each column contains SMs that receive their first warp on the same tick. Select any square to change its capacity and recompute all four schedules.</p>
+<div class="card">
+<div class="controls examples" id="presets">
+<button type="button" data-plan="joint93">Best with 93</button>
+<button type="button" data-plan="first93">First 93</button>
+<button type="button" data-plan="last93">Last 93</button>
+<button type="button" data-plan="even93">Evenly spaced 93</button>
+<button type="button" data-plan="joint84">Best worst loss</button>
+<button type="button" data-plan="first0">All 21</button>
+<button type="button" data-plan="first148">All 22</button>
+</div>
+<div id="rack" role="group" aria-label="148 simulated SMs"></div>
+<div class="legend"><span class="gray">■ 21 slots</span><span class="teal">■ 22 slots</span><span id="where">SM 0 through 147</span></div>
+<div id="totals" class="compare"></div>
+<div id="message" class="eq"></div>
+<details><summary>Paste or copy a placement</summary>
+<p>One bit per SM, written in 37 hexadecimal digits. The low bit at the right is SM 0. A one adds a slot. The numbering is internal to this model.</p>
+<div class="controls"><label for="mask" class="stretch">Capacity mask<input id="mask" type="text" spellcheck="false" autocomplete="off" maxlength="37" required pattern="[a-fA-F0-9]{37}"></label><button type="button" id="import">Apply</button><button type="button" id="copy">Copy link</button></div><p id="copied" class="muted" role="status"></p>
+</details>
+</div>
+</section>
+<section id="compare">
+<h2>One allocation for all four scenarios</h2>
+<p>Each row uses your current placement. The full range permits any assignment of 21 or 22 slots. The narrower comparison fixes the number of enlarged SMs at 93. The loss compares your finish with the best unrestricted placement chosen separately for that row.</p>
+<div class="card">
+<div id="results"></div>
+<div class="controls">
+<label for="play" class="grow">Full replay<select id="play"></select></label>
+<label for="route">Read route<select id="route"><option value="l2">L2 only</option><option value="hbm">L2 then HBM</option></select></label>
+<button type="button" id="simulate" class="primary" disabled>Simulate every instruction</button><button type="button" id="cancel" disabled>Stop</button>
+</div>
+<p class="muted" id="replay" role="status"></p>
+</div>
+<div class="two">
+<div class="card"><h3>The fastest and slowest can have the same slot count</h3>
+<p>Giving 22 slots to the first 93 SMs is worst in all four scenarios among layouts with exactly 93 enlarged SMs. A single different allocation is best in all four. Both allow the independent-read stream to reach nominal bandwidth.</p>
+<div class="actions"><button type="button" data-plan="first93">Try first 93</button><button type="button" data-plan="joint93">Try the optimum</button></div></div>
+<div class="card"><h3>What if the launch is unknown?</h3>
+<p>With a limit of 51,356 sectors, a placement with 84 enlarged SMs can stay within three ticks of the four individual optima. No placement guarantees two. Requiring sustained peak service on an independent stream raises the exact minimum loss to four ticks.</p>
+<div class="actions"><button type="button" data-plan="joint84">Try 84</button><a href="../#supply">Why 3,201 slots? ↗</a></div></div>
+</div>
+<p>In the model, waiting 434 ticks instead of 294 for both the data and the read slot always finishes at least <strong>141 ticks earlier</strong> on these grids. That remains true if the two launches use different placements. With exactly 93 enlarged SMs the margin is at least 166 ticks. The later read can spread store traffic so that fewer stores are waiting at the end.</p>
+</section>
+<section id="scope">
+<h2>What is complete here?</h2>
+<div class="scroll">
+<table>
+<thead><tr><th>Grid</th><th>Delay</th><th>Ticks retained, inclusive</th><th>Checks</th></tr></thead>
+<tbody>
+<tr><td>2,367</td><td>294</td><td>2,951–3,039</td><td>89</td></tr>
+<tr><td>2,368</td><td>294</td><td>2,951–3,039</td><td>89</td></tr>
+<tr><td>2,367</td><td>434</td><td>2,947–2,981 and 3,160–3,184</td><td>60</td></tr>
+<tr><td>2,368</td><td>434</td><td>2,948–2,981 and 3,160–3,184</td><td>59</td></tr>
+<tr class="focus"><td>All four</td><td>Both</td><td>2,947–3,039 and 3,160–3,184</td><td>118</td></tr>
+</tbody>
+</table>
+</div>
+<p>Lean proves an exact equivalence. A subset of the 3,408 original timing tests gives the right answer for every allowed schedule if and only if it contains the two ranges in the last row. This leaves room for different algorithms. The number 118 is specific to selecting from this list of inequalities.</p>
+<p>The 151-instruction program has one read, arithmetic, one store and exit per warp. No replacement block arrives. The proof fixes local scheduling, the two delays and service rates. With the 294-tick delay, reads use L2 only. At 434, each read may also visit HBM. The proof covers all those choices, including mixtures, and every permitted ordering within an issue tick. Stores always use both servers.</p>
+<p class="warning">These capacities are hypothetical. The proof does not establish a way to set the capacity of a physical SM or an optimal GPU kernel. A different instruction stream, admission order, response rule or grid size needs its own argument.</p>
+</section>
+<section id="math">
+<h2>Why the store times are enough</h2>
+<p>Let <i>W(t)</i> count stores issued at tick <i>t</i> or later. Service per request takes <i>L / D</i> ticks on L2 and <i>H / D</i> on HBM. The constants are <i>D</i> = 1,077,046,875, <i>L</i> = 48,719,232 and <i>H</i> = 146,050,000. The deadline <i>T</i> passes exactly when each retained tick satisfies the inequality below.</p>
+<div class="eq">t × D + L + H × W(t) ≤ T × D</div>
+<ol>
+<li><b>Account for the queue.</b> Each remaining store must pass through both servers. The second is slower and absorbs the first server’s work after the first request. This gives the lower bound above. Counting every outstanding command on both servers gives an upper bound.</li>
+<li><b>Show the early traffic drains.</b> Through tick 960, at most 18,944 commands remain. From tick 961 through 1,380, at most 12,136 remain. These upper bounds give finish requirements of at most 3,529 and 3,026 ticks. A later set of stores forces at least 3,559 ticks. After tick 1,380 there are no new reads, so the two queue bounds agree where it matters.</li>
+<li><b>Eliminate redundant deadlines.</b> A check can be dropped when the retained inequalities already imply it for either capacity on every SM. The proof uses nonnegative integer weights to compare counts. Three of the discarded checks use the fact that deadlines are whole numbers.</li>
+<li><b>Prove that the rest are necessary.</b> For each retained tick the proof checks a concrete placement with a unique largest rounded finish. Use the <a href="#remove">removal test</a> to see a witness for any one of the 297 scenario-specific checks.</li>
+</ol>
+<p>Read delays still determine when a warp can issue a store. The <a href="../">original inversion experiment</a> separates the wait for data from the wait for a read slot and shows how these can have opposite effects.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the result</h2>
+<p>The browser generates the local schedules, checks the integer certificates and scans all 3,408 conditions for each witness. The optional full replay runs the original instruction path with both service queues. The offline package checks the argument from the projected instructions in Lean 4.37.1.</p>
+<div class="downloads">
+<div><h3>Run locally</h3><p><a href="placement.zip" download>Download the CPU experiment ↓</a><br><a href="README.md">Setup, assumptions and commands</a></p>
+<p><code>python3 -BSu run.py --node</code><br><code>python3 -BSu run.py --events</code><br><code>python3 -BSu run.py --fresh</code></p>
+<p>The last command compiles 195 modules and checks the proofs again in fresh environments. Allow several hours.</p></div>
+<div><h3>Inspect the proofs</h3>
+<p><a href="Minimum.lean">The 118-check theorem</a> · <a href="StoreFormula.lean">Store-only time</a> · <a href="Placement.lean">Optimal placements</a></p>
+<p><a href="Necessary.lean">Necessity</a> · <a href="Eliminate.lean">Elimination</a> · <a href="Sufficient.lean">Sufficiency</a></p>
+<p><a href="tails.json">All certificates</a> · <a href="tails.mjs">Independent verifier</a> · <a href="mixed.mjs">Full simulator</a> · <a href="checked.json">Reference runs</a></p>
+</div>
+</div>
+<details><summary>SHA-256 digests</summary>
+<p>Downloadable archive</p><code class="hash">016d87793e2a7443a075e8beb4599369978e0b8dba9c8f780a4cc414fab15b9e</code>
+<p>Minimality certificates</p><code class="hash">2b0e1005a9e0fb96e5ce3033675aafbec18b079037a081c24d060c629d237537</code>
+</details>
+</section>
+</main>
+</div>
+  <script defer src="../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/inversion/placement/"></script>
+</body>
+</html>
