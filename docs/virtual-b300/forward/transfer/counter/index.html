@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Six tests on a coarse clock</title>
+<meta name="description" content="A Lean proof and interactive experiment. Six adaptive probes identify one of three instruction rule groups under an assumed 32 ns counter. Try to beat the bound.">
+<link rel="icon" href="../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="counter.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../"><img src="../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Six tests</a>
+<a href="#run">The last reading</a>
+<a href="#play">Pick your own tests</a>
+<a href="#rules">The three groups</a>
+<a href="#cost">Why six?</a>
+<a href="#proof">How the proof works</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../../../">Virtual B300 ↗</a>
+<a href="../stamps/">Real timestamps ↗</a>
+<a href="../choices/">Finer timing ↗</a>
+<a href="../small/">The missing 749 ns ↗</a>
+<a href="../">All eight timing rules ↗</a>
+<a href="../../">Blind test 2 ↗</a>
+<a href="../../../benchmarks/">Benchmark dashboard ↗</a>
+<a href="../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Experiment design</div>
+<h1>Six tests on a coarse clock</h1>
+<p>Suppose the only thing you can read after a kernel runs is how many <b>32 ns</b> marks it crossed. What can you learn about the instruction scheduler? Eight candidate rules fall into three groups. Choose tests in advance and you need <b>18</b> to guarantee the right group. Choose each test after seeing the last answer and <b class="teal">six suffice</b>. Lean also proves that five can fail.</p>
+<div class="actions"><a class="primary" href="#run">Try the sixth test</a><a href="#play">Pick five yourself</a><a href="counter.zip" download>Code and proofs ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#rules"><b>8 <i>rules →</i> 3 <i>groups</i></b>Guaranteed resolution<small>Some histories reveal more</small></a>
+<a href="#cost"><b class="teal">6 <i>adaptive</i></b>Minimum worst-case budget<small>Five suffice for the packing pair alone</small></a>
+<a href="#play"><b>15,392</b>Choices on each turn<small>104 instruction paths × 148 grid sizes</small></a>
+</div>
+<p class="note"><b>This is a synthetic experiment.</b> The <a href="../stamps/">1,120 real B300 traces</a> motivated the 32 ns question. They show near-32 ns spacing. They do not establish a physical counter with this exact behavior. The tests below use no measured kernel timings.</p>
+<p role="status" id="status" class="muted">Checking the query catalog and proof data…</p>
+<noscript><p>The experiments require JavaScript. The full argument and sample counts are in the <a href="README.md">offline guide</a>.</p></noscript>
+<section id="run">
+<h2>What will the sixth reading tell you?</h2>
+<p>Each test runs a chosen kernel on a specified number of blocks. One instruction rule and one common timing cost must explain every answer. The kernel can start anywhere between two marks. In this example two packing rules can return exactly the same first five answers.</p>
+<div class="card">
+<div class="eyebrow">One possible history &nbsp; / &nbsp; counter marks crossed</div>
+<div id="strip" class="strip"></div>
+<p class="small">The second result rules out Legacy and Rate. The last three narrow the possible shared costs. The sixth test is <strong>f16-tanh_backward on 115 blocks</strong>.</p>
+<div id="sixth"></div>
+<div id="answer" class="eq" aria-live="polite"></div>
+<p class="muted small">Select any possible count. Each colored cell represents at least one complete explanation of all six answers. The counter can show 9 to 12 for the packed group or 13 to 14 for scalar packing.</p>
+<details><summary>How both packing rules produced the first five answers</summary>
+<p>Here both use a 294-tick read floor and the same extra delay of 417 quarter ticks. A kernel can start at a different phase on each launch. The table gives one feasible phase, in nanoseconds after the previous mark. The check uses exact integers before display rounding.</p>
+<div id="explanation"></div></details>
+</div>
+</section>
+<section id="play">
+<h2>Can you beat the five-test limit?</h2>
+<p>Choose a path and a grid. A simulated counter will keep two or more different groups possible after each answer. You can react to its replies, repeat a test or use the suggested next probe. After five tests, try different sixth probes to see which ones separate the remaining groups.</p>
+<div class="card">
+<div class="round"><b id="turn">Test 1 of 5</b><div id="dots" aria-hidden="true"></div></div>
+<div class="controls">
+<label for="path" class="stretch">Instruction path<select id="path"></select></label>
+<label for="grid">Blocks<input id="grid" type="number" min="1" max="148" step="1" value="1"></label>
+<button id="submit" class="go" type="button">Run test</button>
+<button id="undo" type="button">Undo</button>
+<button id="restart" type="button">Reset</button>
+</div>
+<div class="controls examples"><button id="smart" type="button">Load the proven sequence</button><button id="repeat" type="button">Repeat one test five times</button><button id="share" type="button">Copy link</button></div>
+<p id="hint" class="muted small"></p>
+<div id="history"></div>
+<div class="eq" id="outcome" aria-live="polite"></div>
+<div id="witness"></div>
+<div id="preview" hidden>
+<h3>Possible sixth replies</h3>
+<div id="probe"></div>
+<p class="small" id="decision" aria-live="polite"></p>
+</div>
+</div>
+<p>Each surviving example uses one rule and one offset from start to finish. The proof lets the two rivals have different offsets. Its adversary needs only three candidate rules and a fixed 294-tick read floor. The sixth-test preview checks all eight rules and every allowed read floor.</p>
+</section>
+<section id="rules">
+<h2>What is permanently ambiguous?</h2>
+<p>With the following costs, the rules within each row can give a common answer to <em>every</em> allowed query. They can keep giving common answers even if you choose the next question based on the last one.</p>
+<div class="scroll"><table class="plain"><thead><tr><th>Group</th><th>Instruction rule</th><th>Offset in quarter ticks</th></tr></thead>
+<tbody><tr><th>Early</th><td>Legacy, Rate</td><td>0 for both</td></tr>
+<tr><th>Packed</th><td>Pipe, Wait, Own, Merge, Slow pack</td><td>160 for the first four, 0 for Slow pack</td></tr>
+<tr><th>Scalar</th><td>Scalar pack</td><td>0</td></tr></tbody></table></div>
+<p>These numbers construct an ambiguity. They are never fitted to a kernel or used to correct predictions. The <a href="../choices/">finer timing experiment</a> separates six classes with sufficiently precise readings. In this experiment the start phase can hide the difference indefinitely.</p>
+<details><summary>Exactly which observation model does this use?</summary>
+<p>A four-warp block runs on each active SM with dispatcher D. The clock is 2,032 MHz. The common read floor is 294 + p ticks for a fixed integer p from 0 to 140. There is one nonnegative integer offset o in quarter ticks. For each path the local store clock s and the knee k come from the instruction model. The grid contributes g ticks.</p>
+<div class="eq">Duration in quarter ticks = 4 × (s + g + p + max(0, p − k)) + o</div>
+<p>A quarter tick is 125/1,016 ns. Round the start and end down to the last counter mark, then subtract. The number of marks K is possible for duration T precisely when <b>|32K − T| &lt; 32 ns</b>, with T in nanoseconds. An exact multiple has just one possible reading. The unknown phase can differ on each test. No distribution or independence assumption is required.</p>
+</details>
+</section>
+<section id="cost">
+<h2>What makes the sixth test necessary?</h2>
+<div class="scroll"><table><thead><tr><th>Required decision</th><th>Fixed list</th><th>Adaptive tests</th></tr></thead><tbody>
+<tr><th>Slow pack vs Scalar pack</th><td>17</td><td>5</td></tr>
+<tr><th>Which of all three groups?</th><td>18</td><td class="teal"><b>6</b></td></tr></tbody></table></div>
+<p>The same minimum holds for the 74 new instruction paths alone and for all 104 paths together. All five paths used in the winning strategy are in the prospective set. You can inspect <a href="../../">the frozen predictions</a> separately.</p>
+<div class="steps">
+<div><b>1 · Separate the early rules</b><p>Run Mish on one block and negation on 29. The difference in readings is large enough to identify the early group or exclude it. Negation also starts the next step.</p></div>
+<div><b>2 · Narrow the cost</b><p>Order eight probes by where their predicted clocks fall between marks. Test three successive midpoints. Each answer lets you keep one half of the current range.</p></div>
+<div><b>3 · Split the packers</b><p>Use the remaining interval to choose one of nine grid sizes for the backward pass of tanh. The two groups now have disjoint sets of possible readings.</p></div>
+</div>
+<details><summary>See all 18 probes in the fixed list</summary>
+<p>A fixed list uses all eight reference probes, all nine final grids and one Mish probe. The adaptive strategy uses only the probes it needs on the current path.</p><div id="menu"></div></details>
+</section>
+<section id="proof">
+<h2>How do you prove no strategy can do better?</h2>
+<p>After each answer, keep an interval of possible shared offsets for each of three competing rules. Each new answer intersects those intervals with three new ones. The key is to keep <strong>two intervals nonempty after the fifth answer</strong>, whatever query comes next.</p>
+<p>The <a href="Moves.lean">induction step</a> checks inequalities on the interval endpoints. The certificate has 18 matrices and 37 transitions. Every allowed path is covered, and the grid can change after each answer. At a leaf, picking one offset from each surviving interval gives two fixed worlds explaining all five answers. That proves a worst-case lower bound for arbitrary adaptive strategies.</p>
+<p>For a fixed list, 65 pairs of possible worlds require at least nine high-contrast probes. Eight other pairs require at least eight low-contrast probes. With only those two kinds of probes, separating Legacy from Slow pack needs at least nine low-contrast probes. Either way, identifying all three groups costs at least 18 tests.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the checks</h2>
+<div class="downloads">
+<div><h3>Run on CPU</h3><p><a href="counter.zip" download>Code and proofs ↓</a> · <a href="README.md">Guide and derivation</a></p>
+<p><code>python3 -BSu run.py --node</code><br><code>python3 -BSu run.py --fresh --resume</code></p>
+<p>Use Python 3.10+, Node.js 22 and Lean 4.37.1. There are 200 Lean modules including their dependencies.</p></div>
+<div><h3>Proof entry points</h3>
+<p><a href="Counter.lean">Model</a> · <a href="Signatures.lean">Groups</a> · <a href="Eighteen.lean">Fixed budgets</a></p>
+<p><a href="Five.lean">Five tests</a> · <a href="Six.lean">Six tests</a> · <a href="NoFive.lean">Minimum for all groups</a></p>
+<p><a href="Windows.lean">Offsets</a> · <a href="Zones.lean">Certificate</a> · <a href="counter.mjs">Simulator</a> · <a href="game.json">Test plan</a></p></div>
+</div>
+<p class="muted small">Lean checks the stated model and the budgets. The browser implementation is checked separately. The guarantee depends on the exact period, one shared cost, the allowed probes and the observation rule. It gives no guarantee of a particular hardware schedule or an optimal real kernel.</p>
+<details><summary>SHA-256 of the archive</summary><code class="hash">e77755ed7227de54baff5746a52ae01a7f7e831ccffbe4f0009dca7770acc0b5</code></details>
+</section>
+</main>
+</div>
+  <script defer src="../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/counter/"></script>
+</body>
+</html>
