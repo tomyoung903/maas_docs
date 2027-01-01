@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Could the clock explain the error?</title>
+<meta name="description" content="How far must the clock vary to explain 378 B300 timing ranges? A Lean proof and an interactive test using three observations.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="../locality/locality.css">
+<link rel="stylesheet" href="clocks.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#test">Skip to the calculator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Clock variation</a>
+<a href="#test">Find the minimum</a>
+<a href="#support">Remove a reading</a>
+<a href="#each">Seven operators</a>
+<a href="#delay">A fixed clock band</a>
+<a href="#why">Why three suffice</a>
+<a href="#data">Which data count?</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../">Memory and history ↗</a>
+<a href="../locality/">Read sources ↗</a>
+<a href="../locality/bursts/">Finite bursts ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Clock variation</div>
+<h1>Could the clock explain the error?</h1>
+<p>Keep the earlier simulator’s cycle counts. Let every launch run at its own clock speed and allow one extra delay shared by all of them. To explain the B300 timings, the fastest clock would need to be at least <strong>2.696 times</strong> as fast as the slowest.</p>
+<div class="actions"><a class="primary" href="#test">Test the clock</a><a href="#support">See the three readings</a><a href="#verify">Download the proof</a></div>
+</header>
+<div class="kpis">
+<a href="#data"><b>378 <i>positions</i></b>Measured on one B300<small>126 inputs · 3 consecutive calls</small></a>
+<a href="#support"><b class="blue">3 <i>readings</i></b>Enough to force the minimum<small>No pair gives the full result</small></a>
+<a href="#each"><b class="teal">7 <i>of 7</i></b>Operators exceed a 4/3 ratio<small>Even tested one at a time</small></a>
+</div>
+<p class="note">This is a test of the <a href="../../#simulator">earlier cycle predictions</a>. The speeds below are hypothetical. We did not measure these clocks or use the answers to adjust predictions. An error in the predicted work could also cause the mismatch.</p>
+<section id="test">
+<h2>Find the smallest clock range</h2>
+<p>Choose which timings to explain. A launch passes if its predicted time lands anywhere in the selected window. The default uses the full range of observations and adds 32 ns at both ends.</p>
+<div class="card">
+<form class="controls" id="form">
+<label class="stretch" for="panel">Inputs<select id="panel">
+<option value="all">All seven operators</option>
+<option value="primary">Five ATen operators</option>
+<option value="diagnostic">SwiGLU and MoE sum</option>
+<option value="at_add">ATen add</option>
+<option value="at_gelu">ATen GELU</option>
+<option value="at_mul">ATen multiply</option>
+<option value="at_silu">ATen SiLU</option>
+<option value="at_tanhgelu">ATen tanh GELU</option>
+<option value="fi_swiglu">FlashInfer SwiGLU</option>
+<option value="v_combine">vLLM MoE sum</option>
+<option value="pair">GELU · 560 and 6,048 rows</option>
+</select></label>
+<label for="spread">Time window<select id="spread"><option value="range">All trials</option><option value="median">Median only</option></select></label>
+<label for="error">Allowance (± ns)<input id="error" type="number" min="0" max="1000000" step="1" value="32" required></label>
+<button class="go" type="submit">Calculate</button>
+</form>
+<div class="presets" id="examples">
+<button data-s="all,range,32">All readings</button><button data-s="all,median,0">Exact medians</button><button data-s="at_gelu,range,32">GELU only</button><button data-s="pair,range,0">Two sizes of GELU</button><button data-s="all,range,4096">Allow 4,096 ns</button>
+</div>
+<div id="problem" role="alert"></div>
+<div class="summary" id="stats" aria-live="polite"><div>Calculating the minimum…</div></div>
+<div id="relation"></div>
+<div class="plot" id="graph"></div>
+<div class="key"><span><i style="background:#78baff"></i>Required ratio</span><span><i style="background:#75dfc5"></i>Minimum</span><span><i style="background:#efbb77"></i>4/3 reference</span></div>
+<label for="rate" class="rangeLabel">Try a different upper clock <output id="mhz" for="rate"></output></label>
+<input type="range" id="rate" min="0" max="1000" value="500">
+<div id="inspect" class="muted"></div>
+<button id="restore">Return to the minimum</button>
+</div>
+<p>For every choice of upper clock, the blue line gives the smallest possible ratio. At each point the calculator chooses the best common delay. Moving the upper clock higher can make the required range wider.</p>
+</section>
+<section id="support">
+<h2>Which readings force that answer?</h2>
+<p>These rows alone give the same bound as the current selection. Click a removal to repeat the test without that exact combination of cycles and timing window. The last column previews the new minimum.</p>
+<div class="card">
+<div class="scroll"><table id="sources">
+<thead><tr><th>Operator</th><th>Rows</th><th>Call</th><th>Cycles</th><th>Allowed ns</th><th>Remove</th></tr></thead>
+<tbody id="core"></tbody></table></div>
+<div id="keyFact" class="answer"></div>
+<div class="controls"><button id="undo" disabled>Undo removal</button><button id="reset" disabled>Restore all</button><span class="muted" id="removed"></span></div>
+<details><summary>Show individual measured durations</summary><div id="measure"></div></details>
+</div>
+<p>For all 378 positions, the required ratio is exactly <b>30,871 / 11,451</b>. The three distinct observations come from ATen add at 256 rows, vLLM MoE sum at 256 rows, and MoE sum at 560 rows. At 560 rows the second and third calls give the same box, so removing it removes both calls.</p>
+</section>
+<section id="each">
+<h2>Does the result hold within one operator?</h2>
+<p>Each operator below gets its own delay and band of clock speeds. Even the narrowest band exceeds the ratio between 2,400 and 1,800 MHz. The test uses all 54 positions per operator, with the original trial ranges and ±32 ns.</p>
+<div class="card"><div class="key"><span><i style="background:#78baff"></i>Minimum ratio</span><span><i style="background:#efbb77"></i>4/3 reference</span></div>
+<div id="bars"></div></div>
+<p>These tests let the entire band move. An absolute clock limit can rule out an explanation even when its ratio looks small enough.</p>
+</section>
+<section id="delay">
+<h2>Fix the clocks between 1,800 and 2,400 MHz</h2>
+<p>Within this band, every position permits a range of extra delay. One shared delay must fit them all. Here are the two tightest limits for the current selection.</p>
+<div class="card">
+<div class="plot" id="intervals"></div>
+<div class="answer" id="bandResult"></div>
+<div class="controls"><button id="gelu">Show two GELU inputs</button><button id="both">All seven operators</button></div>
+</div>
+<p>For example, consider two sizes of the same ATen GELU instruction path with no extra allowance. At 560 rows the delay can be 1,861–1,896 ns, rounded to the nearest ns. At 6,048 rows it can be 7,681–11,239 ns. Each size fits separately. Sharing one delay leaves at least <b>2,892.514 ns</b> of error on one of the six calls.</p>
+</section>
+<section id="why">
+<h2>Why do three readings suffice?</h2>
+<p>Let <i>C</i> be the cycle count and <i>L</i> and <i>U</i> the permitted times in nanoseconds. If the fastest clock is <i>f</i> cycles/ns and the ratio is <i>r</i>, a launch can take anywhere from <i>C/f</i> to <i>rC/f</i> before the common delay. Every launch must accept the same delay <i>t</i> ≥ 0.</p>
+<div class="formula"><code>L − rC/f ≤ t ≤ U − C/f</code><br><span>One interval per launch</span></div>
+<p>Each lower endpoint must fit below every upper endpoint. Comparing launch <i>i</i> with launch <i>j</i> gives one line on the graph. The upper endpoint must also allow a nonnegative delay.</p>
+<div class="formula"><code>r Cᵢ ≥ (Lᵢ − Uⱼ) f + Cⱼ &nbsp; · &nbsp; Uⱼ f ≥ Cⱼ</code></div>
+<ol>
+<li><b>Fix a ratio.</b> Some comparisons force a minimum speed. Pick the two readings that force the largest minimum speed. One reading may suffice.</li>
+<li><b>Check one more reading at a time.</b> If each reading fits with those two, they all fit at that minimum speed. The selected upper endpoint supplies a common delay. A failure therefore has a witness of at most three readings.</li>
+<li><b>Take the hardest triple.</b> Lean proves the minimum ratio is attained. There are finitely many triples. One with the largest minimum gives the exact threshold for the full set, for every ratio.</li>
+</ol>
+<p>That last statement holds for any nonempty finite set of readings with positive work and positive upper endpoints. The proof uses rational numbers. It assumes fixed cycle counts, a common nonnegative delay and independently variable conversion rates. The three-reading guarantee may change if a faster core clock also changes the number of cycles waiting for memory.</p>
+</section>
+<section id="data">
+<h2>Which data count?</h2>
+<p>The <a href="../../#method">original archive</a> contains repeated measurements on one B300. This test uses the seven operators covered by the <a href="../../#accuracy">three-launch simulator</a>, at 18 sizes and width 4,096. The earlier model uses two fully associative cache partitions, tracks copies and resets the temporary queues at each launch.</p>
+<p>A trial starts with one target launch after a disjoint 320 or 384 MiB memory sweep, followed by two further calls on the same tensors. Each of the 126 inputs has 12 or 13 trials. We keep all 1,634 triples. Taking the whole range of times at each position lets different positions use different trials. The readings are historical, and the two GELU sizes were chosen after inspecting them.</p>
+<p>All cycle counts come from the earlier instruction model. No fitted clock or delay from this test enters the simulator. The proof establishes a limit on what those numbers can explain. It leaves the actual B300 scheduling and memory rules open.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the bound</h2>
+<p><a href="clocks.zip" download><b>Download the checks and evidence ↓</b></a> · <a href="README.md">Run guide</a> · <a href="ClockEvidence.lean">Lean results</a> · <a href="ObservedAll.lean">All 378 positions</a> · <a href="WitnessSize.lean">General theorem</a> · <a href="clocks.mjs">Calculator</a></p>
+<p>Run <code>python3 -BSu verify.py --fresh</code> on the extracted files with Python 3.11+, Node.js 22+, Lean 4.37.1 and leanchecker. The 22 modules include the exact full-panel result, the seven separate operator tests and a check that no pair gives the full threshold. Data collection and transcription into Lean are verified separately from the arithmetic.</p>
+<p>The browser and Python solve the problem in different ways. They agreed on 2,654 tests and 459 removals. A separate enumeration checked 24,000 random examples. The run guide documents a numerical tolerance issue found in a floating-point cross-check.</p>
+<details><summary>SHA-256 of clocks.zip</summary><code class="hash">b6c830aab76ae787f310ab0d9bfa3c9ac85ace4c2fbdaf64a5257a37a6305664</code></details>
+<p><a href="../">← Back to memory and history</a></p>
+</section>
+</main></div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/clocks/"></script>
+</body></html>
