@@ -1,0 +1,17 @@
+# Do disjoint preparations really restore the conditional forecast?
+
+## Question
+
+The eight secondary forecasts assume that every target tag is absent and that the replacement metadata is initialized. Test the sensitivity of those two assumptions without changing the earlier predictions, the kernels, the registered execution order, or the device validation plan. No physical measurement enters this experiment. This is a deterministic mechanism test for the virtual GPU.
+
+## Mechanism
+
+Use the exact sets engine and all eight replacement and charging combinations, with the four existing seeds. Keep the alternating placement and the same 2,032 MHz conversion. Use only the two 12-launch kernels. Target labels, packet order within launches, read replicas, set mapping, occupancies and credit rules stay fixed. The preparation uses 518,144 disjoint packet labels immediately after all target packet labels. Model its memory effects only. Every preparation packet is a normal vector read, two home tags per half and two remote copies in the issuing half. Set the issuing half to the parity of the block ID. Each packet is read once in increasing packet order, an idealized interleaving of the 148 blocks. There is no claim that this order, address mapping, replacement or block assignment is a property of a B300.
+
+Start each kernel and seed combination independently in the same initial background state as the eight forecasts. Play 28 graphs consecutively. Each starts with the same preparation and then twelve scheduled target launches without changing addresses. Preserve the entire cache state and the victim streams across preparations and graph boundaries. Only the transient launch state resets. Keep the first graph as a diagnostic and drop the first seven graphs before summarizing the remaining 21. Starting a graph sequence independently omits cross-graph history from different configurations, including any profiling activity. We test the impact of repeated use of the sweep buffer. This is not an exact reproduction of every operation executed by the hardware harness.
+
+## Checks and scoring
+
+Repeat the two scheduling modes on every case. Check each ordered tag decision and every queue cost against a separate C++ replay, including preparation fills, evictions, occupied lines and old target survivors by category. A cycle may shorten a run only if both simulators independently establish exact recurrence of the full relevant cache state at graph boundaries. Include the full PRNG counter for each partition. Expand cycles before scoring. A repeated time or fingerprint does not suffice. Quantify the smallest and largest number of home and input tags surviving preparation, the hits they actually generated in the first launch, changes of first-launch time, changes in each of the twelve positions and timing variation across graphs. Check the set bounds of the earlier disjoint-preparation analysis. Keep cold-start and repeated histories separate.
+
+Use the median of each position in the 21 scoring graphs for each seed. Average those integer cycle counts equally over all four seeds. Show the resulting predictions next to the previously sealed means. Include all eight rows, both kernels, full per-seed data and all graph timings. The earlier predictions remain unchanged. Record the same ambiguity tests with fixed and independently varying clocks. Any hardware comparison is a secondary analysis.

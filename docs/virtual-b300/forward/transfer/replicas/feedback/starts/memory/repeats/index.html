@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can eight models agree?</title>
+<meta name="description" content="Explore a virtual B300 experiment where every pair of cache models can agree yet all eight cannot. Inspect repeated launches, a three-call proof, and all 28 graphs.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="repeats.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#agreement">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Eight forecasts</a>
+<a href="#agreement">Try the clock range</a>
+<a href="#proof">Why three calls?</a>
+<a href="#history">Inspect 28 graphs</a>
+<a href="#predictions">All forecasts</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../writeback/">Write limits ↗</a>
+<a href="../origins/">Read paths ↗</a>
+<a href="../locality/">Read capacity ↗</a>
+<a href="../conflicts/">Cache conflicts ↗</a>
+<a href="../">Memory and history ↗</a>
+<a href="../sweep/">Cache preparation ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../../../../inversion/">Earlier supply law ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Repeated launches</div>
+
+<h1>Can eight models agree?</h1>
+<p>Each pair of virtual GPUs can tell the same story about twelve calls to <strong>FP16 addcmul</strong>. Yet no single sequence of times works for all eight. Just <strong>three calls</strong> expose the contradiction.</p>
+<div class="actions"><a class="primary" href="#agreement">Try the experiment</a><a href="#history">Inspect the cache</a><a href="#verify">Reproduce</a></div>
+</header>
+<div class="kpis">
+<a href="#agreement"><b>28 <i>of 28</i></b>Model pairs can agree<small>Each pair gets its own record</small></a>
+<a href="#proof"><b class="teal">12.53 <i>ns</i></b>Unexplained gap around a loop<small>Three delays cancel exactly</small></a>
+<a href="#history"><b class="blue">245 <i>ns</i></b>Largest forecast change<small>Compared with a fresh cache</small></a>
+</div>
+<p class="note"><b>Before measurement.</b> These are predictions. The first two numbers above assume 1,800–2,014 MHz and ±32 ns per reading. The third uses a fixed 2,032 MHz. None of the calculations uses a measured kernel time.</p>
+<section id="agreement">
+<h2>When does one record become possible?</h2>
+<p>Eight simulated machines use four cache replacement policies and two ways to count memory traffic. A machine may have one unknown delay that stays fixed across its calls. Let each reading use any frequency in the selected range and allow a small timing error. The frequency only converts cycles to time.</p>
+<p>Can all eight machines explain <em>the very same readings</em>? If they can, timing alone could leave every machine in contention. If they cannot, any actual record will rule out at least one machine under these assumptions.</p>
+<div class="card">
+<div class="presets" id="profiles">
+<button type="button" data-v="1800,2003,32">A pair disagrees</button>
+<button type="button" data-v="1800,2014,32">Three calls needed</button>
+<button type="button" data-v="1800,2015,32">One MHz more</button>
+<button type="button" data-v="1800,2121,32">Both programs agree</button>
+<button type="button" data-v="1800,2025,0">No error</button>
+</div>
+<div class="controls" id="clocks">
+<label for="low">Low clock · MHz<input id="low" type="number" min="1500" max="2600" step="1" value="1800"></label>
+<label for="high">High clock · MHz<input id="high" type="number" min="1500" max="3000" step="1" value="2014"></label>
+<label for="error">Error · ±ns<input id="error" type="number" min="0" max="1000" step="1" value="32"></label>
+</div>
+<p id="clockHelp" class="muted">Use whole MHz and ns. The minimum clock must be at most the maximum.</p>
+<div id="limits">
+<div id="compare" class="scroll"></div>
+<div class="plot scroll" id="edges"></div>
+<p class="muted">Each marker is the first frequency that allows agreement, given the low clock and error above. The dot is the current high clock. The calculation uses exact integer comparisons.</p>
+<h3>Pick any calls to FP16 addcmul</h3>
+<div class="presets" id="picks">
+<button type="button" data-list="1,2">First two</button>
+<button type="button" data-list="1,2,12">Calls 1, 2 and 12</button>
+<button type="button" data-list="all">All twelve</button>
+</div>
+<div class="choices" id="calls" role="group" aria-label="Calls to include"></div>
+<div class="summary" id="stats"></div>
+<div class="answer" role="status" id="result"></div>
+<details><summary>Check a common record or see the disagreement</summary>
+<div id="record"></div></details>
+</div>
+</div>
+</section>
+
+<section id="proof">
+<h2>Why do three calls suffice?</h2>
+<p>Consider three machines. A uses random replacement and charges an entire packet for a miss. B uses LRU and charges missing lines only. C uses tree PLRU and charges entire packets. Call their unknown delays <i>d</i><sub>A</sub>, <i>d</i><sub>B</sub> and <i>d</i><sub>C</sub>.</p>
+<p>For two predictions to describe the same reading, the earliest time allowed for one must be at most the latest time allowed for the other. Apply that comparison three times. The figures below track your clock and error settings, using all three calls regardless of the buttons above.</p>
+<div class="card">
+<div id="inequalities" class="scroll"></div>
+<div id="cancel" class="formula"></div>
+<p class="muted">Add the three differences of delays. Each appears once with a plus sign and once with a minus sign. The left side must be zero. All displayed times are rounded after the calculation.</p>
+</div>
+<p>The striking part is the converse. For these exact forecasts, <a href="ThreeCalls.lean">Lean verifies</a> that whenever these three constraints allow agreement, a common record exists for <b>all eight models on all twelve addcmul calls</b>. Any two calls are insufficient to refute agreement when every pair of models can separately agree.</p>
+<details><summary>Exact boundaries and units</summary>
+<p>Write <i>L</i> and <i>H</i> for the low and high clocks in MHz, and <i>E</i> for the error in ns. A forecast with a sum of <i>V</i> cycles over four mappings has unshifted time between 250<i>V</i>/<i>H</i> and 250<i>V</i>/<i>L</i> ns. After multiplying times by <i>LH</i>, set <code>a = 250L</code>, <code>b = 250H</code> and <code>e = 2ELH</code>.</p>
+<ul><li>All pairs of addcmul models can agree separately exactly when <code>199375a ≤ 178188b + 2e</code>.</li><li>One addcmul record fits them all exactly when <code>300692a ≤ 267269b + 3e</code>.</li></ul>
+<p>The certificates use nonnegative integers and scale to rational inputs. With L = 1,800 MHz and E = 32 ns the gap covers H = 2,004 through 2,014 MHz at integer steps. With E = 0 it moves to 2,015 through 2,025 MHz. In the joint 24-call test, one delay per machine must work across both programs. The joint test has a different boundary.</p>
+</details>
+</section>
+<section id="history">
+<h2>Does a sweep erase the previous call?</h2>
+<p>Start each graph with a read of <b>253 MiB</b> at addresses separate from the program. Then run the same kernel twelve times. Repeat this sequence 28 times, keeping the cache and replacement state. A line may survive the sweep and still be evicted before the program reads it again.</p>
+<div class="card">
+<div class="controls">
+<label class="stretch" for="kernel">Program<select id="kernel"><option value="1">FP16 addcmul · 11,777 blocks</option><option value="0">BF16 fmax · 16,192 blocks</option></select></label>
+<label class="stretch" for="rule">Replacement and charge<select id="rule"></select></label>
+<label for="seed">Mapping<select id="seed"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label>
+<label for="position">Call<select id="position"></select></label>
+</div>
+<div class="controls"><label for="graph" class="stretch">Graph · <span id="gno"></span><input type="range" value="13" min="1" max="28" step="1" id="graph"></label></div>
+<div class="summary" id="survive"></div>
+<div class="plot scroll" id="lines"></div>
+<div class="legend"><span><i style="background:#6bafff"></i>Input lines after the sweep</span><span><i style="background:#53d9ba"></i>Input hits on call 1</span><span><i style="background:#f5bc76"></i>Selected call time</span></div>
+<div class="answer" id="path"></div>
+<details><summary>All twelve calls on this graph</summary><div class="scroll" id="onetrail"></div></details>
+</div>
+<p>In this simulation both LRU and tree PLRU remove every old input line. Static RRIP retains some and random replacement retains many. With random replacement and partial charging, the first forecast changes by 245 ns on addcmul and 224 ns on fmax. Whole-packet charging hides much of this difference because a packet needs four hits to avoid a charge.</p>
+</section>
+
+<section id="predictions">
+<h2>Compare all sixteen forecasts</h2>
+<p>For each address mapping take the median at each position across graphs 8 to 28. Average the four cycle counts and convert at 2,032 MHz. The fresh-cache forecasts remain unchanged. The selectors below switch between forecast sets and show the effect of history in ns.</p>
+<div class="card">
+<div class="controls">
+<label for="tablemode" class="stretch">Show<select id="tablemode"><option value="repeated">After repeated sweeps · µs</option><option value="fresh">Fresh cache · µs</option><option value="delta">Repeated minus fresh · ns</option></select></label>
+</div>
+<div id="forecasts"></div>
+<p class="muted">Each row uses one rule across both programs. Whole charges a 512-byte packet if any of its four 128-byte lines misses. Partial charges only the missing lines.</p>
+</div>
+<details><summary>What the sweep assumes</summary>
+<p>Each graph begins with 518,144 packets read in order by alternating halves of the chip, with two home lines per half and two additional copies on the requesting side. The simulation retains all relevant tags, replacement metadata and random counters. Different programs and mappings start from independent states. Preparation and gaps carry no measured timing into predictions.</p>
+<p>Across 64 combinations, 16 tree PLRU runs each reached a period of 16 graphs. Two implementations independently checked equality of the relevant states before reusing results. Expanding 1,616 simulated graphs gives 1,792 graph positions and 21,504 calls. Removing the first seven graphs per combination leaves 16,128 scored calls.</p>
+</details>
+</section>
+<section id="verify">
+<h2>Reproduce the result</h2>
+<p><a href="repeats.zip" download><b>Download the CPU package ↓</b></a> · <a href="README.md">Run guide</a> · <a href="Replay.md">Protocol</a> · <a href="ThreeCalls.lean">Three-call proof</a></p>
+<p><a href="pre.json">Fresh forecasts</a> · <a href="repeated.json">Graph histories</a> · <a href="noise.json">Error bounds</a> · <a href="ratio.json">Clock limits</a> · <a href="pairs.json">Pairwise tests</a></p>
+<p>Extract the package and run <code>python3 -BSu verify.py</code> with Python 3.11+ and Node.js 22+. Use <code>--cross --fresh --compile</code> for an independent check of the interval calculations, all eight Lean modules and the WebAssembly build. Use <code>--run both --workers 2</code> for both schedules of the full simulation.</p>
+<p>The Lean proofs establish the timing criteria given the tabulated predictions. Separate replays check the simulator. Whether the B300 follows these clock, addressing and replacement assumptions remains an open question.</p>
+<details><summary>SHA-256 of repeats.zip</summary><code class="hash">d3c34b86e220f6aa5338b6b22d42f7e736e1da2fcb59003b9c069be27919d2b6</code></details>
+<p><a href="../">← Memory and history</a></p>
+</section>
+</main>
+</div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/repeats/"></script>
+</body></html>
