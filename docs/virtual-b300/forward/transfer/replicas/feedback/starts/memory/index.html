@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · What survives between launches?</title>
+<meta name="description" content="Try 23 memory preparations on an archived B300 kernel, test the 15-state result, and inspect twelve-launch forecasts under four cache policies.">
+<link rel="icon" href="../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../replicas.css">
+<link rel="stylesheet" href="../starts.css">
+<link rel="stylesheet" href="memory.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#difference">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../"><img src="../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Launch history</a>
+<a href="#difference">Two preparations</a>
+<a href="#states">Try a subset</a>
+<a href="#proof">Why fifteen?</a>
+<a href="#survey">All 791 inputs</a>
+<a href="#forecast">Predict 12 calls</a>
+<a href="#identify">Clock threshold</a>
+<a href="#mechanism">Replacement rules</a>
+<a href="#verify">Data and proofs</a>
+<div class="aside">
+<a href="../">Three consecutive calls ↗</a>
+<a href="../../">Repeated launches ↗</a>
+<a href="../../../">The L2 boundary ↗</a>
+<a href="../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Launch history</div>
+<h1>What survives between launches?</h1>
+<p>Before the same MoE sum, sweep the same 32 MiB twice or sweep 320 MiB once. Both histories can explain the <strong>same first cycle count</strong>. On the second call the allowed counts no longer overlap. A simulator needs to remember which history led here.</p>
+<div class="actions"><a href="#states" class="primary">Try the 23 preparations</a><a href="#forecast">Compare cache rules</a><a href="states.zip" download>Proofs and data ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#proof"><b>15 <i>states</i></b>Minimum at 2,032 MHz<small>One MoE input · 23 preparations</small></a>
+<a href="#difference"><b class="teal">3 <i>states</i></b>Minimum with variable clocks<small>1,800–2,400 MHz per launch</small></a>
+<a href="#survey"><b class="blue">198,109</b>Complete timing triples<small>791 inputs · 44 operators · one B300</small></a>
+</div>
+<p class="note"><b>What this counts.</b> These are the fewest states of a deterministic timing model compatible with the chosen windows. The numbers depend on the clock assumptions. They do not count physical cache states or prove an implementation of the GPU.</p>
+<p id="status" role="status" class="muted">Loading the checked cases…</p>
+
+<section id="difference">
+<h2>The second call tells the histories apart</h2>
+<p>One B300 ran vLLM’s MoE sum on 2,256 rows. The input tensors and launch geometry stayed the same. The two preparations used different memory access patterns. Each bar below covers every recorded duration, converted to cycles with an independent clock between 1,800 and 2,400 MHz and the selected extra allowance.</p>
+<div class="card">
+<div class="controls">
+<label for="allowance" class="stretch">Extra time on each side of the measured range
+<input type="range" min="0" max="128" step="1" value="32" id="allowance"></label>
+<output for="allowance" id="readMargin">±32 ns</output>
+<button data-ns="32">32 ns</button><button data-ns="63">63 ns</button><button data-ns="64">64 ns</button>
+</div>
+<div id="pairPlot" class="graphbox"></div>
+<div id="gaps" class="summary" aria-live="polite"></div>
+<details><summary>Measured ranges behind the bars</summary>
+<div class="scroll"><table>
+<thead><tr><th>Preparation</th><th>First · µs</th><th>Second · µs</th><th>Third · µs</th></tr></thead>
+<tbody>
+<tr><th>Same 32 MiB twice</th><td>15.072–16.288</td><td>10.656–11.072</td><td>9.216–9.888</td></tr>
+<tr><th>320 MiB once</th><td>16.800–17.984</td><td>14.912–15.968</td><td>9.888–10.400</td></tr>
+</tbody></table></div></details>
+</div>
+<p>At ±32 ns, the second call after the smaller sweep takes at most <b>26,649.6 cycles</b>. After the larger sweep it takes at least <b>26,784 cycles</b>. The 134.4-cycle gap forces different initial states. A third history, with no intervening work, already differs on the first call. At ±32 ns these three histories force three initial states. At ±64 ns the two second-call intervals just touch.</p>
+<p class="note">These are archived activity durations. We join the final call of one graph to the two initial calls of the next graph on the same tensors. A synchronization separates the graphs. Gaps may change the hardware state even though the durations exclude host time. See <a href="../#method">how the data were collected</a>.</p>
+</section>
+<section id="states">
+<h2>How many states does a selection force?</h2>
+<p>Choose which preparation histories count as evidence. After each preparation, the same deterministic rule must run three times. Each state predicts one cycle count and one successor. The model can start each history in any state. The selected clock range only changes the conversion between cycles and time.</p>
+<div class="card">
+<div class="controls">
+<label for="clock" class="stretch">Clock assumption<select id="clock"><option value="fixed">Fixed at 2,032 MHz</option><option value="wide">Independent 1,800–2,400 MHz</option></select></label>
+<button id="all">All 23</button><button id="ten">Smallest fixed-clock test</button>
+<button id="nine">Nine of those ten</button><button id="three">Three histories</button>
+</div>
+<div class="summary" id="minima" role="status"></div>
+<div class="caption" id="chooseHelp">Toggle a preparation to include or exclude all three of its measurements. We allow ±32 ns beyond the recorded extrema throughout this section.</div>
+<div id="options" role="group" aria-label="Select histories" aria-describedby="chooseHelp"></div>
+<p id="answer"></p>
+<details id="solution"><summary>Inspect a smallest transition table and its predicted paths</summary>
+<div id="paths"></div></details>
+</div>
+<p class="caption">Each sweep is half reads and half writes. Repeated sweeps touch the same region, adjacent sweeps touch disjoint regions, and overlapping sweeps share half. The two delay controls do no sweep. An interval can use any point between observed extremes. The three values need not have occurred in the same trial. The windows test feasibility. They carry no statistical confidence level.</p>
+</section>
+
+<section id="proof">
+<h2>Fourteen conflicts still require fifteen states</h2>
+<p>At 2,032 MHz, fourteen of the 69 observed positions are pairwise incompatible. Two positions conflict if their intervals are disjoint now or on a later call that both histories have in common. That argument alone requires fourteen states. The <b>same successor</b> rule forces one more.</p>
+<ol class="reason">
+<li>Suppose only fourteen states are available. Each is already occupied by one member of the conflict group. The first call after two adjacent 48 MiB sweeps fits only the state of the first call after a single 104 MiB sweep.</li>
+<li>Two identical transitions later, their third calls must occupy the same state. The third call after 320 MiB also fits only the third state of the 104 MiB history.</li>
+<li>Those third calls cannot share a state. The 320 MiB call takes at least 9.856 µs, while the adjacent 48 MiB call takes at most 9.824 µs, including the allowance. A fifteen-state table meets all the constraints.</li>
+</ol>
+<p><b>How small can the test be?</b> The ten highlighted preparations below are sufficient. Removing any one of ten disjoint groups from the full set leaves a fourteen-state explanation. A successful test must include at least one preparation from every group. Nine cannot do that.</p>
+<div class="card" id="groups"></div>
+<p class="caption">The groups give a necessary condition. Picking an arbitrary member of every group need not be sufficient. <a href="Ten.lean">Ten.lean</a> checks the particular selection and all ten deletion witnesses. <a href="Fifteen.lean">Fifteen.lean</a> checks both complete tables. The table costs use endpoints chosen from measured windows. They certify existence only. They never enter the simulator.</p>
+</section>
+<section id="survey">
+<h2>How often is history visible?</h2>
+<p>The full archive contains 15,300 combinations of preparation and input. For 528 inputs we have 23 preparations, and for 263 we have 12. One further attention input dispatched two kernels and is excluded. We solved each single-kernel input separately with two independent searches.</p>
+<div class="card">
+<div class="controls">
+<label class="stretch" for="caseType">Timing windows<select id="caseType"><option value="1">Full range · 1,800–2,400 MHz</option><option value="0">Full range · 2,032 MHz</option><option value="3">Median · 1,800–2,400 MHz</option><option value="2">Median · 2,032 MHz</option></select></label>
+<label for="searchOp" class="stretch">Operator or rows<input type="search" placeholder="e.g. MoE or 2256" id="searchOp"></label>
+</div>
+<div id="surveyBars"></div>
+<p class="caption" id="found" role="status"></p>
+<div class="scroll" id="alltable"></div>
+</div>
+<p>With the widest full ranges, <b>566</b> inputs admit one state, <b>217</b> need two, and <b>eight</b> need three. Just one input needs more initial states when we include its future calls. It is the MoE sum above. With a fixed clock the same comparison changes the initial count for nineteen inputs.</p>
+<p class="caption">An arrow shows how a count changes when we include later calls. The joint count uses one machine across all three calls. The other columns minimize each position separately, allowing any number of extra states at other positions. For example, at 2,032 MHz the MoE sum requires at least eight initial states, six on call two and two on call three. Adding those numbers would count some states twice. Use <a href="Joint.md">the exact assumptions</a> to interpret each column.</p>
+</section>
+
+<section id="forecast">
+<h2>Eight predictions for the next experiment</h2>
+<p>The earlier simulator predicts no change between calls two and three on all 126 cases in the <a href="../#accuracy">seven-operator replay</a>. To ask whether replacement can sustain a longer change, keep capacity fixed and compare four rules for evicting old lines. Each rule has two ways to charge for a partially cached read.</p>
+<div class="card">
+<div class="controls">
+<label for="kernel" class="stretch">Twelve calls on unchanged data<select id="kernel"><option value="0">BF16 fmax · 16,192 blocks</option><option value="1">FP16 addcmul · 11,777 blocks</option></select></label>
+<label for="unit">Read miss<select id="unit"><option value="0">Whole packet · 512 B</option><option value="1">Missing tags · 128 B each</option></select></label>
+</div>
+<div id="curve" class="graphbox"></div>
+<div class="controls">
+<label for="position" class="stretch">Inspect a launch<input type="range" id="position" min="1" max="12" step="1" value="3"></label>
+<output id="readLaunch" for="position"></output>
+</div>
+<div id="predList"></div>
+<details><summary>Show all eight predictions for all twelve calls</summary><div id="predAll"></div></details>
+</div>
+<p><b>Look at the third call.</b> For fmax with whole-packet charging, LRU and static RRIP agree on 13.000 and 12.579 µs for calls one and two. Their third predictions separate to 12.577 and 12.272 µs. All predictions use 2,032 MHz and zero overhead. The ranges in the table show the minimum and maximum across four fixed seeds. We average cycles before rounding.</p>
+<p class="note"><b>Awaiting device validation.</b> These secondary predictions assume no target tags remain after 518,144 disjoint 512-byte packets. The hardware may retain some. The <a href="../Fresh.md">original experiment</a> and its primary forecasts stay unchanged. The simulator reads instruction sequences and launch geometry. No kernel-specific timing coefficient enters it.</p>
+</section>
+<section id="identify">
+<h2>Which measurements could separate the rules?</h2>
+<p>Suppose the clock is fixed at 2,032 MHz. Allow ±32 ns per measurement. The eight models make 28 pairs. Every pair is separable with only <b>two timing observations</b> if there is no unknown overhead. Keep running all twelve calls in sequence. Only the readings used for the comparison change.</p>
+<div class="scroll"><table><thead><tr><th>Overhead assumption</th><th>Readings to inspect</th><th>Pairs separated</th></tr></thead>
+<tbody>
+<tr><th>Zero</th><td>fmax 2 and 3</td><td>28 / 28</td></tr>
+<tr><th>One unknown constant per operator</th><td>fmax 1, 2 and 3</td><td>27 / 28</td></tr>
+<tr><th>One constant shared across operators</th><td>fmax 2 and addcmul 12</td><td>27 / 28</td></tr>
+</tbody></table></div>
+<p>Each candidate may use its own nonnegative constant in this sensitivity test. With that freedom, even all 24 readings can leave LRU and tree pseudo-LRU tied under whole-packet charging. <a href="Selection.lean">Lean checks the selections</a> and the limits of using fewer observations.</p>
+<h3>What if the clock changes?</h3>
+<p>Give each model one constant shared across both operators. Let each launch choose its clock anywhere in the same band. Remove all measurement noise. Can <b>one exact set of 24 readings</b> satisfy all eight models at once?</p>
+<div class="card">
+<div class="controls">
+<label class="stretch" for="freq">Highest allowed clock · minimum 1,800 MHz<input type="range" id="freq" min="1800" max="2400" step="1" value="2400"></label>
+<output id="freqValue" for="freq"></output>
+<button data-f="2151">2,151 MHz</button><button data-f="2152">2,152 MHz</button>
+</div>
+<div id="intersection" aria-live="polite"></div>
+<details><summary>Show the construction and the required offsets at the threshold</summary>
+<div id="joint"></div></details>
+</div>
+<p>Using addcmul call 1 and fmax call 12 cancels the constants. For random replacement with partial charging and tree pseudo-LRU with whole charging to agree, the clock ratio has to reach <b>25,605 / 21,421 ≈ 1.19532</b>. At equality, an explicit vector works for all eight models. <a href="Threshold.lean">Lean checks the lower bound and that vector.</a></p>
+<p class="caption">This proves that timing alone can be ambiguous. A particular experiment could still rule out every candidate. Real clock changes can affect the execution itself. A clock sample outside a launch does not certify its frequency.</p>
+</section>
+
+<section id="mechanism">
+<h2>What changes inside the model?</h2>
+<p>Each of two partitions contains 32,384 sets with sixteen 128-byte ways. The total is 132,644,864 bytes, the capacity reported by this device. The partitioning, mapping and associativity are hypotheses. Each seed supplies one set mapping for both kernels. A remote read also places a copy in the issuing partition. Only the original home tags determine whether to fetch from HBM.</p>
+<div class="scroll"><table><thead><tr><th>Rule</th><th>How the model picks a victim</th></tr></thead><tbody>
+<tr><th>LRU</th><td>Evict the least recently used way in the set.</td></tr>
+<tr><th>Tree pseudo-LRU</th><td>Follow a binary tree of direction bits. Each touch points the path away from the touched way.</td></tr>
+<tr><th>Static RRIP</th><td>Insert at 2, reset hits to 0, and age all ways until one reaches 3. Evict the first eligible way.</td></tr>
+<tr><th>Pseudo-random</th><td>Draw a victim from a repeatable stream on every miss.</td></tr>
+</tbody></table></div>
+<p>All candidates use the same instruction paths, issue rules, load credits and service rates. The two scheduling implementations agree on 768 simulated calls. A separate C++ program replays the tag decisions and checks the traffic. Those checks verify the calculation. The actual B300 replacement rule remains open.</p>
+<p class="caption">The alternative policies draw on <a href="https://jaleels.org/ajaleel/publications/isca2010-rrip.pdf">the original RRIP paper</a>. <a href="https://arxiv.org/pdf/2612.19167#page=10">Measurements of related Blackwell hardware</a> motivate testing split caches. Neither source specifies the B300 address mapping used here.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the results</h2>
+<p>Each archive runs offline with the Python standard library. Extract each into a separate folder. Start with <code>python3 -BSu verify.py</code>. The proof kits also support <code>--fresh</code> with Lean 4.37.1. Replaying the two simulators requires Node.js 22 and a C++17 compiler. No hardware account is needed.</p>
+<div class="scroll"><table><thead><tr><th>Download</th><th>What it checks</th><th>Optional flags</th></tr></thead><tbody>
+<tr><th><a href="states.zip" download>State proofs and observations ↓</a></th><td>15,300 preparations, 791 inputs, four scenarios</td><td><code>--rerun --fresh</code></td></tr>
+<tr><th><a href="pre.zip" download>Sealed forecasts ↓</a></th><td>Two kernels, eight predictions, four seeds</td><td><code>--run both --workers 2</code></td></tr>
+<tr><th><a href="clocks.zip" download>Clock and selection proofs ↓</a></th><td>Pairwise ambiguity and a common vector for all eight</td><td><code>--fresh</code></td></tr>
+</tbody></table></div>
+<p><a href="Joint.md">State experiment</a> · <a href="Replacement.md">Forecast assumptions</a> · <a href="ratio.json">Clock witnesses</a> · <a href="pre.json">Forecast values</a> · <a href="solve.mjs">Browser solver</a></p>
+<details><summary>SHA-256 checksums</summary>
+<p>states.zip<br><code class="hash">2b9c6799c7bb9b5f5f7c3b412578b9d5beaaaba26cca67f902903dff1d565cad</code></p>
+<p>pre.zip<br><code class="hash">cd4cd073b7c5efb34e4bc9de0e85a6e72daaf62f2014cad3c645e000da5fec52</code></p>
+<p>clocks.zip<br><code class="hash">ef5c1a7f8a732ac6da915b58bd4415e7c7b7189d3d9ae225a71c212b3e859f42</code></p>
+</details>
+<p class="caption">The proof inputs are the exported time windows and the computed cycle totals. The instruments, compiled dispatches and conversion from raw logs are outside Lean. Python reproduces the extraction and regenerates the numerical proof files. The complete 791-input survey also relies on the checked finite searches.</p>
+<p><a href="../">← Three launches on one B300</a></p>
+</section>
+</main>
+</div>
+  <script defer src="../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/"></script>
+</body></html>
