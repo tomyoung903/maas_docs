@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · The smallest sets that rule out 3%</title>
+<meta name="description" content="Explore every minimal failure of a timing model on 105 large BF16 inputs. Two B300s, six frozen schedules and a complete Lean proof for the experiment.">
+<link rel="icon" href="../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="triples.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../"><img src="../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Nine timings</a>
+<a href="#run">Test a subset</a>
+<a href="#atlas">Every minimal failure</a>
+<a href="#shapes">Why size matters</a>
+<a href="#evidence">What the data force</a>
+<a href="#complete">Proof of completeness</a>
+<a href="#slots">21 or 22 reads?</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../../../">Virtual B300 ↗</a>
+<a href="../limits/">Small-grid limits ↗</a>
+<a href="../stamps/">Timestamp evidence ↗</a>
+<a href="../">Instruction models ↗</a>
+<a href="../../">Blind test 2 ↗</a>
+<a href="../../../benchmarks/">Benchmark dashboard ↗</a>
+<a href="../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Large grids</div>
+<h1>Nine timings that rule out 3%</h1>
+<p>Run <code>sign</code>, <code>mse</code> and <code>lerp_tensor</code> at three grid sizes each. On either B300, those nine timings rule out a whole family of explanations for the simulator’s error. Remove <strong>any one timing</strong> and the remaining eight can pass.</p>
+<div class="actions"><a href="#run" class="primary">Remove a timing</a><a href="#atlas">Browse all failures</a><a href="triples.zip" download>Code and proofs ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#complete"><b>9 <i>of</i> 105</b>Smallest set that fails<small>Any eight can pass</small></a>
+<a href="#atlas"><b>54 <i>sets</i></b>Fail on both B300s<small>80 on A and 55 on B</small></a>
+<a href="#evidence"><b>4.35 <i>%</i></b>Best possible worst error on A<small>4.43% on B, rounded</small></a>
+</div>
+<p class="note"><b>What this tests.</b> Allow each operator its own fixed cost and cost per block. Allow any additional grid cost shared by the board and any one positive clock speed. For each input, choose any value between six model forecasts and any duration within the measured range. These allowances help us rule out explanations. They never change a forecast.</p>
+<p id="status" class="muted" role="status">Checking the two boards and all 120 combinations…</p>
+<noscript><p>JavaScript runs the interactive checks. The <a href="README.md">technical guide</a> gives the results and proof.</p></noscript>
+<section id="run">
+<h2>Can one clock explain the selected timings?</h2>
+<p>Each row in the selector represents one operator. Each checked box includes the full range of 21 timings for that grid. The model can always explain one or two grid sizes of an operator by adjusting its fixed cost and cost per block. A third size tests whether the timing still follows that line.</p>
+<div class="panel experiment">
+<div class="toolbar">
+<div class="toggle" role="group" aria-label="B300 board">
+<button id="cardA" aria-pressed="true">Board A</button>
+<button id="cardB" aria-pressed="false">Board B</button>
+</div>
+<div class="quick">
+<button id="defaultSet">Original nine</button>
+<button id="drop">Remove one</button>
+<button id="everything">All 105</button>
+<button id="clear">Clear</button>
+</div>
+</div>
+<div class="headline" id="verdict" role="status"></div>
+<div id="selection"></div>
+<details id="editAll"><summary>Choose from all 35 operators</summary>
+<div class="toolbar"><label for="find">Filter by operator</label><input id="find" type="search" autocomplete="off" placeholder="e.g. exp"></div>
+<div id="fullGrid"></div>
+</details>
+<div id="clock" class="clock">
+<div class="sliders">
+<div><label for="q">Length of one model tick <output id="qValue" for="q"></output></label><input type="range" id="q" min="1" max="850" value="492" step="1"></div>
+<div><label for="eps">Allowed relative error <output id="eValue" for="eps"></output></label><input type="range" id="eps" min="0" max="1200" step="1" value="300"></div>
+</div>
+<div class="quick">
+<button id="nominal">2,032 MHz · 3%</button><button id="best">Best shared clock</button><button id="fixed">Limit at 2,032 MHz</button>
+</div>
+<p id="scaleNote" class="muted">Both limit buttons select all 105 inputs on this board.</p>
+<div id="bars"></div>
+<p id="current" role="status"></p><p id="rates"></p>
+</div>
+</div>
+<p>Each bar is the range of the <a href="#shapes">shared grid cost that survives subtraction</a> for one operator. Its units are nanoseconds. The selected clock works exactly when all bars overlap. Large selections show the two tightest constraints first.</p>
+</section>
+<section id="atlas">
+<h2>Every minimal failure at 3%</h2>
+<p>Choose a one-input operator and a two-input operator in the matrix. Every cell adds the same three-input operator, <code>lerp_tensor</code>. Each of the three operators runs at all three grid sizes. The letters show which boards rule out 3% <strong>even with a free clock</strong>. A dot means the nine timings are compatible on both boards.</p>
+<div class="toolbar matrixTools">
+<label for="filter">Show combinations</label>
+<select id="filter"><option value="all">All 120</option><option value="AB">Both boards · 54</option><option value="A">A only · 26</option><option value="B">B only · 1</option><option value="none">Neither · 39</option></select>
+<button id="onlyB">Find the B-only case</button>
+</div>
+<div id="pairChoice" class="note" aria-live="polite"></div>
+<div class="scroller"><table class="matrix" id="matrix"><caption>Choose any cell to load its nine timings</caption><thead id="heads"></thead><tbody id="cells"></tbody></table></div>
+<p class="muted">The complete search includes 6,545 unordered triples of distinct operators per board. Every rejection needs exactly one operator of each input count, leaving just 30 × 4 × 1 combinations to display.</p>
+</section>
+<section id="shapes">
+<h2>Measure the increase in cost per block</h2>
+<p>The largest grids contain 8,192, 16,384 and 32,768 blocks. Each block processes 1,024 BF16 values. A fixed overhead cancels when we subtract the timing of a smaller grid from that of a larger grid. To compare cost per extra block, account for the second interval being twice as wide.</p>
+<div class="formula"><b>C = 2 × T<sub>8,192</sub> − 3 × T<sub>16,384</sub> + T<sub>32,768</sub></b><small>Divide C by 16,384 to get the change in time per additional block.</small></div>
+<p>An operator’s fixed cost and constant cost per block both cancel. A shared grid cost contributes the same value to C for every operator. That’s the quantity the bars test.</p>
+<div class="toolbar"><label for="inspect">Operator</label><select id="inspect"></select><span id="insBoard"></span></div>
+<div class="scroller"><table class="readings">
+<thead><tr><th>Blocks</th><th>Six model clocks · ticks</th><th>Measured range · ns</th><th>Median · ns</th></tr></thead>
+<tbody id="readingRows"></tbody></table></div>
+<div class="note" id="readingGap"></div>
+<p>At 2,032 MHz the model understates C for <strong>all 30 one-input operators</strong>. It overstates C for <strong>all four two-input operators</strong>. These are separate tests of each board, using the most favorable ends of both ranges. The three-input operator has overlapping ranges. This difference in C tells us why one shared adjustment fails.</p>
+</section>
+<section id="evidence">
+<h2>What the data force</h2>
+<p>Each entry is the smallest possible worst error across the 105 inputs, with the timing allowances above. The percentages use exact simulated ticks before rounding and are displayed to five decimal places.</p>
+<div class="scroller"><table class="readings">
+<thead><tr><th>Clock rule</th><th>Board A</th><th>Board B</th><th>Minimum inputs to reject 3%</th></tr></thead>
+<tbody><tr><td>Fixed at 2,032 MHz</td><td>7.81937%</td><td>8.03040%</td><td>6</td></tr><tr><td>Any one positive rate</td><td>4.34942%</td><td>4.43398%</td><td>9</td></tr></tbody></table></div>
+<p>The worst cases use <code>mse</code> and <code>lerp_tensor</code> with <code>sign</code> on A or <code>exp</code> on B. At the fixed rate, the two operators other than <code>lerp_tensor</code> suffice. The <a href="../limits/">small-grid experiment</a> uses a different timing model and a different error target.</p>
+<h3>Which distinction is necessary?</h3>
+<p>As a separate stress test, let every operator choose a clock between 1,500 and 2,400 MHz, inclusive. This is a hypothetical range. At 3%, no one-input operator can share a grid cost with any two-input operator. That rules out every one of their 120 pairings on each board.</p>
+<p>With two cost functions the classification is exact. <strong>All one-input operators must share one label and all two-input operators the other.</strong> The single three-input operator can go with either. Under the allowed freedom this distinction is enough, even at 2,032 MHz. A proof of compatibility does not tell us how the chip implements the difference.</p>
+</section>
+<section id="complete">
+<h2>How do we know the list is complete?</h2>
+<p>At any fixed clock, each complete operator gives a lower and upper bound on the same grid contribution. Both edges move linearly when the tick duration changes. A shared grid contribution exists precisely when every lower bound is at most every upper bound.</p>
+<ol class="steps">
+<li><b>Drop incomplete operators.</b> Their one or two observations can always be matched by a line once the grid cost and clock are fixed.</li>
+<li><b>Find the tightest lower bound on the tick duration.</b> If a pair of edges imposes a positive minimum, choose the greatest such minimum. Those two edges meet there, fixing the grid contribution.</li>
+<li><b>Check a third operator.</b> If the two limiting operators can fit with each possible third operator, every remaining interval contains that meeting point. If no positive lower bound is required, a sufficiently small positive tick works whenever every pair fits.</li>
+</ol>
+<p>This proves a failing set always contains a failing group of at most three operators. In this archive, any group missing a complete operator from one of the three input counts can meet 3%. Lean checks the remaining 120 groups per board. A subset passes exactly when it contains none of the failing groups.</p>
+<p class="note"><b>Scope of completeness.</b> This covers every subset of these 105 timings under the stated model. Different programs, more grid sizes, a new timing law or another measurement protocol require their own tests. It does not establish that the hardware axioms are complete.</p>
+</section>
+<section id="slots">
+<h2>Does one more read position matter?</h2>
+<p>The original simulator reserves 16 sectors of 32 bytes for a 512-byte load. An allowance of 347 sectors per SM holds 21 whole requests. Eleven sectors remain unused. Giving every SM 352 sectors permits 22. A <a href="Throughput.lean">separate throughput theorem</a> proves why 22 matters for an ideal supply of independent requests. What happens with dependencies and real programs?</p>
+<div class="scroller"><table class="readings"><thead><tr><th>Rule</th><th>What changes</th><th>MAE A · ns</th><th>MAE B · ns</th><th>Changed on blind test 2</th></tr></thead><tbody id="policies"></tbody></table></div>
+<p>On the earlier 560 inputs, increasing capacity from 21 to 22 moves 142 predictions closer and 153 farther away after rounding. All six rules finish before the fastest recorded launch on both boards. That makes the change in mean absolute error identical on both boards, even if we pick any retained launch for each input.</p>
+<div class="formula"><b>Whole − D = 1,551 / 560 ≈ +2.77 ns</b><small>Mean absolute error increases slightly. The original error is about 1,950 ns.</small></div>
+<p>First, Last and Even give 93 of 148 simulated SMs a 22nd position. Their locations differ. On the 1,134 inputs of <a href="../../">blind test 2</a>, Whole changes 672 predictions in ticks and 651 after rounding to ns. That comparison has no measured timings here.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the result</h2>
+<p>Download <a href="triples.zip" download>the CPU-only archive</a> and extract it. The <a href="README.md">guide</a> explains the timing model, exact fractions, proof dependencies and optional C++ replays.</p>
+<pre><code>python3 -BSu run.py
+python3 -BSu run.py --node
+python3 -BSu run.py --fresh
+python3 -BSu run.py --replay smoke</code></pre>
+<div class="proofLinks"><div><h3>Inspect the data</h3>
+<p><a href="triples.json">Three grids</a> · <a href="bends.json">Exact limits</a> · <a href="ranges.mjs">Calculator</a></p>
+<p><a href="hardware.json">Earlier scores</a> · <a href="differences.json">Prediction changes</a></p>
+<p><a href="Record.lean">Retained readings</a> · <a href="Report.lean">Total error change</a></p></div>
+<div><h3>Follow the proof</h3>
+<p><a href="ThreeSizes.lean">Interval calculation</a> · <a href="Eight.lean">Why nine?</a></p>
+<p><a href="SharpA.lean">Board A</a> · <a href="SharpB.lean">Board B</a> · <a href="Classification.lean">One bit</a></p>
+<p><a href="Strips.lean">Why three operators?</a> · <a href="Catalogue.lean">All subsets</a> · <a href="Census.lean">Counts</a></p></div></div>
+<p class="muted">Lean checks the duration and timing intervals, the inequalities and the complete catalogue. The instrument, compiled program extraction and simulator runs remain outside the proof. The simulator does not receive an operator name or a timing residual.</p>
+<details><summary>Archive SHA-256</summary><code class="hash">0c7833596484337b4d0ffd0c0a3a2790ca1e87fcc8a1d01f95c00e2e9356078f</code></details>
+</section>
+</main>
+</div>
+  <script defer src="../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/triples/"></script>
+</body>
+</html>
