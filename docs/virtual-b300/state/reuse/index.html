@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Repeated reads in LayerNorm</title>
+<meta name="description" content="Run a WebAssembly model of LayerNorm, compare 276 B300 measurements and inspect a Lean proof of the error forced by assuming every working set that fits stays warm.">
+<link rel="icon" href="../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../benchmarks/bench.css">
+<link rel="stylesheet" href="reuse.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#compare">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../"><img src="../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Repeated reads</a>
+<a href="#compare">Change the workload</a>
+<a href="#traffic">Count the bytes</a>
+<a href="#run">Run the simulator</a>
+<a href="#scores">Compare the rules</a>
+<a href="#bound">Test the cache rule</a>
+<a href="#proof">Why the limit is exact</a>
+<a href="#verify">Reproduce the results</a>
+<div class="aside">
+<a href="../../">Virtual B300 ↗</a>
+<a href="../">Cache history ↗</a>
+<a href="../../transport/">Memory timing ↗</a>
+<a href="../../ordering/">Warp scheduling ↗</a>
+<a href="../../benchmarks/">Held-out operators ↗</a>
+<a href="../../forward/">Blind test 2 ↗</a>
+<a href="../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; PyTorch LayerNorm</div>
+<h1>When does a repeated read cost another trip to memory?</h1>
+<p>On the largest input, the old model charged <strong class="orange">495.45 MB</strong> of read requests to HBM. Just <strong class="teal">49.56 MB</strong> were distinct. Tracking which sectors were already present or on the way removed most of the timing error. A smaller input exposes a second problem. The B300 slowed down even when everything fit in the simulated cache.</p>
+<div class="actions"><a class="primary" href="#run">Run locally</a><a href="#bound">Inspect the counterexample</a><a href="reuse.zip" download>Get the offline study ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#compare"><b>276 <i>comparisons</i></b>12 row counts × 23 histories<small>3,588 timed calls · one B300</small></a>
+<a href="#scores"><b class="teal">1.775 <i>µs</i></b>Mean absolute error in the change<small>13.693 µs with the old rule</small></a>
+<a href="#bound"><b class="orange">15.22<i>%</i></b>Worst error if all histories that fit share a time<small>126.5 MiB · observed ranges</small></a>
+</div>
+<p id="status" class="muted" role="status">Checking the recorded trials and timing arithmetic…</p>
+<noscript><p>Enable JavaScript for the interactive experiments or <a href="reuse.csv">download the comparisons</a>.</p></noscript>
+<section id="compare">
+<h2>What changed after a scratch sweep?</h2>
+<p>Two calls to LayerNorm prime the cache. A separate kernel reads and writes disjoint scratch arrays. Then we time LayerNorm again on the original data. Each row has 4,096 features. The sweep size includes both arrays.</p>
+<div class="card">
+<div class="controls">
+<label for="size">Rows<select id="size"></select></label>
+<label class="grow" for="condition">Before the timed call<select id="condition"></select></label>
+<label for="rule">Sector policy<select id="rule"></select></label>
+<label for="scale">Plot<select id="scale"><option value="ns">Duration</option><option value="change">Change</option></select></label>
+</div>
+<div class="controls examples"><span>Try</span><button id="large">Largest input</button><button id="miss">Unexpected slowdown</button><button id="shared">Half overlap</button><button id="share">Copy link</button></div>
+<div id="summary" class="compare"></div>
+<div class="legend">
+<span><i class="teal"></i> B300 median and range</span>
+<span><i class="blue"></i> <span id="method">Sector replay</span></span>
+<label class="check"><input type="checkbox" id="old" checked><span><i class="orange"></i> Original all-or-nothing rule</span></label>
+</div>
+<div class="graph" id="plot"></div>
+<div class="points" id="points" aria-label="Select a plotted history"></div>
+<p class="muted" id="caption"></p>
+<div id="annotation" class="eq"></div>
+<details><summary>All 13 retained rounds and all 23 histories</summary>
+<p class="muted">Each round visits the histories in shuffled order. The recorded interval is the minimum through the maximum. The line shows the difference between medians in change mode. Paired changes compare each round with its own reference first.</p>
+<div id="rounds"></div>
+<div class="scroll"><table><thead><tr><th>History</th><th>Median, µs</th><th>Range, µs</th><th>Change, µs</th><th>Paired, µs</th><th>Model, µs</th><th>Old rule, µs</th></tr></thead><tbody id="samples"></tbody></table></div>
+</details>
+</div>
+</section>
+<section id="traffic">
+<h2>What did the model charge to HBM?</h2>
+<p>For every row, the kernel loads the input twice. Each warp also reads scale and bias in small pieces. A lane needs only two bytes for a parameter, but a warp request still touches eight 32-byte sectors. The old cold path charged every request. The new simulation attaches later reads to a pending fill or serves them from a valid sector.</p>
+<div class="card">
+<h3 id="trafficHeading">Bytes per call</h3>
+<div class="legend"><span><i class="blue"></i> Miss</span><span><i class="purple"></i> Pending fill</span><span><i class="teal"></i> Already ready</span></div>
+<div id="bytes"></div>
+<div class="stats" id="trafficStats"></div>
+<p class="muted" id="trafficNote"></p>
+</div>
+<div class="two">
+<div class="card"><h3>What Lean proves</h3>
+<p>When a call starts empty, each distinct input sector misses once under the stated recency and validity rules. A row’s two reads occur within one wave. Every wave reads every parameter sector. Even two adjacent waves together promote at most 615,936 different tags, below both tested capacities.</p>
+<p>For <i>n</i> rows the requests total <code>81,920 × n</code> read bytes. A cold call charges <code>8,192 × n + 16,384</code> read bytes. The model also charges <code>8,256 × n</code> store bytes whether warm or cold.</p>
+<a href="LayerTraffic.lean">Read the traffic proof ↗</a></div>
+<div class="card"><h3>What we checked separately</h3>
+<p>Compiled Lean and C++ replayed the projected address program at every size with two synthetic layouts. A separate encoder generated the same normalized sectors. We assumed fixed paths, disjoint aligned buffers and no status exceptions.</p>
+<p>These counters describe a simulation. The device data contain elapsed times. They cannot identify B300 cache hits, physical channel routing or write traffic by themselves.</p>
+<a href="streams.json">Inspect the stream hashes ↗</a></div>
+</div>
+</section>
+<section id="run">
+<h2>Run the instruction simulator</h2>
+<p>Choose any whole row count from 1 to 6,048. A local worker expands the same three warp paths and executes the scheduler and memory queues. Only the twelve recorded sizes have hardware comparisons. Other sizes assume the same compiled program and launch configuration.</p>
+<div class="card">
+<form class="controls" id="form">
+<label for="rows">Rows<input type="number" id="rows" min="1" max="6048" step="1" required value="560"></label>
+<label for="sweep">Single sweep, MiB<input type="number" id="sweep" min="0" max="320" step="0.25" required value="104"></label>
+<label for="liveRule">Policy<select id="liveRule"></select></label>
+<button type="submit" class="primary" id="launch">Run simulation</button>
+<button type="button" id="cancel" disabled>Cancel</button>
+</form>
+<div class="controls examples"><span>Examples</span><button id="smallTest">560 rows · 104 MiB</button><button id="partial">2,369 rows · 48 MiB</button><button id="adopt">Use chart footprint</button></div>
+<p class="muted" id="liveNote">The worker receives instructions, a row count, a policy and the distinct scratch footprint. The page compares its result with the saved forecasts afterward.</p>
+<progress id="progress" value="0" max="4" hidden></progress>
+<div id="runState" role="status"></div>
+<div id="live"></div>
+<details><summary>What happens when I press Run?</summary>
+<p>A WebAssembly module runs on your CPU. It has no host imports. The worker simulates two primes, then restores that exact state for the reference and the scratch experiment. When only the sweep changes, it reuses the prime state. A sweep inserts distinct fresh tags in last-use order. Its own duration is excluded.</p>
+<p>Each warp issues in order with barrier waits, issue slots and register dependencies. Each SM can advance locally until its next global memory operation. The worker merges those operations in clock order with deterministic tie breaking. At a wave boundary all requests drain. Large inputs can take tens of seconds.</p>
+<p><a href="worker.mjs">Worker</a> · <a href="layer.mjs">Address expansion</a> · <a href="replay.c">WebAssembly source</a> · <a href="replay.cpp">C++ reference</a></p>
+</details>
+</div>
+</section>
+<section id="scores">
+<h2>Did sector tracking improve the prediction?</h2>
+<p>We chose LayerNorm because it exposed a large error in a prior study. This is a retrospective diagnosis. We fixed the primary policy, R1A, before running the clocks and sealed all 96 sets of predictions before scoring. No measured kernel durations enter these clocks.</p>
+<div class="card">
+<div class="controls">
+<label for="subset">Evaluate on<select id="subset"></select></label>
+<label for="rank">Order by<select id="rank"><option value="given">Study order</option><option value="delta">Error in change</option><option value="mape">Error in duration</option><option value="within">Within 10%</option></select></label>
+<label class="check"><input type="checkbox" id="extra"> Show all prior rules</label>
+</div>
+<div class="stats" id="counts"></div>
+<div class="scroll"><table aria-label="Errors by policy"><thead><tr><th>Timing rule</th><th>Change MAE, µs</th><th>Paired MAE, µs</th><th>Time MAPE</th><th>Time bias, µs</th><th>Within 10%</th></tr></thead><tbody id="scoresTable"></tbody></table></div>
+<div class="eq" id="scoreNote"></div>
+<p class="muted">MAE is mean absolute error. Change compares the differences of medians against the no-sweep reference. The paired column uses the median of same-round differences. Duration errors include the reference. MAPE averages absolute percentage errors. Negative bias means the model predicts a shorter time.</p>
+<h3>How much of the improvement survives timing variation?</h3>
+<div class="controls"><label for="baseline">Compare R1A with<select id="baseline"></select></label></div>
+<div class="compare" id="interval"></div>
+<p class="muted" id="gain"></p>
+</div>
+<p>R1A improved 106 of the 264 changes against predicting no change and tied on the rest. Every predicted duration was below the B300 median. In 274 of 276 cases it was below the fastest retained sample. Even after eliminating the excess read charge, the clock misses work or delay.</p>
+<details><summary>Policy codes and hardware assumptions</summary>
+<div class="scroll"><table class="params"><thead><tr><th>Input</th><th>Value</th><th>Evidence and assumptions</th></tr></thead><tbody>
+<tr><td>Device</td><td>148 SMs · 126.5 MiB L2</td><td>Reported properties of the B300 SXM6 AC used for these measurements. Exact effective capacity and allocation remain open.</td></tr>
+<tr><td>Rates</td><td>2,032 MHz · 7.67232 TB/s</td><td>Fixed nominal clock and memory rate. Each transfer occupies a queue for a rational number of cycles. The clock adds no fitted launch fee.</td></tr>
+<tr><td>R or C</td><td>240 queues or 1</td><td>R distributes normalized sector addresses with a fixed XOR hash. C has a shared service queue. The address map and assignment are hypotheses.</td></tr>
+<tr><td>1 or 0</td><td>Read waits on or off</td><td>1 uses 294 cycles on a hit and 434 on a miss, rounded up from an <a href="https://arxiv.org/pdf/2612.19167#page=9">independent pointer walk</a>. Longer service wins. 0 retains service and pending waits. Universal minimum latency is unknown.</td></tr>
+<tr><td>A or N</td><td>1,036,288 tags</td><td>A promotes and allocates on store. N bypasses tag allocation and promotion on stores. A store still consumes service and invalidates its written sector if present.</td></tr>
+<tr><td>D or M</td><td>690,858 tags</td><td>As A or N respectively, at two-thirds capacity. This tests the effect of balanced replication. We have no proof of this replication ratio on B300.</td></tr>
+<tr><td>Common rules</td><td>32 B sectors · 128 B tags</td><td>Fully associative, least recently used tag first on eviction. Each of the four sectors has a separate validity and response time. The model drains each wave and gives intervening idle time no effect.</td></tr>
+</tbody></table></div>
+<p><a href="../#step">Original whole-launch timing rules ↗</a> · <a href="../../transport/#mechanism">Memory service model ↗</a></p>
+</details>
+</section>
+<section id="bound">
+<h2>Can every history that fits have the same time?</h2>
+<p>Give a predictor every advantage. It can use a different value for each row count and can predict any time when the footprint exceeds capacity. It only has to agree across histories that fit for the same target. How accurate can it possibly be?</p>
+<div class="card">
+<div class="controls">
+<label class="stretch" for="cap">Available 128-byte tags<input type="range" id="cap" min="0" max="1036288" step="1" value="1036288"></label>
+<label for="exact">Exact count<input type="number" id="exact" min="0" max="1036288" step="1" value="1036288"></label>
+<label for="bands">Allowed true times<select id="bands"><option value="range">Any in observed range</option><option value="pad32">Range ± 32 ns</option><option value="median">Median only</option></select></label>
+</div>
+<div class="controls examples"><button data-cap="1036288">126.5 MiB</button><button data-cap="690858">Two-thirds</button><button data-cap="530595">Last budget allowing 3%</button><button data-cap="530596">Add one tag</button></div>
+<div id="gap" class="compare"></div>
+<div id="frontier" class="graph"></div>
+<p class="muted">The steps show the smallest possible worst relative error at each capacity. Vertical jumps occur when another history has to share a prediction. The dashed line marks 3%. Select a capacity above to inspect the limiting pair.</p>
+<div id="pair"></div>
+<p id="capExplain"></p>
+<details><summary>Inspect all 12 row counts</summary><div class="scroll"><table><thead><tr><th>Rows</th><th>Histories that fit</th><th>Highest lower bound</th><th>Lowest upper bound</th><th>Required error</th></tr></thead><tbody id="capTable"></tbody></table></div></details>
+</div>
+<p>At 560 rows the target uses 71,844 tags. A 56 MiB sweep adds 458,752. At <b>530,596</b> tags the two calls must agree under this rule. Even the fastest swept call took 8.096 µs and the slowest reference took 7.488 µs. Their gap forces more than 3% error. This threshold is a limit on the equality assumption. It does not estimate B300 capacity.</p>
+</section>
+<section id="proof">
+<h2>Why is the bound exact?</h2>
+<div class="two">
+<div class="card"><h3>Why the simulated times agree</h3>
+<p>Start the target with every readable sector primed. No store overwrites a read sector. If the priming pass, scratch sequence and target path together fit, each sector stays valid under fully associative LRU. A deterministic machine that can observe the old state only through hits follows its all-hit path at every step. The scheduler may adapt to misses.</p>
+<p>This conclusion needs completed fills, a common initial clock state and no other channel carrying history. Set conflicts, physical placement, other queues or clocks could violate it. The measurements alone cannot choose among these mechanisms.</p>
+<a href="WarmClock.lean">Read the state proof ↗</a></div>
+<div class="card"><h3>Why no better prediction is possible</h3>
+<p>For one row count, let <i>A</i> be the largest lower endpoint among the histories that fit. Let <i>B</i> be the smallest upper endpoint. If the ranges overlap, one number works exactly. Otherwise a common prediction must be at least <code>(1 − e)A</code> and at most <code>(1 + e)B</code> for relative error <i>e</i>.</p>
+<p>The tight error is <code>(A − B) / (A + B)</code>. The prediction <code>2AB / (A + B)</code> attains it. Lean checks both the conflicts and matching choices of times across all sizes and capacities. Only this bound calculation may choose times from the observations.</p>
+<a href="WarmLimit.lean">Read the certificate rules ↗</a></div>
+</div>
+</section>
+<section id="verify">
+<h2>Reproduce the results</h2>
+<p>We discarded one round and kept 13. Each sequence records two primes, an intervention and a final call. The analysis includes the no-sweep reference, eleven single sweeps, two delay controls and nine two-sweep cases. For two sweeps, overlapping scratch tags count once.</p>
+<div class="downloads">
+<div><a href="reuse.zip" download>Offline study · 824 KiB ↓</a><p>Inputs, two timing engines, 3,864 raw sequences, proof sources and instructions. Use Python 3.12 for the default check. More checks use Lean 4.37.1, Node.js 22 or a C++20 compiler.</p><a href="README.md">Read the run guide ↗</a></div>
+<div><a href="reuse.csv" download>All comparisons · CSV ↓</a><p>Recorded durations, conditions and every policy in nanoseconds. The full dataset includes the 26 counters per simulation.</p><a href="reuse.json">Timing data</a> · <a href="trials.json">Trial records</a> · <a href="capacity.json">Exact bounds</a></div>
+</div>
+<p>In the extracted <code>layer</code> directory, start with <code>python3 -BSu run.py</code>. Add <code>--browser one</code> to run the smallest case and check it against the original C++ clock. Add <code>--fresh</code> to rebuild the proofs and recheck them in a fresh Lean process.</p>
+<p><a href="Replay.md">Study plan</a> · <a href="PanelGain.lean">Shared baseline proof</a> · <a href="LimitRange.lean">Observed ranges</a> · <a href="LimitMedian.lean">Medians</a> · <a href="LimitPad32.lean">Wider ranges</a> · <a href="../#verify">Original archive</a></p>
+<p class="muted">Offline ZIP · SHA-256</p>
+<code class="hash">a0ade1eacd6af5b4a632866ad91e377f844f19087de33b94636706a845b18860</code>
+<p class="muted">The arithmetic proofs concern the stated models and supplied integers. Program recovery, measured timing, compiler correctness and the chip’s actual step rule remain separate obligations.</p>
+<div class="actions"><a href="../">← Cache history</a><a href="../../">Virtual B300</a><a href="#top">Back to top ↑</a></div>
+</section>
+</main>
+</div>
+  <script defer src="../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/state/reuse/"></script>
+</body>
+</html>
