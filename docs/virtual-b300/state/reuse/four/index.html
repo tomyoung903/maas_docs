@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Four histories that rule out a cache model</title>
+<meta name="description" content="Explore the exact error forced by a hit-only LRU history model on B300 LayerNorm timings. Check every capacity, change the measurement tolerance and replay the Lean proofs offline.">
+<link rel="icon" href="../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../reuse.css">
+<link rel="stylesheet" href="limits.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#four">Skip to the four histories</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../"><img src="../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">The result</a>
+<a href="#four">Try any cache size</a>
+<a href="#three">Remove one history</a>
+<a href="#error">Allow more timing error</a>
+<a href="#proof">What a hit can tell us</a>
+<a href="#count">Give the model more history</a>
+<a href="#verify">Reproduce the proof</a>
+<div class="aside">
+<a href="../../../">Virtual B300 ↗</a>
+<a href="../#run">LayerNorm simulator ↗</a>
+<a href="../../">Cache history ↗</a>
+<a href="../../../transport/">Memory timing ↗</a>
+<a href="../../../ordering/">Warp scheduling ↗</a>
+<a href="../../../benchmarks/">Held-out operators ↗</a>
+<a href="../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header id="top" class="hero">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Cache state</div>
+<h1>Can a different cache size get us within 3%?</h1>
+<p><strong class="orange">No capacity works</strong> for a model that sees prior activity only through target hits in a single fully associative LRU cache. Four B300 timing ranges for the same LayerNorm input suffice to prove it. The model may change its schedule after each miss and charge any price for a hit.</p>
+<div class="actions"><a href="#four" class="primary">Test all capacities</a><a href="../#run">Run the timing model ↗</a><a href="limits.zip" download>Proof and samples ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#three"><b>4 <i>histories</i></b>Smallest set that excludes a 3% fit<small>560 rows × 4,096 features</small></a>
+<a href="#four"><b class="orange">3.9014<i>%</i></b>Best possible worst error across 276 cases<small>Optimistic bound · observed ranges</small></a>
+<a href="#error"><b class="teal">71 <i>ns</i></b>First expansion that permits a 3% fit<small>Each side of each range</small></a>
+</div>
+<p class="muted" role="status" id="status">Verifying the evidence and capacity limits…</p>
+<noscript><p>Enable JavaScript to change the experiment or <a href="README.md">read the proof guide</a>.</p></noscript>
+<section id="four">
+<h2>Which two calls must get the same answer?</h2>
+<p>Prime LayerNorm twice. Sweep disjoint scratch buffers, then time LayerNorm again. Each row below shows the last call across 13 retained rounds. A single sweep reads and writes equal amounts. The size shown is their sum.</p>
+<div class="card">
+<div class="controls">
+<label class="stretch" for="cap">Cache capacity in 128-byte tags<input type="range" id="cap" min="0" max="1300000" step="1" value="589825"></label>
+<label for="exact">Exact capacity<input type="number" id="exact" min="0" max="100000000" step="1" value="589825"></label>
+<label for="policy">Write policy<select id="policy"><option value="layers">Promote on stores</option><option value="read">Stores bypass</option></select></label>
+</div>
+<div class="examples controls" id="quick"></div>
+<div id="timeline"></div>
+<div class="legend"><span class="teal">● Recorded call</span><span>Solid bar · observed range</span><span class="orange">Highlighted rows · strongest forced tie</span></div>
+<p class="eq" id="collision" aria-live="polite"></p>
+<div class="two pairs" id="reasons"></div>
+<details><summary>See all 52 observations in execution round order</summary>
+<div class="scroll"><table><thead id="rawHead"></thead><tbody id="rawRows"></tbody></table></div>
+<p class="muted">Values are nanoseconds. The complete raw file also includes the discarded first round and both priming durations.</p></details>
+</div>
+<p>Let <i>A</i> be the larger lower endpoint and <i>B</i> the smaller upper endpoint of two ranges. For one prediction to work at relative error <i>e</i>, it must be at least <code>(1 − e) A</code> and at most <code>(1 + e) B</code>. When the ranges are disjoint the smallest possible error is <code>(A − B) / (A + B)</code>.</p>
+<p class="note">This is an information limit. We even allow a different price for each input and distinguishable state, and let the true time be any integer in each range. These choices test feasibility after the fact. The timing simulator never receives them.</p>
+</section>
+<section id="three">
+<h2>Why four is the minimum</h2>
+<p>Remove any one history. Sort the remaining three by the number of scratch tags they promote. Set capacity to the middle count plus one. The three calls now have different numbers of surviving target tags. The measured intervals admit exact answers.</p>
+<div class="card">
+<span class="muted">Remove one sweep</span>
+<div id="omit" role="group" aria-label="Remove one sweep" class="controls examples"></div>
+<div id="triple" aria-live="polite"></div>
+</div>
+<p>The same construction works for <b>any three distinct pressure values</b> in the 23 histories, across all twelve LayerNorm sizes. When multiple histories have the same pressure, their ranges must overlap at that input. Lean verifies these intersections. The minimum of four applies to the recorded ranges. Exact medians can disagree even at equal pressure.</p>
+</section>
+<section id="error">
+<h2>How much timing uncertainty would change the result?</h2>
+<p>All 276 combinations of size and history enter this calculation. Expand each observed interval by the same integer number of nanoseconds on both sides. Alternatively, require a fit to the medians alone.</p>
+<div class="card">
+<div class="controls">
+<label for="basis">Comparison<select id="basis"><option value="range">Observed ranges</option><option value="median">Medians only</option></select></label>
+<label class="stretch" for="pad">Expansion per side · <output id="padNow" for="pad">0 ns</output><input type="range" id="pad" min="0" max="400" step="1" value="0"></label>
+<label for="policy2">Write policy<select id="policy2"><option value="layers">Promote on stores</option><option value="read">Stores bypass</option></select></label>
+</div>
+<div class="examples controls" id="margins"></div>
+<div class="compare" id="stats"></div>
+<div id="chart" class="graph"></div>
+<p class="muted">The stepped line shows the best possible worst error for each capacity. Select the graph or adjust the slider. The dashed line marks 3%. The chart uses one dot for the first optimal capacity.</p>
+<div class="controls">
+<label class="stretch" for="cap2">Capacity in tags<input type="range" id="cap2" min="0" max="1300000" step="1" value="589825"></label>
+<label for="exact2">Exact capacity<input type="number" id="exact2" min="0" max="100000000" step="1" value="589825"></label>
+<button id="jump">First optimum</button>
+</div>
+<div id="bind"></div>
+<details><summary>Every change in the error bound</summary>
+<div class="scroll"><table><thead><tr><th>From tag count</th><th>Through</th><th>Exact fraction</th><th>Worst error</th><th>Limiting input</th></tr></thead><tbody id="curve"></tbody></table></div></details>
+</div>
+<p>For either write policy the best worst error at an expansion of <i>δ</i> ns is exactly</p>
+<div class="eq"><code>max(0, (304 − δ) / 7,792, (368 − δ) / 11,344)</code></div>
+<p>The first fraction comes from the 0 and 56 MiB pair. At 164 ns the other term takes over. It comes from a 320 MiB sweep and two disjoint 48 MiB sweeps. The threshold for zero error is 368 ns per side. These are sensitivity tests. They do not estimate the size of a measurement error.</p>
+</section>
+<section id="proof">
+<h2>What can a hit tell the scheduler?</h2>
+<p>Let <i>T</i> count the target tags, <i>C</i> the capacity and <i>p</i> the distinct scratch tags. For a fixed priming order the most recent target tags survive. Their count is</p>
+<div class="eq"><code>R = min(T, max(0, C − p))</code></div>
+<div class="two">
+<div class="card"><h3>Equal counts imply equal replies</h3>
+<p>If some target tags were evicted, the remaining ones have the same ranks for a given R. Scratch tags are more recent and their names are invisible to the target. Every subsequent promotion preserves that equivalence. If the whole target survived, all queries on the all-hit path succeed.</p>
+<p>A scheduler starting with the same visible state takes the same next step after each identical reply. Induction covers every finite number of steps.</p>
+<a href="Adaptive.lean">Read the scheduler proof ↗</a></div>
+<div class="card"><h3>Why we cannot merge two more states</h3>
+<p>Suppose one history keeps more tags than the other. Ask first for a tag in the difference. One cache replies hit and the other miss. All counts from zero through min(C,T) can occur. An observer that must work for every such probe therefore needs exactly min(C,T) + 1 states.</p>
+<p>A particular LayerNorm program may never ask that question. Its own minimum may be smaller.</p>
+<a href="Probes.lean">Read the distinguishing probe ↗</a></div>
+</div>
+<div class="card" id="probePanel">
+<h3>Try a first read</h3>
+<p class="muted">A toy cache holds six tags. The target primed A through F, with A most recent. Each history inserts fresh scratch tags. Choose a target below.</p>
+<div class="controls">
+<label class="stretch" for="s1">First history · <output id="s1val" for="s1"></output><input type="range" id="s1" min="0" max="8" step="1" value="2"></label>
+<label class="stretch" for="s2">Second history · <output id="s2val" for="s2"></output><input type="range" id="s2" min="0" max="8" step="1" value="4"></label>
+</div>
+<div id="stacks"></div>
+<div class="controls examples" id="letters"></div>
+<p id="answer" aria-live="polite"></p>
+</div>
+<p class="warning"><b>Where the proof ends.</b> Scratch and target tags are disjoint. The primes and target use a fixed pool. Fills have drained, stores never overwrite the read sectors, and all other visible state is reset. Real hardware may have partitions, replacement rules, pending work or clock changes that violate these assumptions. The durations alone cannot identify which mechanism is missing.</p>
+</section>
+<section id="count">
+<h2>What if the model knows the scratch count directly?</h2>
+<p>Give the decoder <code>min(C, p)</code>, even when the entire target still fits. This can separate two fully warm histories. We can test this rule on all 528 targets across 44 operators without reconstructing their instructions. Count both sides of every scratch copy.</p>
+<div class="card">
+<div class="controls">
+<label for="countCase">Allowed times<select id="countCase"><option value="range">Observed ranges</option><option value="wide">Ranges ± 32 ns</option><option value="median">Medians only</option></select></label>
+<label class="stretch" for="countC">Scratch count limit · <output for="countC" id="countValue"></output><input type="range" id="countC" min="0" max="1300000" step="1" value="786433"></label>
+</div>
+<div id="countSteps" class="examples controls"></div>
+<div id="countStats" class="compare"></div>
+<div id="countPair"></div>
+<p class="muted">Counts are exact. Any displayed fraction is an error threshold, never a calibrated correction. The table spans all capacities including those above the slider. For pairs, the two numbers are sweep volumes in MiB. Same, half and apart mean full, half and zero address overlap.</p>
+<div class="scroll"><table><thead><tr><th>Start of interval</th><th>Worst error</th><th>Operator</th><th>Rows</th><th>Limiting pair</th></tr></thead><tbody id="ctable"></tbody></table></div>
+</div>
+<p>Even with no clipping, a single 48 MiB sweep and a repeated 48 MiB sweep over the same buffers give one count. At 2,256 rows, PyTorch sum has medians of 7.297 and 9.216 µs. A common price needs at least 11.62% error there. The ranges are less restrictive because they allow the true time of each call to move independently.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the result</h2>
+<p>All data are from one previously studied B300. LayerNorm was selected after observing a large model error. This is a retrospective test. It contributes no new blind accuracy score.</p>
+<div class="downloads">
+<div><a href="limits.zip" download>Proof, records and independent checks ↓</a><p>Python 3.12 rechecks the raw samples and regenerates the certificates. Node 22 recomputes the limits by regrouping. Lean 4.37.1 checks the arithmetic and state proofs.</p><code>python3 -BSu run.py --node --fresh</code></div>
+<div><a href="README.md">Study guide ↗</a><p>Inspect <a href="trials.json">all LayerNorm activity durations</a>, the <a href="histories.json">528 timing grids</a>, the <a href="limits.json">capacity intervals</a> or <a href="limits.mjs">browser arithmetic</a>.</p><p>SHA-256 of the offline ZIP</p><code class="hash">c9012cb3cdec3642cc36d8605c9649b957aceb06b7f6c700d79950401640d784</code></div>
+<div><a href="CompleteSet.lean">From the scheduler to four measurements ↗</a><p><a href="Projected.lean">Erasing scratch identities</a> · <a href="SmallSamples.lean">Three histories</a> · <a href="StoreRange.lean">LayerNorm certificates</a> · <a href="Sensitivity.lean">Expansion thresholds</a></p></div>
+<div><a href="Clipped.lean">Proof for the clipped count ↗</a><p><a href="ClipRange.lean">Observed intervals</a> · <a href="ClipWide.lean">Widened intervals</a> · <a href="ClipMedian.lean">Medians</a>. The ZIP includes every imported source and the 170,016 records in original round order.</p></div>
+</div>
+</section>
+</main>
+</div>
+  <script defer src="../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/state/reuse/four/"></script>
+</body>
+</html>
