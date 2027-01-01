@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Where do the writes go?</title>
+<meta name="description" content="Compare eight write policies on two virtual B300 kernels. Design a pair of clean reads that can distinguish seventeen dirty-line limits, and explore the assumptions behind the guarantee.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="writeback.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#press">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Delayed writes</a>
+<a href="#press">Test two readings</a>
+<a href="#bound">What is sufficient?</a>
+<a href="#mixed">An ambiguous start</a>
+<a href="#kernel">Kernel predictions</a>
+<a href="#timing">What can timing hide?</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../locality/">Read capacity ↗</a>
+<a href="../conflicts/">Cache conflicts ↗</a>
+<a href="../">Memory and history ↗</a>
+<a href="../sweep/">Cache preparation ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../../../../inversion/">Earlier supply law ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Memory service</div>
+<h1>Where do the writes go?</h1>
+<p>A GPU can finish a kernel before all its output reaches high-bandwidth memory. The next kernel might pay some of that cost. Across two simulated workloads, five ways of handling writes could produce the <strong>same 24 timing readings</strong>. What would separate them?</p>
+<div class="actions"><a class="primary" href="#press">Design a probe</a><a href="#kernel">Compare the kernels</a><a href="#verify">Reproduce</a></div>
+</header>
+<div class="kpis">
+<a href="#timing"><b>41.71 <i>ns</i></b>Largest spread in one group<small>Five delayed-write policies</small></a>
+<a href="#bound"><b class="teal">7,673 <i>lines</i></b>First detectable traffic gap<small>Two readings at ±32 ns</small></a>
+<a href="#press"><b class="blue">17 <i>limits</i></b>Distinguishable in the ideal test<small>Zero through 16 dirty lines per set</small></a>
+</div>
+<p class="note"><b>Prediction before measurement.</b> All times on this page come from virtual machines. The two-reading probe assumes every dirty victim adds its full service time to the read. Whether a B300 exposes that time is an experimental question.</p>
+<section id="press">
+<h2>Find the limit from two readings</h2>
+<p>Imagine a cache set with 16 slots. A dirty line holds a newer value than memory. If a set already has eight dirty lines, will a ninth write make an older line leave for memory? Call the largest number of dirty lines it can keep its <b>limit</b>.</p>
+<p>Measure a read after a clean start. Then start fresh, write to a separate region and repeat the same read. Both readings include the same unknown delay. Subtract their times. A bigger difference suggests more dirty victims. The chart shows how well a chosen experiment separates <em>neighboring</em> limits.</p>
+<div class="card">
+<div class="controls">
+<label class="stretch" for="cost">Stores + reads<select id="cost"></select></label>
+<label for="sample">Address mapping<select id="sample"><option value="4">Any of four</option><option value="0">Mapping A</option><option value="1">Mapping B</option><option value="2">Mapping C</option><option value="3">Mapping D</option></select></label>
+<label class="stretch" for="error">Error per reading · <span id="ns">32 ns</span><input id="error" type="range" min="0" max="300" value="32" step="1"></label>
+<label class="stretch" for="band">Rate loss · <span id="range">0%</span><input id="band" type="range" min="0" max="30" step="1" value="0"></label>
+</div>
+<div class="presets"><button id="minimum" type="button">Minimum traffic</button><button id="padded" type="button">More tolerance</button><button id="slower" type="button">Allow 10% rate loss</button></div>
+<div class="summary" id="totals"></div>
+<div class="plot scroll" id="gaps"></div>
+<div class="legend"><span><i style="background:#51c9bc"></i>Separated</span><span><i style="background:#e8b76e"></i>Possibly overlapping</span><span>Signed gap in ns after measurement error</span></div>
+<div class="answer" id="decision" aria-live="polite"></div>
+<p class="muted">The nominal rate is 7.67232 TB/s. Rate loss lets each candidate use any lower rate down to the selected percentage below nominal. The chart uses the outer limits across the selected mappings. The calculator below checks each mapping individually.</p>
+<div class="gapline"></div>
+<div class="controls">
+<label for="observation">Time difference (ns)<input id="observation" type="number" step="any" value="0"></label>
+<label for="target" class="stretch">Try a simulated limit · <span id="chosen">8</span><input id="target" type="range" min="0" max="16" step="1" value="8"></label>
+<button id="reset" type="button">Use example</button>
+</div>
+<div class="results" id="answer"></div><div class="muted" id="interpret" aria-live="polite"></div>
+<details><summary>Show all predicted differences</summary><div class="scroll"><table><thead><tr><th>Limit</th><th>Dirty victims</th><th>Nominal Δ (ns)</th><th>Outer range (ns)</th></tr></thead><tbody id="candidates"></tbody></table></div></details>
+</div>
+</section>
+<section id="bound"><h2>Why two readings can be sufficient</h2>
+<p>At the nominal rate, each 128-byte writeback takes 50/2,997 ns. One reading can always be explained by adding a different delay to the faster prediction. Two readings remove a shared delay. A difference can move by 64 ns if each reading can move by 32 ns. Comparing two candidates therefore requires <b>more than 128 ns</b> of separation.</p>
+<div class="formula"><code>7,672 lines → 127.995 ns &nbsp; · &nbsp; 7,673 lines → 128.011 ns</code></div>
+<p>After disjoint stores, the lower limit keeps a subset of the dirty lines kept by the higher one. New read misses evict the oldest lines. With the same initial tags and access order, the difference in cumulative writebacks can only grow. Lean proves that the first and last readings distinguish a pair whenever any set of intermediate readings can guarantee it.</p>
+<div class="boxes"><div><strong>If addresses are controllable</strong>Each set contributes at most one line to each adjacent gap. Fill 7,673 sets with 16 dirty lines each. Then replace all 16 lines in each set. The minimum of 122,768 dirty lines and as many later fills is exact in this model.</div>
+<div><strong>With contiguous streams</strong>Two searches found 186,406 store packets and 123,927 read packets. That's 151.53 MiB for the prepared arm. They both rejected all 534,027 earlier pairs inside the reduced search space.</div></div>
+<p>The contiguous search fixes two starting addresses, a packet order, four possible mappings, and one reference plus one final reading. It counts 512-byte packets and excludes reset costs, the reference and repeats. A 128 MiB write followed by a 96 MiB read gives a substantially wider margin.</p>
+<details><summary>What would invalidate the experiment?</summary>
+<p>Background cleaning, overlap with reads, unrelated dirty lines or a different mapping could change the output. The clean and prepared runs must have matching read costs and a common delay. The model does not establish that a device will meet those conditions. Its first useful hardware check is whether sequential read pressure exposes the predicted extra traffic.</p></details>
+</section>
+<section id="mixed"><h2>How much can a mixed preparation hide?</h2>
+<p>Use the earlier 320 or 384 MiB preparation instead. It alternates read and write packets. Now each set may have a different number of dirty lines. For this thought experiment, a depth of <i>k</i> means forcing exactly <i>k</i> clean misses in every set.</p>
+<div class="card">
+<div class="controls"><label class="stretch" for="depth">Depth · <span id="howmany">12</span> of 16<input id="depth" type="range" min="0" max="16" value="12" step="1"></label>
+<button id="before" type="button">11 misses</button><button id="enough" type="button">12 misses</button><button id="flush" type="button">Full replacement</button></div>
+<div id="depthtext" class="answer" aria-live="polite"></div>
+<div class="plot scroll" id="depthplot"></div>
+</div>
+<p>There are eight possible initial images. Lean verifies that depth 12 and the reference distinguish limits 0 through 8 and one remaining group. All readings through depth 11 can still confuse 0 with 1. Limits 9 through 16 have a common possible record across <b>every depth</b>, even with all eight images included.</p>
+</section>
+<section id="kernel"><h2>What do the kernels predict?</h2>
+<p>These forecasts simulate every instruction of the modeled programs, including read service, queue overlap and write acknowledgments. They are independent of the ideal pressure calculation above. Each launch uses the cache left by the previous one, after a read-only preparation. Every point averages four deterministic address mappings. No measured duration enters a forecast.</p>
+<div class="card">
+<div class="controls">
+<label class="stretch" for="trial">Program<select id="trial"><option value="0">FP16 addcmul · 11,777 blocks</option><option value="1" selected>BF16 fmax · 16,192 blocks</option></select></label>
+<label class="stretch" for="rule">Write policy<select id="rule"></select></label>
+<label for="position">Launch<select id="position"></select></label>
+</div>
+<p class="muted" id="explain"></p>
+<div id="measures" class="summary"></div>
+<div class="plot scroll" id="curves"></div>
+<div class="legend"><span><i style="background:#67d8cd"></i>Selected policy</span><span><i style="background:#78aef6"></i>Immediate, wait</span><span>Mean time over four mappings</span></div>
+<div class="answer" id="ledger"></div>
+<details open><summary>Compare all eight policies</summary><div class="scroll" id="timetable"></div></details>
+</div>
+</section>
+<section id="timing"><h2>What can timing hide?</h2>
+<p>At a fixed 2,032 MHz and zero extra delay, the first fmax reading suffices to separate three groups. Within each group, ±32 ns per reading permits at least one shared record spanning all 24 launches. This is a worst-case statement. A particular measurement may rule out more candidates.</p>
+<div class="scroll"><table><thead><tr><th>Policies</th><th>Largest spread</th><th>First fmax reading</th></tr></thead><tbody id="families"></tbody></table></div>
+<p>The all-dirty case is a stress test. On the read-only preparation, the clean and prepared policies start in the same state. Their forecasts are identical. These supplemental tests leave the <a href="../locality/#kernels">earlier read forecasts</a> intact.</p>
+<p>The <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#cache-operators">PTX cache operators</a> describe write-back behavior. They leave the time at which a specific B300 will clean a line open. The eight-line hypothesis takes its threshold from an <a href="https://blog.doubleword.ai/what-happens-when-a-gpu-writes-memory">RTX 4090 experiment</a>. The transfer to B300 is unverified.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the result</h2>
+<p><a href="writeback.zip" download><b>Download the CPU package ↓</b></a> · <a href="README.md">Run guide</a> · <a href="Writeback.md">Policy definitions</a> · <a href="pre.json">Forecasts</a> · <a href="contiguous.json">Stream counts</a></p>
+<p>Extract and run <code>python3 -BSu verify.py</code> with Node.js 22+. Use <code>--fresh</code> for the nine Lean modules, <code>--search</code> for independent Python and C++ searches, or <code>--run both</code> for the two simulation schedules.</p>
+<p>Lean proves the accounting rules and conditional limits, and checks explicit witnesses on the supplied tables. Source extraction, address mappings, the exhaustive traffic search, the cycle simulator and hardware validity all require separate checks.</p>
+<details><summary>SHA-256 of writeback.zip</summary><code class="hash">4555a05df4ed02f4e5252dbdfef05e3c848afc55c07a15fe4f40c47ac16116d4</code></details>
+<p><a href="../">← Memory and history</a></p>
+</section>
+</main>
+</div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/writeback/"></script>
+</body></html>
