@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can a different warp order finish sooner?</title>
+<meta name="description" content="Change a scheduling decision on a virtual B300. Run 1,520 archived programs, compare 109 faster schedules with measurements and inspect a Lean proof for RMSNorm.">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="order.css">
+<script type="module" src="view.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#toy">Skip to the two warps</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../"><img src="../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Warp scheduling</a>
+<a href="#toy">Two warps, one slot</a>
+<a href="#replay">Run a kernel</a>
+<a href="#score">All 1,520 results</a>
+<a href="#margin">An RMSNorm bound</a>
+<a href="#proof">Check the proofs</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../#sectors">Sector replay ↗</a>
+<a href="../agreement/">Replay evidence ↗</a>
+<a href="../latency/">Read latency ↗</a>
+<a href="../benchmarks/">Held-out operators ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Scheduling</div>
+<h1>Can a different warp order finish sooner?</h1>
+<p>In a two-warp example, the warp that needs longer to finish goes first and saves one tick. Across 1,520 archived programs, the simulator found <strong>109 faster schedules</strong> without changing a single instruction or the total number of cache misses. In <strong class="orange">85 of those 109</strong>, the faster time was farther from the B300 measurement.</p>
+<div class="actions"><a href="#replay" class="primary">Run a simulation</a><a href="#margin">Check the largest saving</a><a href="ordering.zip" download>Reproduce offline ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#toy"><b class="teal">5 → 4 <i>ticks</i></b>Two warps share a pipe<small>Lean proves four is optimal here</small></a>
+<a href="#score"><b>7 <i>ticks</i></b>Median saving among the 109<small>10 gains vanish after rounding to ns</small></a>
+<a href="#margin"><b class="purple">1,300 <i>ticks</i></b>Largest simulated saving<small>FlashInfer RMSNorm · 4,384 × 7,680</small></a>
+</div>
+<noscript><p class="warning">Use JavaScript for the interactive checks. All results are also in the CSV and the offline package.</p></noscript>
+<section id="toy">
+<h2>Two warps want the same slot</h2>
+<p>At tick 0, every active streaming multiprocessor (SM) reads the same 32-byte sector. Zoom in on the last SM. Warp A waits for that read. Warp B does one arithmetic instruction. Each then needs one turn on the local memory pipe. After its turn starts, A needs two ticks to finish and B needs three.</p>
+<div class="card toy">
+<div class="controls"><span>Active SMs</span><button id="n117" aria-pressed="false">117</button><button id="n118" aria-pressed="true">118</button><span class="muted" id="bill"></span></div>
+<div id="drawing" aria-live="polite"></div>
+<p id="why"></p>
+</div>
+<p>With caching, the first read fills the sector and all other reads wait for it. Without caching, each read costs 127 units of the shared queue’s 14,985 units per tick. We use the uncached run to decide who goes first, then restore the cache and replay that order. The transferred order can let a ready warp wait.</p>
+<p class="note"><a href="lean/OrderExample.lean">Lean checks</a> both boundary cases. For this family, 118 is the smallest active SM count that changes the order. B can start no earlier than tick 1 and takes three more ticks. Finishing at tick 4 attains that lower bound.</p>
+</section>
+<section id="replay">
+<h2>Run one of 1,520 archived programs</h2>
+<p>Start with the oldest ready warp. Change only the cache used to <em>propose</em> another order. Then run both orders with 1,036,288 empty cache tags, one service queue and identical resource limits. The browser reconstructs the instructions and sector addresses and calculates each issue and completion time.</p>
+<div class="card">
+<div class="controls shortcuts" aria-label="Examples"><span>Try</span>
+<button data-case="373" data-proposal="stream">One tick</button>
+<button data-case="6" data-proposal="stream">Largest saving</button>
+<button data-case="966" data-proposal="stream">Slower order</button>
+<button data-case="431" data-proposal="short">Merge states</button>
+</div>
+<div class="controls filters">
+<label>Operator<select id="op" disabled><option value="">All 12 operators</option></select></label>
+<label>Outcome<select id="kind" disabled><option value="all">Any change</option><option value="fast">Faster</option><option value="equal">Same time</option><option value="slow">Slower</option></select></label>
+<label class="search">Find an ID or dimension<input type="search" autocomplete="off" id="find" placeholder="e.g. 7680" disabled></label>
+</div>
+<div class="controls">
+<label class="program">Program <select id="pick" disabled></select></label>
+<label>Propose an order with<select id="policy" disabled><option value="stream">No cache</option><option value="short">One tag below the reuse threshold</option></select></label>
+</div>
+<div class="stats" id="shape"></div>
+<div id="prediction"></div>
+<div class="controls go"><button class="primary" id="run" disabled>Run both orders</button><button id="cancel" hidden>Cancel</button><progress id="meter" aria-label="Replay progress" max="1" hidden></progress><a id="permalink" href="#replay">Link to this case</a></div>
+<p id="status" role="status">Loading the input index…</p>
+<div id="trace" hidden>
+<h3 id="pivot"></h3>
+<p id="explain"></p>
+<div class="scroll"><table aria-label="Issue and completion ticks near the first difference"><thead><tr><th>Grant</th><th>Oldest first</th><th>Issue → end</th><th>New order</th><th>Proposal</th><th>Full cache</th></tr></thead><tbody id="events"></tbody></table></div>
+<p class="muted">Each row compares the same position in the issue order. SM and warp numbers start at zero. Each pair of ticks runs from issue to completion within the wave. A different warp may occupy the same position.</p>
+<details id="waves"><summary>Inspect every wave</summary><div class="scroll"><table aria-label="Wave durations in ticks"><thead><tr><th>Wave</th><th>Grants</th><th>Oldest first</th><th>Proposal</th><th>Full cache</th><th>Saved</th></tr></thead><tbody id="waveTable"></tbody></table></div></details>
+</div>
+</div>
+<p class="muted">The threshold is the smallest capacity that preserves all read hits in the original order. Every replay preserves program order, scoreboard waits, issue ports, unit occupancy, copies and barriers. Only the order crosses between runs. Each instruction issues at its earliest legal tick in that order. The worker receives no hardware durations. Large programs may take several minutes.</p>
+</section>
+<section id="score">
+<h2>A faster schedule can make a worse prediction</h2>
+<p>Of 2,153 traced programs, 1,520 reuse a sector. We tried both proposals on every one of them. The smaller cache produced 67 improvements and the uncached run produced 60. They overlap in 18 cases. In the remaining 1,411 programs neither proposal beat the original. Other orders may still be faster.</p>
+<div class="two">
+<div class="card"><h3>Which order finished first?</h3><div id="bars"></div><p>Each bar compares one replay with the oldest-first policy on the full cache.</p></div>
+<div class="card"><h3>Did the fastest simulation get closer?</h3><div id="distance"></div><p>We compared the best of three simulated times with the original prediction. The second bar counts a change only if it holds throughout the program’s observed range. Four cases remain unsettled.</p></div>
+</div>
+<p>Select an operator to replay a case. The final two columns count improvements and regressions in absolute error against the device median when taking the fastest of the three simulations.</p>
+<div class="scroll"><table aria-label="Saved ticks and change in median error by operator"><thead><tr><th>Operator</th><th>Cases</th><th>Faster</th><th>Most saved (ticks)</th><th>Closer</th><th>Farther</th></tr></thead><tbody id="byOp"></tbody></table></div>
+<p class="warning"><strong>These are counterexamples inside the model.</strong> A B300 ran the original code for 37,010 historical samples. We did not control its warp order. Selecting the fastest simulation after the search establishes neither an optimal schedule nor a measured kernel speedup. One modeled tick is 125/254 ns. We compare unrounded times.</p>
+</section>
+<section id="margin">
+<h2>Does the RMSNorm result survive slower reads?</h2>
+<p>On <a href="?case=6&amp;order=stream#replay">FlashInfer RMSNorm, 4,384 × 7,680</a>, the uncached proposal takes 54,494 ticks. Carry its order back to the full cache and it takes <strong>46,804</strong>, down from 48,104 with the original policy. All three runs execute 9,048,576 instructions. The two full-cache runs each miss 2,104,800 times.</p>
+<p>Now let each read have its own minimum delay, from 0 to 294 ticks on a hit and 0 to 434 on a miss. The queue and pending fills can take longer. We also test 240 independent queues with an equal share of the same bandwidth. The striped routing is a hypothesis. The upper settings come from <a href="https://arxiv.org/pdf/2612.19167#page=9">independent B300 measurements, Table 3</a>. They define the test range here.</p>
+<div class="card">
+<div class="controls">
+<label>Allowed routing<select id="routes"><option value="same">Same routing in both runs</option><option value="C">One queue in both</option><option value="R">240 queues in both</option><option value="any">May differ between runs</option></select></label>
+<label>Reference order<select id="against"><option value="all">Any of four fixed orders</option></select></label>
+</div>
+<div class="bound" id="guarantee" aria-live="polite"></div>
+<div class="scroll"><table aria-label="Twenty recorded durations in ticks for fixed orders"><thead><tr><th>Order recorded under</th><th>1 queue · low</th><th>1 queue · high</th><th>240 · low</th><th>240 · high</th></tr></thead><tbody id="endpoint"></tbody></table></div>
+<p class="muted" id="runCheck"></p>
+</div>
+<p>Each row fixes the order once. Each column retimes it with a full cache. Low and high set every read delay to its respective endpoint. For a fixed order, raising a delay cannot advance the finish. To get the smallest possible saving, give the alternative its highest delays and the reference its lowest. Both extremes are allowed, so the resulting bound is sharp.</p>
+<p class="note">The proof covers independent delays for every access in these fixed orders. A policy that chooses a new order as delays change is a different question. For example, under striped routing, recomputing the oldest-first order at the high settings saves nine ticks, from 47,877 to 47,868. No single row gets faster as its delays increase.</p>
+</section>
+<section id="proof">
+<h2>What was checked?</h2>
+<div class="steps">
+<div><b class="teal">Mathematical proof</b><p>Lean proves the two-warp optimum and <a href="lean/ServiceBand.lean">the endpoint test</a>. Given ten endpoint times, <a href="lean/RmsEnvelope.lean">the RMSNorm theorem</a> proves the exact worst-case savings.</p></div>
+<div><b class="purple">Executable checks</b><p>The <a href="lean/DirectClock.lean">array clock</a> implements the mathematical clock for bounded grant lists. Compiled Lean replayed all 20 RMSNorm combinations. C++ and JavaScript compared 542,914,560 individual event records for this case.</p></div>
+<div><b class="orange">Open hardware question</b><p>The file reader and compiled execution are separate from the proof. Hardware arbitration, routing, cache state and forward progress remain assumptions. These checks cannot establish universal B300 optimality.</p></div>
+</div>
+<p>All 109 improvements were checked in C++ and JavaScript, covering 630,828,140 instruction grants per order. The download includes the 1,520 normalized programs, historical timings, source code, Lean files and hashes. The basic verification uses only Python. The replay needs no GPU.</p>
+<div class="actions"><a href="ordering.zip" class="primary" download>Download the 8.1 MB package ↓</a><a href="README.md">Run the checks</a><a href="orders.csv" download>All results CSV ↓</a><a href="summary.json">Summary</a><a href="endpoints.json">Lean runs</a><a href="replays.json">Event checks</a></div>
+<p class="muted">SHA-256 for ordering.zip</p>
+<code class="hash">804b937aa94334fb594a0b4619260e574a585b9cab823e14ca7f33a4e8bcf3f4</code>
+</section>
+</main></div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/ordering/"></script>
+</body></html>
