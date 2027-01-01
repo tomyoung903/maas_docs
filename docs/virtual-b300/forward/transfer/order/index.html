@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can three delays explain the B300 timings?</title>
+<meta name="description" content="Test three shared instruction delays against 5,880 measured B300 durations. Lean proves why only eight comparisons matter and where the model still fails.">
+<link rel="icon" href="../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="order.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../"><img src="../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Which kernel wins?</a>
+<a href="#run">Change the delays</a>
+<a href="#eight">The eight comparisons</a>
+<a href="#data">What the clocks tell us</a>
+<a href="#gaps">Where time is missing</a>
+<a href="#blind">A test on new inputs</a>
+<a href="#precision">Can a counter tell?</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../../../">Virtual B300 ↗</a>
+<a href="../stamps/">Real timestamps ↗</a>
+<a href="../counter/">Six counter tests ↗</a>
+<a href="../choices/">Finer timing ↗</a>
+<a href="../small/">The missing 749 ns ↗</a>
+<a href="../">Eight timing rules ↗</a>
+<a href="../../">Blind test 2 ↗</a>
+<a href="../../../benchmarks/">Benchmark dashboard ↗</a>
+<a href="../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Model checks on two boards</div>
+<h1>Can three delays explain which kernel wins?</h1>
+<p>On two B300s, BF16 <strong>log10</strong> took <strong>64 to 95 ns longer</strong> than <strong>tanh</strong> at every small grid size we tested. Our Pipe rule predicts that log10 finishes four ticks earlier. Could the delays of just three instructions explain this mistake? They can fix the order in thousands of ways. <strong>None explains the time gaps</strong> under our clock assumptions.</p>
+<div class="actions"><a class="primary" href="#run">Change the delays</a><a href="#blind">Try an unseen pair</a><a href="order.zip" download>Code and proofs ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#data"><b>32 <i>of</i> 3,191</b>Order mistakes by Pipe<small>19 on board A and 13 on board B</small></a>
+<a href="#eight"><b>8 <i>pairs from</i> 13 <i>rows</i></b>Smallest equivalent test<small>Any smaller subset loses information</small></a>
+<a href="#run"><b class="teal">29,742</b>Positive delay triples pass<small>All with the same three delays across kernels</small></a>
+</div>
+<p class="note"><b>The predictor stays frozen.</b> This experiment uses earlier measurements to challenge a hypothesis. The colored region shows which alternatives survive one test. It cannot identify the hardware delays.</p>
+<p role="status" id="status" class="muted">Checking instruction paths and archived rows…</p>
+<noscript><p>JavaScript runs the controls. The <a href="README.md">offline guide</a> has all the results.</p></noscript>
+<section id="run">
+<h2>Change three delays for the whole chip</h2>
+<p>Each slider sets the number of model ticks from issuing an instruction until its result is ready. The rate at which new instructions can start stays fixed. Each change reruns all 3,191 comparisons.</p>
+<div class="card">
+<div class="lab">
+<div>
+<div class="eyebrow">Result delays &nbsp; / &nbsp; ticks</div>
+<label class="row" for="e"><span>EX2 · base-2 exponential</span><output id="v0" for="e">38</output></label>
+<input id="e" type="range" min="1" max="48" value="38">
+<label class="row" for="r"><span>RCP · reciprocal</span><output id="v1" for="r">42</output></label>
+<input id="r" type="range" min="1" max="48" value="42">
+<label class="row" for="s"><span>RSQ · reciprocal square root</span><output id="v2" for="s">40</output></label>
+<input id="s" type="range" min="1" max="48" value="40">
+<div class="controls examples"><button id="reset">Original Pipe</button><button id="near">Closest passing example</button><button id="drop">Fail by one tick</button></div>
+<p class="small muted">The last button starts at (33, 30, 20) and shortens RSQ from 20 to 19 ticks.</p>
+</div>
+<div>
+<div id="map" class="map"></div>
+<div class="key"><span><i class="some"></i>Passes for some RSQ</span><span><i class="this"></i>Passes now</span><span>＋ Selected</span></div>
+<p class="muted" id="region"></p>
+</div>
+</div>
+<div class="readout" aria-live="polite" aria-atomic="true" id="score"></div>
+<details id="all"><summary id="see">View order mistakes</summary><div id="errors"></div><p class="muted" id="range"></p><div class="controls examples" id="pages"><button id="prev">Previous</button><button id="next">Next</button></div></details>
+<div class="controls examples"><button id="copy">Copy link to this setting</button><span id="shareText" role="status"></span></div>
+</div>
+<p>Lean rules out every positive setting above <b>39 ticks for EX2</b>, <b>30 for RCP</b> or <b>29 for RSQ</b>, even beyond the sliders. Some settings inside the box fail too. Every passing choice moves at least 28 ticks in total from the original and changes at least one delay by 12 ticks or more. The example <b>(33, 30, 29)</b> reaches both minima.</p>
+</section>
+<section id="eight">
+<h2>Why eight comparisons are enough</h2>
+<p>In each row, the first kernel took longer. The model must give it a <b>positive</b> time difference. Try a row’s example to make just that row fail among these eight. Across the full archive, every failure then involves those same two instruction paths.</p>
+<div class="card">
+<div class="eyebrow">A smallest set &nbsp; / &nbsp; BF16</div>
+<div id="witnesses"></div>
+<div class="eq" id="why" aria-live="polite"></div>
+<details><summary>How the proof excludes every smaller subset</summary>
+<p>Group rows by their instruction paths and keep the strongest required gap for each ordered pair of paths. This gives 344 requirements. The eight displayed comparisons imply upper bounds on all three delays. Lean subdivides that finite box, checks the remaining requirements and proves the eight give the same answer as all 3,191. The reverse implication follows because the eight are in the archive.</p>
+<p>The examples force any equivalent subset of comparisons to contain eight distinct pairs of paths. Counting the endpoints also has to account for the board and grid. For example, the two log1p comparisons need different grid sizes. <a href="Smallest.lean">The lower bound</a> requires 13 distinct archived rows. These eight comparisons use exactly 13. The result concerns subsets of this panel for this model family.</p></details>
+</div>
+</section>
+<section id="data">
+<h2>Which observations force an order?</h2>
+<p>We kept 21 launch durations for each of 35 BF16 operators at four grid sizes on two B300s. That gives 5,880 durations in 280 rows. Some operators share the same machine instructions, leaving 30 distinct paths.</p>
+<div class="card">
+<h3>BF16 log10 minus tanh</h3>
+<div id="bars"></div>
+<p class="muted">Each bar shows the difference between two raw medians. The 64-block case uses a 16 × 4096 input. The other three use 1024 elements per block. The counter codes below are derived separately from each launch.</p>
+<details><summary>All 16 rows and their retained durations</summary><div id="raw"></div></details>
+</div>
+<p>For each launch, round its recorded nanoseconds divided by 32 to the nearest integer. Call that number its <b>code</b>. Suppose the code counts how many periodic marks the launch crossed. Its start can fall anywhere between marks, independently on each run. The true median duration then lies strictly within one period of the median code, even when every launch lasts a different amount of time.</p>
+<div class="eq"><b>Two codes apart is enough.</b> A median code of 43 permits durations strictly between 42 and 44 periods. A median code of 41 permits durations strictly between 40 and 42. Their order is certain under this assumption. A difference of one code gives overlapping intervals.</div>
+<p>Within each board and grid, allow any shared nondecreasing conversion from predicted ticks to median time. Lean proves that such conversions exist exactly when every pair at least two codes apart has the right order. Among the <a href="../">eight original rules</a>, Legacy and Rate pass. Pipe, Wait, Own, Merge, Slow pack and Scalar pack each fail 32 comparisons.</p>
+<p class="warning"><b>The 32 ns premise is conditional.</b> Our <a href="../stamps/">timestamp audit</a> found near-32 ns spacing and also counterexamples to a single exact lattice. The <a href="https://docs.nvidia.com/cupti/api/group__CUPTI__ACTIVITY__API.html">CUPTI activity API</a> does not specify this counter model. These archive comparisons share measurements and cannot be treated as independent trials.</p>
+</section>
+<section id="gaps">
+<h2>Right order, wrong time gaps</h2>
+<p>Now assume a 2,032 MHz model clock and 32 ns marks. Allow a different fixed overhead for every board and grid. Subtracting two timings in the same group cancels that overhead. Two pairs still disagree regardless of the sliders.</p>
+<div class="two">
+<div class="card"><div class="eyebrow">Board A &nbsp; / &nbsp; 37 blocks</div><h3>log10 − leaky_relu</h3><p>The median codes are 43 and 37. The true gap has to exceed 128 ns. The model always gives 239 ticks, or 117.62 ns.</p><strong class="orange">Missing more than 10.38 ns</strong></div>
+<div class="card"><div class="eyebrow">Board B &nbsp; / &nbsp; 148 blocks</div><h3>lerp_tensor − neg</h3><p>The median codes are 41 and 37. The true gap has to exceed 64 ns. The model always gives 116 ticks, or 57.09 ns.</p><strong class="orange">Missing more than 6.91 ns</strong></div>
+</div>
+<p>Even without specifying the frequency, one conversion for all grids on B fails. Both <b>expm1 at 147 blocks</b> and <b>log at 37</b> get 646 ticks. Their median codes are 42 and 40. A different pair shows that adding a grid cost would require at least 12 extra ticks at 147 and 148 blocks relative to 37. That requirement alone does not establish a fix.</p>
+</section>
+<section id="blind">
+<h2>Which new test could change our minds?</h2>
+<p>The following predictions use FP16 programs with no new timings in this analysis. For a fair comparison, both members of each pair use the same block count and read delay. The values apply at every size from 1 to 148 blocks.</p>
+<div class="card">
+<div class="eyebrow">Difference in predicted ticks &nbsp; / &nbsp; first kernel minus second</div>
+<div class="scroll"><table><thead><tr><th>FP16 pair</th><th>Original Pipe</th><th>All 29,742 survivors</th><th>Selected delays</th></tr></thead>
+<tbody><tr><td>log10 − tanh</td><td>−21</td><td>+25 to +95</td><td id="s1"></td></tr>
+<tr><td>asinh − log10</td><td>+381</td><td>At most +266</td><td id="s2"></td></tr></tbody></table></div>
+<p><strong>For a reversal, use log10 and tanh.</strong> Pipe says log10 wins by 21 ticks. Every survivor says it loses by at least 25. Out of 714,840 ordered choices of two different paths and one grid, every other pair guarantees at most 18 ticks on both sides of a reversal.</p>
+<p><strong>For a precise clock, use asinh and log10.</strong> With an unknown constant cost and a per-reading error bound in quarter ticks, two readings always distinguish the families below 28.75 ticks of error each. At or above that bound, even querying all 70 paths on every grid can leave both answers possible.</p>
+</div>
+</section>
+<section id="precision">
+<h2>How can every counter reading agree?</h2>
+<p>Compare Pipe with a 294-tick read delay and the passing example with a 352-tick read delay. Both use the same extra overhead. Independently choose where the clock starts in a 32 ns interval. The two rules can return the same code for <b>every one of 10,360 queries</b>.</p>
+<div class="card">
+<div class="controls"><label class="stretch" for="path">Instruction path<select id="path"></select></label><label for="blocks">Blocks<input id="blocks" type="number" min="1" max="148" value="73"></label><label for="extra">Extra ticks<input id="extra" type="number" min="0" max="10000" value="0"></label></div>
+<div id="collision"></div>
+<p class="muted">Adding the start phase to the duration and dividing by 32 ns gives the number of marks after rounding down. The check uses exact integers. Displayed times are rounded.</p>
+<div class="controls examples"><button id="worst">Show asinh</button><button id="second">Show log10</button><button id="third">Show tanh</button></div>
+</div>
+<p>This construction is enough to defeat a guaranteed decision, even with repeated or adaptive queries. Random starts might help on real hardware. The result explains why a separate measurement of read latency or an independent clock matters.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the evidence</h2>
+<div class="downloads">
+<div><h3>Run on CPU</h3><p><a href="order.zip" download>Code and proofs ↓</a> · <a href="README.md">Technical guide</a></p>
+<p><code>python3 -BSu run.py --node</code><br><code>python3 -BSu run.py --fresh --resume</code></p>
+<p>Tested with Python 3.12, Node.js 22 and Lean 4.37.1. The archive includes all 527 Lean source modules. A full proof rebuild can take hours.</p>
+<p><a href="samples.json">Retained data</a> · <a href="curves.json">Timing formulas</a> · <a href="order.json">Test set</a> · <a href="order.mjs">Browser calculations</a></p></div>
+<div><h3>Lean proof entry points</h3>
+<p><a href="OperandAudit.lean">Operand checks</a> · <a href="UniformClock.lean">Timing model</a></p>
+<p><a href="MedianPhase.lean">Medians</a> · <a href="RankOrder.lean">Order</a> · <a href="OrderAudit.lean">Eight original rules</a></p>
+<p><a href="Reduction.lean">Equivalence</a> · <a href="Smallest.lean">Minimum</a> · <a href="Population.lean">Count</a> · <a href="Frontier.lean">Limits</a></p>
+<p><a href="Falsifiers.lean">Missing time</a> · <a href="Reversal.lean">Reversal</a> · <a href="Discriminate.lean">Precision</a> · <a href="TimingTrap.lean">Common readings</a></p></div>
+</div>
+<p class="muted">Lean verifies the transition rules, the supplied instruction paths, all 5,181 recorded operand dependencies and the conditional claims above. The disassembly, tracing and association of paths with measurements remain inputs. The model assumes one four-warp block per occupied SM and a uniform read lag from 294 to 434 ticks. Four GELU backward paths with deferred reads are excluded. There is no proof of universal B300 timing or kernel optimality.</p>
+<details><summary>Archive SHA-256</summary><code class="hash">8d31a2ddf50d09ad4502154c4be48ad8b676b6473ab318804a7d45b30d8185d1</code></details>
+</section>
+</main>
+</div>
+  <script defer src="../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/order/"></script>
+</body>
+</html>
