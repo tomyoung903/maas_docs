@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Which timings distinguish the rules?</title>
+<meta name="description" content="Choose two to five timing probes for a virtual B300. Explore the sharp limits for fixed and adaptive tests, then challenge the assumptions with archived hardware measurements.">
+<link rel="icon" href="../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="choices.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../"><img src="../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">The decision</a>
+<a href="#run">Choose the next kernel</a>
+<a href="#accuracy">How precise is enough?</a>
+<a href="#limit">When every test fails</a>
+<a href="#hardware">Test the assumption</a>
+<a href="#minimum">The seven inputs</a>
+<a href="#verify">Reproduce the proofs</a>
+<div class="aside">
+<a href="../../../">Virtual B300 ↗</a>
+<a href="../small/">The missing 749 ns ↗</a>
+<a href="../">All eight timing rules ↗</a>
+<a href="../../">Blind test 2 ↗</a>
+<a href="../../inversion/">When slower reads win ↗</a>
+<a href="../../../benchmarks/">Benchmark dashboard ↗</a>
+<a href="../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Experiment design</div>
+<h1>Which kernel should we time next?</h1>
+<p>If we can afford only three measurements, choosing the last kernel after seeing the first two makes a difference. Across 74 new instruction paths, the best adaptive test tolerates <strong class="teal">1.97 ns</strong> of error per reading. The best fixed trio tolerates <strong>0.37 ns</strong>. Lean proves both limits for this model. Real B300 readings expose a problem with its assumptions.</p>
+<div class="actions"><a class="primary" href="#run">Run the decision</a><a href="#hardware">Check both boards</a><a href="choices.zip" download>Code and proofs ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#run"><b>2 <i>probes</i></b>Identify the rule class with exact timing<small>Three also recover both hidden delays</small></a>
+<a href="#limit"><b class="teal">6 <i>classes</i></b>Eight timing rules, six possible signatures<small>Pipe, Wait and Own share one clock</small></a>
+<a href="#minimum"><b class="orange">7 <i>inputs</i></b>Preserve all 12 hardware error bounds<small>Unique minimum among 140 recorded inputs</small></a>
+</div>
+<p class="note">The question is whether one timing rule, one read delay and one additional cost can explain every answer. The synthetic test assumes they can. The hardware test tries to falsify that assumption. Neither can change a prediction in the <a href="../../">frozen 81-operation test</a>.</p>
+<p role="status" id="status" class="muted">Verifying the probe tables and archived results…</p>
+<noscript><p>Enable JavaScript to try the experiment or read the <a href="README.md">offline guide</a>.</p></noscript>
+<section id="run">
+<h2>Choose the next kernel</h2>
+<p>Generate synthetic readings or replace them in the table. The decoder keeps every rule, read floor and common offset consistent with the readings. It can reject all six classes. Each timing includes the grid cost, which is known to the decoder.</p>
+<div class="card">
+<div class="controls">
+<label for="pool" class="grow">Available paths<select id="pool"><option value="prospect">74 new</option><option value="combined">104 combined</option></select></label>
+<label for="mode" class="stretch">Strategy<select id="mode"><option value="pair">2 fixed · rule class</option><option value="exact">3 fixed · recover all unknowns</option><option value="adaptive3" selected>3 adaptive · choose the third</option><option value="adaptive4">4 adaptive · highest tolerance</option><option value="fixed4">4 fixed · both branches</option><option value="fixed5">5 fixed · highest tolerance</option></select></label>
+<label for="unit" class="grow">Observation<select id="unit"><option value="q">Quarter ticks</option><option value="ns">Integer ns · round up</option></select></label>
+<label for="blocks">Blocks<input type="number" id="blocks" min="1" max="148" value="128" required></label>
+</div>
+<div class="controls secondary">
+<label for="law" class="grow">Synthetic rule<select id="law"></select></label>
+<label for="delay">Read floor · ticks<input type="number" id="delay" min="294" max="434" value="369" required></label>
+<label for="offset">Common cost · q<input type="number" id="offset" min="0" max="1000000" value="0" required></label>
+<label for="noise">Error limit · ±q<input type="number" id="noise" min="0" max="500" value="16" required></label>
+<label for="errors">Synthetic errors<select id="errors"><option value="alternating">+e, −e, +e…</option><option value="reversed">−e, +e, −e…</option><option value="zero">All zero</option></select></label>
+</div>
+<div class="controls examples"><span>Try</span><button type="button" id="first">Legacy branch</button><button type="button" id="second">Pipe branch</button><button type="button" id="recover">Exact recovery</button><button type="button" id="coarse">Round to ns</button><button type="button" id="reject">Inconsistent input</button><button type="button" id="share">Copy example link</button></div>
+<p class="muted">A quarter tick (q) is about 0.123 ns at 2,032 MHz. The read floor is shared by all loads. The arbitrary common cost is added just once per observation. Changing the controls resets manual readings.</p>
+<div class="compare" id="result" aria-live="polite"></div>
+<div class="branch" id="branch"></div>
+<div class="scroll"><table><thead><tr><th>Probe</th><th id="observed">Reading</th><th>Grid · q</th><th>After grid · q</th><th>Classes left</th></tr></thead><tbody id="questions"></tbody></table></div>
+<div class="controls examples"><button type="button" id="clear">Restore synthetic readings</button><span id="source"></span></div>
+<p id="remark" class="eq"></p>
+<details id="details"><summary>Inspect every surviving read floor and cost</summary><div class="scroll answers"><table><thead><tr><th>Class</th><th>Read floor · ticks</th><th>Cost interval · q</th><th>Possibilities</th></tr></thead><tbody id="worlds"></tbody></table></div></details>
+</div>
+<details><summary>How the decoder works</summary>
+<p>Each path runs one four-warp thread block per active streaming multiprocessor (SM), on at most 148 SMs. A run uses the same instruction rule throughout. Subtract the known grid cost from each answer. The remaining signal in quarter ticks is</p>
+<div class="eq">4 × (s + p + max(0, p − k)) + common cost + error</div>
+<p>The first local store at the fastest read floor gives s. The common floor is 294 + p ticks, with 0 ≤ p ≤ 140. For 100 paths, k is 140 and one additional tick of read delay looks exactly like four additional quarter ticks of common cost. Four GELU backward paths make a second dependent read. Their k is zero or nine, so the second read can separate the two effects.</p>
+<p>The decoder tries 6 × 141 choices of rule and read floor. Each observation gives a range of possible common costs. Intersect all those ranges with the nonnegative integers. For an integer ns value v, keep the entire interval from floor(1,016(v − 1)/125) + 1 to floor(1,016v/125). Only the adaptive branch decision uses the rounded-down midpoint.</p>
+</details>
+</section>
+<section id="accuracy">
+<h2>How precise is enough?</h2>
+<p>Each entry gives the largest error per reading for which a strategy is guaranteed to recover the rule class. The errors can have different signs and need never cancel. The limits apply to observations in quarter ticks before conversion to nanoseconds.</p>
+<div class="card">
+<div class="controls">
+<label for="which" class="grow">Probe pool<select id="which"><option value="prospect">74 new paths</option><option value="combined">104 combined paths</option></select></label>
+<label for="scale">Display<select id="scale"><option value="ns">Nanoseconds</option><option value="q">Quarter ticks</option></select></label>
+</div>
+<div id="tolerance" class="graph"></div>
+<p id="gain" class="muted"></p>
+</div>
+<p>Two fixed probes cancel the common delay when both paths have one read wave. With three fixed probes, any selection still leaves a pair of indistinguishable worlds at the same error threshold. An adaptive strategy starts with a single-wave path and a two-wave path. Their difference tells us which group of rules still needs testing. The next question can target that distinction.</p>
+<p>For readings rounded up to whole nanoseconds, reserve four additional quarter ticks of error. Lean proves this is sufficient. Code 8 ns can represent both 57 and 65 quarter ticks, so no single midpoint can guarantee a smaller worst-case loss. A strategy that processes several such intervals together could do better.</p>
+</section>
+<section id="limit">
+<h2>When every test fails</h2>
+<p>Choose any path below. The two model worlds make different predictions. Their error bars overlap at the first impossible budget, so an observer can always report the same answer in either world. The same two worlds work on every path in the chosen pool, including a path selected after any previous answers.</p>
+<div class="card">
+<div class="controls">
+<label for="limitPool" class="grow">Pool<select id="limitPool"><option value="prospect">74 new</option><option value="combined">104 combined</option></select></label>
+<label for="path" class="stretch">Probe<select id="path"></select></label>
+<button type="button" id="tight">Show a tight case</button></div>
+<div class="compare" id="adversary"></div>
+<div class="graph" id="overlap"></div>
+<p class="muted" id="limits"></p>
+</div>
+<p>The two costs here are chosen to prove ambiguity. No kernel measurement enters the construction. The proof applies to the stated error budget and candidate laws. Other signals, such as issue timestamps or counters, may distinguish them.</p>
+</section>
+<section id="hardware">
+<h2>Does a common delay explain the chip?</h2>
+<p>We gave every rule an unrestricted nonnegative common cost. We then asked for the smallest additional change each reading would need to make at least one rule consistent with all 140 recorded inputs. Even the most favorable rule needs <strong class="orange">51.55 ns on board A</strong> and <strong class="orange">65.58 ns on board B</strong> for the medians. That is much larger than the errors the probe designs tolerate.</p>
+<div class="card">
+<div class="controls">
+<label for="board">Board<select id="board"><option>A</option><option>B</option></select></label>
+<label for="window" class="grow">Use these measurements<select id="window"><option value="median">Median of 21</option><option value="range">Full sample range</option><option value="padding">Range widened by ±32 ns</option></select></label>
+<label for="tol">Relative allowance<select id="tol"><option value="0">None</option><option value="3">3% extra</option></select></label>
+</div>
+<div class="compare" id="record"></div>
+<div class="scroll"><table><thead><tr><th>Rule</th><th>Min. error</th><th>In ns</th><th>Highest lower limit</th><th>Lowest upper limit</th></tr></thead><tbody id="ruleRows"></tbody></table></div>
+<p class="muted" id="explain"></p>
+</div>
+<details><summary>Why these lower bounds are exact</summary>
+<p>Every measured path has one read wave. Its common read delay can be folded into the shared cost. For each input, translate the comparison window into quarter ticks, then subtract the model prediction. The remaining interval [L, U] constrains the cost. A single cost must be at least the largest L and at most the smallest U.</p>
+<div class="eq">Minimum error = max(0, ceil((largest L − smallest U) / 2))</div>
+<p>Widening both sides by this amount makes a common cost feasible in these data. One quarter tick less fails on the two limiting inputs whenever the bound is positive. Three percent widens the nanosecond window before decoding. The expanded range gives a sensitivity check. A zero only means that a shared-cost explanation survives this test.</p>
+</details>
+</section>
+<section id="minimum">
+<h2>The seven inputs that keep all 12 bounds</h2>
+<p>Across two boards, three windows and two relative allowances, these seven inputs preserve the smallest error achievable by any one of the six classes. Remove one or try a substitute. At least one of the 12 bounds weakens. The selection uses the archive and is specific to this question.</p>
+<div class="card">
+<div id="selection"></div>
+<div class="controls examples"><button type="button" id="reset7">Restore all seven</button><button type="button" id="alternative">Try a different set</button><span id="preserved" role="status"></span></div>
+<div id="impact" class="scroll"><table><thead><tr><th>Comparison</th><th>A · all 140</th><th>A · selected</th><th>B · all 140</th><th>B · selected</th></tr></thead><tbody id="scoreRows"></tbody></table></div>
+<p class="muted" id="loss"></p>
+</div>
+<p>For each of seven disjoint groups, Lean checked a competing rule and cost that would beat the bound if every member of that group were missing. Five groups have one member. The other two have two and five choices. Of the ten possible seven-input sets, nine fail. The remaining set is the unique minimum for these 12 numbers. It need not preserve the individual bound of every rule.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the proofs</h2>
+<p>The independent JavaScript replay checked 117,312 local instruction schedules, 123,136 grid and rule choices, 4,992 full queue runs and 20,304 transcripts. It tested 2,345,958 cross-class pairs and the archived certificates. Lean covers arbitrary nonnegative common offsets and arbitrary branching strategies within the stated model.</p>
+<div class="downloads">
+<div><h3>Run on CPU</h3><p><a href="choices.zip" download>Experiment and proofs ↓</a> · <a href="README.md">Offline guide</a></p><p><code>python3 -BSu run.py --node</code><br><code>python3 -BSu run.py --fresh --resume</code></p><p>Use Python 3.10+, Node.js 22 and Lean 4.37.1. The full Lean check covers 189 modules.</p></div>
+<div><h3>Inspect the evidence</h3>
+<p><a href="Study.md">Scope</a> · <a href="choices.mjs">Decoder</a> · <a href="probes.json">104 paths</a></p>
+<p><a href="Bridge.lean">Clock equation</a> · <a href="Policy.lean">Adaptive limit</a> · <a href="FixedOptimal.lean">Fixed limit</a> · <a href="Quantization.lean">Rounding</a></p>
+<p><a href="past.json">Recorded comparisons</a> · <a href="seven.json">Witness inputs</a> · <a href="UniqueSeven.lean">Uniqueness proof</a> · <a href="../small/samples.json">Raw samples</a></p></div>
+</div>
+<p class="muted">Lean checks the rules and the supplied data. The instruction extraction, measurement protocol and correspondence to physical B300 execution remain separate assumptions. These results apply to one block per active SM under dispatcher D. They do not establish a complete hardware model.</p>
+<details><summary>SHA-256 of the archive</summary><code class="hash">a5886c75aa5ba5243591fd096f728c24c6474832ff5b7436bd244fa87d00454a</code></details>
+</section>
+</main>
+</div>
+  <script defer src="../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/choices/"></script>
+</body>
+</html>
