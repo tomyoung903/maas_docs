@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · When does a missing slot cost a tick?</title>
+<meta name="description" content="Compute a finite GPU read burst exactly. See how a delayed service start can disappear after rounding to clock ticks.">
+<link rel="icon" href="../../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../../replicas.css">
+<link rel="stylesheet" href="../../../starts.css">
+<link rel="stylesheet" href="../locality.css">
+<link rel="stylesheet" href="bursts.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#calculator">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../../"><img src="../../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Finite bursts</a>
+<a href="#calculator">Calculate the finish</a>
+<a href="#near">Inspect nearby lengths</a>
+<a href="#changes">First loss and last tie</a>
+<a href="#rules">Optimal schedule</a>
+<a href="#speed">Check 32 candidates</a>
+<a href="#minimal">Eight terms or five?</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../">Steady read rate ↗</a>
+<a href="../../">Memory and history ↗</a>
+<a href="../../sweep/">Cache preparation ↗</a>
+<a href="../../../">Three calls ↗</a>
+<a href="../../../../../../../inversion/">Earlier supply law ↗</a>
+<a href="../../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Finite reads</div>
+<h1>When does a missing slot cost a tick?</h1>
+<p>With 7,337 slots, the fastest schedule for 7,368 reads takes one tick longer than it would with unlimited slots. Add one more read and the penalty disappears. The clock is hiding a small delay.</p>
+<div class="actions"><a class="primary" href="#calculator">Try a burst</a><a href="#speed">See the shortcut</a><a href="#verify">Download the proof</a></div>
+</header>
+<div class="kpis">
+<a href="#changes"><b>7,346 <i>reads</i></b>First delay in service<small>7,337 slots in this example</small></a>
+<a href="#near"><b class="blue">7,368 <i>reads</i></b>First extra clock tick<small>The next length ties again</small></a>
+<a href="#changes"><b class="teal">88,709 <i>reads</i></b>Last tie with unlimited slots<small>Every longer burst loses time</small></a>
+</div>
+<p class="note">Lean proves the earliest possible completion under the <a href="../#proof">two-queue assumptions</a> for every positive slot count and burst length. All reads are independent, 512 bytes each, and miss both caches. There are no stores or other users of the link. A B300 kernel may not have that much parallel work available.</p>
+<section id="calculator">
+<h2>Calculate the finish</h2>
+<p>One slot holds a read until it returns. Choose the total number across 148 streaming multiprocessors (SMs) and the number of reads. The calculation takes at most 32 candidates, even for very long bursts.</p>
+<div class="card">
+<form id="inputs" class="controls">
+<label for="k">Total slots<input type="text" inputmode="numeric" id="k" value="7337" maxlength="110" required></label>
+<label for="amount" class="stretch">Number of reads<input type="text" inputmode="numeric" id="amount" value="7368" maxlength="110" required></label>
+<button type="submit" class="go">Calculate</button>
+</form>
+<div class="presets">
+<button data-pair="7337,7346">First delay</button><button data-pair="7337,7368">First lost tick</button><button data-pair="7337,7369">Next tie</button><button data-pair="7337,88709">Last tie</button><button data-pair="7337,88710">One more</button><button data-pair="7337,1000000000000000000000000000000">10³⁰ reads</button>
+</div>
+<p class="muted" id="error" role="alert"></p>
+<div class="summary" id="out"></div>
+<div id="ruler" class="plot"></div>
+<div class="answer" id="caption" aria-live="polite"></div>
+<div class="controls">
+<button id="less">One fewer read</button><button id="more">One more read</button>
+<button id="extra">Add a slot</button>
+</div>
+</div>
+<p>A link serving 7.67232 TB/s at 2,032 MHz advances by exactly 2,032/14,985 of a tick per packet. Both the ideal and the limited schedule pay a 994-tick response delay. Any fraction of a final tick rounds up. The gray interval in the chart is the time we can lose before the ideal finish changes.</p>
+</section>
+<section id="near">
+<h2>Compare nearby lengths</h2>
+<p>Each column is a different burst, starting with empty queues. The upper strip shows when service falls behind. The lower strip shows whether that delay changes the integer finish. Select a column to inspect it.</p>
+<div class="card">
+<div id="map" class="plot"></div>
+<div class="controls">
+<button id="prev">← 41 lengths</button>
+<label class="stretch" for="look">Move through this range<input id="look" type="range" min="0" max="40" value="20"></label>
+<button id="next">41 lengths →</button>
+</div>
+<p id="here" class="answer" aria-live="polite"></p>
+<div class="scroll"><table>
+<thead><tr><th>Reads</th><th>Delay in ticks</th><th>Room in last tick</th><th>Ideal ticks</th><th>Model ticks</th><th>Extra ticks</th></tr></thead>
+<tbody id="detail"></tbody>
+</table></div>
+</div>
+<p>For 7,368 reads the delay is 781/14,985 of a tick, but the last tick has only 271/14,985 left. The finish moves from tick 1,993 to 1,994. At 7,369 reads the delay stays the same and both schedules finish at tick 1,994. Adding work never made the limited schedule finish earlier.</p>
+</section>
+<section id="changes">
+<h2>First loss and last tie</h2>
+<p>These are packet counts, including the first packet. For your current slot count, choose a threshold to see what changes on either side.</p>
+<div class="card">
+<div id="cutoffs"></div>
+<details><summary>All capacities</summary>
+<div class="scroll"><table>
+<thead><tr><th>Total slots k</th><th>First delay</th><th>First lost tick</th><th>Last tie</th></tr></thead>
+<tbody id="all">
+<tr><th>1–7,322</th><td>k + 1</td><td>k + 1</td><td>k</td></tr>
+<tr><th>7,323–7,329</th><td>k + 1</td><td>k + 2</td><td>k + 1</td></tr>
+<tr><th><button data-pair="7330,7333">7,330</button></th><td>7,331</td><td>7,333</td><td>7,339</td></tr>
+<tr><th><button data-pair="7331,7334">7,331</button></th><td>7,333</td><td>7,334</td><td>14,662</td></tr>
+<tr><th><button data-pair="7332,7335">7,332</button></th><td>7,334</td><td>7,335</td><td>14,663</td></tr>
+<tr><th><button data-pair="7333,7336">7,333</button></th><td>7,335</td><td>7,336</td><td>14,669</td></tr>
+<tr><th><button data-pair="7334,7337">7,334</button></th><td>7,336</td><td>7,337</td><td>21,955</td></tr>
+<tr><th><button data-pair="7335,7338">7,335</button></th><td>7,337</td><td>7,338</td><td>22,073</td></tr>
+<tr><th><button data-pair="7336,7346">7,336</button></th><td>7,338</td><td>7,346</td><td>36,822</td></tr>
+<tr><th><button data-pair="7337,7368">7,337</button></th><td>7,346</td><td>7,368</td><td>88,709</td></tr>
+<tr><th>7,338 or more</th><td>Never</td><td>Never</td><td>All lengths</td></tr>
+</tbody></table></div>
+</details>
+</div>
+<p>Only eight total capacities allow a tie <em>after</em> the first visible loss. None divides evenly across the 148 SMs. With exactly 49 slots per SM, 7,252 reads can finish on time and every longer burst takes extra ticks. At 50 per SM the ideal finish is attainable for every length.</p>
+</section>
+<section id="rules">
+<h2>How do we know the schedule is optimal?</h2>
+<p>Number the reads from zero. Let <i>X[i]</i> be the earliest service start of read <i>i</i>, measured in units of 1/14,985 tick. In these units the link needs 2,032 per packet. The faster first queue and the slower second queue reduce to this recurrence for identical full misses.</p>
+<div class="formula">
+<code>X[0] = 0</code><br>
+<code>X[i] = max(X[i − 1] + 2032, 14985 × (994 + ceil(X[i − k] / 14985)))</code>
+<br><span>Ignore the second term when i &lt; k. The finish of N reads is 994 + ceil(X[N − 1] / 14985) ticks.</span>
+</div>
+<ol>
+<li><b>Necessity.</b> The link must serve the previous packet. At most <i>k</i> slots are available. Completions stay ordered, so the packet <i>k</i> places earlier must have returned. This holds for every legal finite prefix, without assuming that it continues forever.</li>
+<li><b>Attainment.</b> Grant packet <i>i</i> at the integer part of <i>X[i]/14,985</i>. Assign the slots in a cycle, inserting a final group of 1 to 29 slots halfway through the preceding block of 148 when there is one. Lean proves every slot is available, every SM waits at least four ticks between grants and the two queues attain the lower bound.</li>
+</ol>
+<p>The 994-tick assumption comes from converting a <a href="https://arxiv.org/pdf/2611.07535#page=10">published cross-die dependent read</a> to the model clock. The <a href="https://arxiv.org/pdf/2612.19167#page=9">first queue’s 23 TB/s</a> also comes from a separate experiment. Their applicability to this workload is an assumption.</p>
+</section>
+<section id="speed">
+<h2>How can 32 checks cover any length?</h2>
+<p>A path that delays the answer can advance by one packet for 2,032 service units. It can also jump <i>k + b</i> positions for <i>994 + ceil(2,032 b / 14,985)</i> ticks. The optimum is the largest time required by any such path. Its jumps quantify waiting constraints. The chip still transfers one packet at a time.</p>
+<div class="card">
+<h3>A path that forces the selected finish</h3>
+<p id="path" class="muted"></p>
+<div class="scroll"><table><thead><tr><th>Offset b</th><th>Occurrences</th><th>Advance each</th><th>Cost each</th></tr></thead><tbody id="moves"></tbody></table></div>
+<p class="answer" id="sum"></p>
+<details><summary>Inspect the candidates</summary><p class="muted">Rows list the base offset for a range of jump counts. Short ranges can yield duplicate candidates or a count too large for the burst. The latter scores zero in Lean.</p><div class="scroll" id="candidates">
+<table><thead><tr><th>Band</th><th>Jumps</th><th>Extra finish ticks</th><th>Service units behind maximum</th></tr></thead><tbody id="sample"></tbody></table>
+</div></details>
+</div>
+<ol>
+<li><b>Fix the number of jumps.</b> Spend spare packet advances to reach offsets with larger rounding effects. Each step from 0 to 1 adds 12,953 units. Moving from 1 to 8 or 8 to 15 adds 761 each time. From 15 to 37 and 37 to 59 the gain drops to 251. From 59 to 1,910 and 1,910 to 3,761 it is just three. Lean proves that taking these upgrades in order is optimal.</li>
+<li><b>Group the possible counts.</b> Five ranges correspond to the furthest affordable upgrade. Within each, increasing the number of jumps by a whole period changes the total by a fixed amount. For the two widest offset ranges the gain is already positive after one more jump whenever <i>k</i> is below 7,338.</li>
+<li><b>Keep one end of each sequence.</b> Depending on the sign, keep either the first or the last period. That leaves 1 + 7 + 22 + 1 + 1 candidates. At 7,338 slots or more, the uninterrupted link is optimal, so one check suffices.</li>
+</ol>
+<p>The bound is on the number of candidates. Arithmetic on longer integers can take more time. The calculator uses integer arithmetic locally in the browser.</p>
+</section>
+<section id="minimal">
+<h2>What changes when we round the answer?</h2>
+<p>Consider recurrences with an unlimited-slot baseline and a list of terms. Each term takes the result a fixed positive number of positions earlier and adds a fixed nonnegative cost. We take the maximum. Lean proves the following worst-case minima in that class, even allowing a different list for every slot count.</p>
+<div class="scroll"><table>
+<thead><tr><th>Output</th><th>Minimum terms</th><th>Offsets b added to k</th></tr></thead>
+<tbody><tr><th>Service start</th><td>8</td><td>0, 1, 8, 15, 37, 59, 1,910, 3,761</td></tr>
+<tr><th>Whole-tick finish</th><td>5</td><td>0, 1, 15, 59, 3,761</td></tr></tbody></table></div>
+<p>At 5,920 slots, eight jumps in the service delay occur before two slot rotations. Each requires a distinct shift. Once the output is rounded to ticks, three offsets can be exchanged for neighbors without changing the maximum. The first four remaining terms are forced at particular burst lengths. At <button data-pair="5920,11592">11,592 reads</button> those four all fall short.</p>
+<p>The <a href="../#minimum">steady rate test</a> answers a different question. Four affine inequalities suffice to decide sustained throughput for arbitrary equal allocations across the chip. At 40 slots per SM, predicting every finite finish with this recurrence still needs five terms.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the calculation</h2>
+<p><a href="bursts.zip" download><b>Download the proof and calculator ↓</b></a> · <a href="README.md">Run guide</a> · <a href="ExactBurst.lean">Lean entry point</a> · <a href="burst.mjs">Browser implementation</a></p>
+<p>With Node.js 22+, run <code>node build/calculate.mjs 7337 7368</code> after extracting the package. Use <code>python3 -BSu verify.py --fresh --queues</code> with Python 3.11+, Lean 4.37.1 and leanchecker for all checks.</p>
+<p>The browser and Lean agreed on all 39,635 queries. An independent two-queue replay checked 4,300,043 transitions. These are implementation checks. The proof covers all positive lengths under the stated assumptions. It does not identify a physical B300 slot count.</p>
+<details><summary>SHA-256 of bursts.zip</summary><code class="hash">d078cafc11a2a2c851298167955feb32517bdc2bf134370b702b7c957a9883ba</code></details>
+<p><a href="../">← Back to read capacity and kernel forecasts</a></p>
+</section>
+</main></div>
+  <script defer src="../../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/locality/bursts/"></script>
+</body></html>
