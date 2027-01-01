@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can cache replacement explain the third launch?</title>
+<meta name="description" content="Replay eight B300 cache hypotheses across 126 inputs. Compare consecutive calls, inspect traffic and verify the best possible fit with Lean.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="../locality/locality.css">
+<link rel="stylesheet" href="results.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#rules">Skip to the comparison</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Replacement</a>
+<a href="#score">Two tests</a>
+<a href="#rules">Compare eight rules</a>
+<a href="#single">Run an input</a>
+<a href="#detail">Browse the errors</a>
+<a href="#limit">Check the limit</a>
+<a href="#design">How it works</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../clocks/">Clock variation ↗</a>
+
+
+<a href="../">Memory and history ↗</a>
+<a href="../locality/">Read sources ↗</a>
+<a href="../locality/bursts/">Finite bursts ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Cache replacement &nbsp; / &nbsp; Results</div>
+<h1>Why is the third call faster?</h1>
+<p>On a B300, vLLM’s MoE sum took <strong>4.896 µs less</strong> on its third call. Changing the cache replacement rule helped the simulator predict part of the drop. Even the largest of the eight predictions was only <strong>0.672 µs</strong>.</p>
+<div class="actions"><a class="primary" href="#rules">Compare rules</a><a href="#single">Run locally</a><a href="predictions.csv" download>Get the data ↓</a></div>
+</header>
+<div class="kpis"><a href="#single"><b>2,256 <i>rows</i></b>One MoE sum input<small>Same tensors on all three calls</small></a>
+<a href="#score"><b class="blue">8 <i>rules</i></b>Two memory charges per policy<small>4,032 runs · 12,096 launches</small></a>
+<a href="#limit"><b class="teal">44 <i>of 126</i></b>Inputs still ruled out<small>Even after mixing all 32 forecasts</small></a></div>
+<p class="note">Hardware times come from an earlier experiment on one B300. These are retrospective comparisons. All rules use the same instruction paths and the same four address seeds across operators. No kernel gets its own timing correction.</p>
+<section id="score">
+<h2>Two ways to judge a prediction</h2>
+<p>The earlier simulator predicted the same time on calls two and three for all 126 inputs. On the device, 110 paired medians showed a speedup. We tested whether keeping a different set of cache lines between calls could explain it.</p>
+<p><b>For the change in time</b>, random replacement with partial charging lowered the mean absolute error from 591 to 519 ns across the full panel. It helped 61 inputs and hurt 65. Sorting by improvement, the ten largest gains account for 83% of the net reduction. On the five ATen operators, static RRIP with partial charging had the lowest error at 263 ns.</p>
+<p><b>For the time of each call</b>, random replacement with whole charging had the lowest mean absolute percentage error, 29.45%, down from 33.12%. It still predicted a time below the fastest hardware trial at 354 of 378 positions. Only 39 landed within 10% of the measured median.</p>
+<div class="scroll"><table><thead><tr><th>Replacement rule</th><th>ATen Δ MAE</th><th>Time MAPE</th><th>Other two Δ MAE</th><th>Time MAPE</th></tr></thead><tbody>
+<tr><td>Earlier</td><td>0.316</td><td>35.93%</td><td>1.276</td><td>26.09%</td></tr>
+<tr><td>LRU · whole</td><td>0.316</td><td>34.83%</td><td>1.286</td><td>24.01%</td></tr>
+<tr><td>LRU · partial</td><td>0.316</td><td>36.34%</td><td>1.287</td><td>26.16%</td></tr>
+<tr><td>Tree PLRU · whole</td><td>0.302</td><td>34.68%</td><td>1.262</td><td>23.90%</td></tr>
+<tr><td>Tree PLRU · partial</td><td>0.303</td><td>36.23%</td><td>1.258</td><td>26.02%</td></tr>
+<tr><td>SRRIP · whole</td><td>0.271</td><td>34.99%</td><td>1.199</td><td>24.05%</td></tr>
+<tr><td>SRRIP · partial</td><td>0.263</td><td>36.46%</td><td>1.184</td><td>26.30%</td></tr>
+<tr><td>Random · whole</td><td>0.349</td><td>32.63%</td><td>1.180</td><td>21.49%</td></tr>
+<tr><td>Random · partial</td><td>0.302</td><td>35.93%</td><td>1.059</td><td>26.78%</td></tr>
+</tbody></table></div>
+
+<p>The two groups are 90 ATen inputs and 36 inputs for FlashInfer SwiGLU and vLLM MoE sum. Δ MAE is the error in the change from the second call to the third, in µs. Each row averages the cycle counts of four fixed address mappings before converting at 2,032 MHz. The results describe these eight alternatives. A choice made after seeing these times still needs an independent test.</p>
+</section>
+<section id="rules">
+<h2>Compare the eight rules</h2>
+<p>A positive change means the later call was faster. The error in this change uses the median of the differences measured <strong>within each trial</strong>. Time error compares the three predicted times with the three position medians. Choose a rule in the table to see what happens on one input.</p>
+<div class="card">
+<fieldset id="controls" class="controls" disabled>
+<label class="stretch" for="panel">Cases<select id="panel">
+<option value="all">All seven operators</option>
+<option value="primary">Five ATen operators</option>
+<option value="diagnostic">SwiGLU and MoE sum</option>
+<option value="at_add">ATen add</option>
+<option value="at_gelu">ATen GELU</option>
+<option value="at_mul">ATen multiply</option>
+<option value="at_silu">ATen SiLU</option>
+<option value="at_tanhgelu">ATen tanh GELU</option>
+<option value="fi_swiglu">FlashInfer SwiGLU</option>
+<option value="v_combine">vLLM MoE sum</option>
+</select></label>
+<label for="pair">Change<select id="pair"><option value="0">Call 1 → 2</option><option value="1">Call 2 → 3</option><option value="2">Call 1 → 3</option></select></label>
+<label for="seed">Address mapping<select id="seed"><option value="-1">Mean of four</option><option value="0">Seed 0</option><option value="1">Seed 1</option><option value="2">Seed 2</option><option value="3">Seed 3</option></select></label>
+<button type="button" id="reset">Reset</button>
+</fieldset>
+<div id="error" role="alert">Reading 4,032 simulations and checking 504 certificates…</div>
+<div id="selected" class="muted"></div>
+<div class="summary" id="stats" aria-live="polite"></div>
+<div class="scroll comp"><table><thead><tr><th scope="col">Rule</th><th scope="col">Δ MAE</th><th scope="col">Δ bias</th><th scope="col">Δ ≠ 0</th><th scope="col">Time MAE</th><th scope="col">Time MAPE</th><th scope="col">≤ 10%</th><th scope="col">Too fast</th></tr></thead><tbody id="body"></tbody></table></div>
+<p id="worst"></p>
+<details><summary>How to read the table</summary>
+<p><b>Δ MAE</b> is the mean absolute error in the selected change, in µs. <b>Δ bias</b> uses signed errors in µs. A negative value means the model predicts less of a drop on average. <b>Δ ≠ 0</b> counts inputs with a nonzero prediction for that change.</p>
+<p>Time MAE uses µs. Time MAPE uses absolute percentage errors. The last two columns count individual times within 10% of their medians and times faster than every recorded trial. The earlier two-stack forecast ignores the seed control. Equal weight goes to each input, including those with one fewer trial.</p>
+</details></div>
+<p>The two panels favor different rules for the change in time. Switch between them to see how much of a gain comes from the two additional operators. Use one seed at a time to check whether changing the address mapping changes the conclusion.</p>
+</section>
+<section id="single" tabindex="-1">
+<h2>Follow three launches</h2>
+<p>The first call follows a 320 or 384 MiB sweep of unrelated memory. The next two calls reuse the same addresses. Only the model’s cache persists. The graph shows times in µs. Green bars cover the full measured ranges.</p>
+<div class="card">
+<fieldset class="controls" id="inputs" disabled>
+<label class="stretch" for="job">Operator and rows<select id="job"></select></label>
+<label class="stretch" for="policy">Selected rule<select id="policy"></select></label>
+</fieldset>
+<div class="presets">
+<button disabled data-single="248808e33337a1cf">MoE sum · 2,256</button>
+<button disabled data-single="3a3aea4788523be7">SwiGLU · 3,888</button>
+<button disabled data-single="7558f095c65d5c3e">GELU · 6,048</button>
+</div>
+<p class="muted" id="sub"></p>
+<div class="plot" id="plot"></div>
+<div class="key"><span><i style="background:#78baff"></i>Selected rule</span><span><i style="background:#75dfc5"></i>B300 median and range</span><span><i style="background:#efbb77"></i>Earlier forecast</span></div>
+<div class="scroll "><table><thead><tr><th scope="col">Call</th><th scope="col">Median</th><th scope="col">Range</th><th scope="col">Earlier</th><th scope="col">Selected</th><th scope="col">Error</th></tr></thead><tbody id="readings"></tbody></table></div>
+<h3>Paired changes in µs</h3>
+<div class="scroll "><table><thead><tr><th scope="col">Calls</th><th scope="col">Measured</th><th scope="col">Earlier</th><th scope="col">Selected</th><th scope="col">Error</th></tr></thead><tbody id="changes"></tbody></table></div>
+<p class="muted">Error is the selected prediction minus the measurement. Subtracting two medians in the first table can differ from the paired change.</p>
+<h3>What did the model read?</h3>
+<div class="scroll "><table><thead><tr><th scope="col">Call</th><th scope="col">All hit</th><th scope="col">Partial</th><th scope="col">All miss</th><th scope="col">HBM reads (MiB)</th><th scope="col">Reads + writes (MiB)</th></tr></thead><tbody id="traffic"></tbody></table></div>
+<p class="muted">Each read has four 128-byte parts. A partial hit means one, two or three parts missed. The last two columns count predicted HBM traffic. The device measurements here supply only times.</p>
+<details><summary>See all four simulated seeds</summary>
+<div class="scroll "><table><thead><tr><th scope="col">Seed</th><th scope="col">Call 1 cycles</th><th scope="col">Call 2 cycles</th><th scope="col">Call 3 cycles</th><th scope="col">2 → 3 (µs)</th></tr></thead><tbody id="seeds"></tbody></table></div>
+</details>
+<details><summary>See each hardware trial in ns</summary>
+<div class="scroll "><table><thead><tr><th scope="col">Trial</th><th scope="col">Call 1</th><th scope="col">Call 2</th><th scope="col">Call 3</th><th scope="col">1 → 2</th><th scope="col">2 → 3</th><th scope="col">1 → 3</th></tr></thead><tbody id="observations"></tbody></table></div>
+</details>
+<h3>Run the instruction model in this browser</h3>
+<p>Only the program, block count, rule and seed go into the simulation. It runs in a worker on your CPU. The page checks its outputs against the saved simulation. Large inputs can take several seconds per seed.</p>
+<div class="presets"><button type="button" class="go" id="run" disabled>Simulate all four seeds</button><button type="button" id="cancel" hidden>Cancel run</button></div>
+<div id="message" role="status"></div>
+</div>
+<p>For the 2,256-row MoE sum, every trial showed a drop between 4.576 and 5.760 µs. With LRU and partial charging, predicted traffic actually rose from 51.13 to 51.88 MiB, including writes. Random replacement with whole charging lowered it from 85.01 to 79.33 MiB. Its predicted drop was still 4.224 µs short of the paired median.</p>
+</section>
+<section id="detail">
+<h2>Where does the rule help?</h2>
+<p>Each row shows the selected change in µs. A positive gain means the rule is closer to the measured change than the earlier forecast. Pick an input to see its simulated and measured calls.</p>
+<div class="card">
+<div class="controls"><label for="sort">Order by<select disabled id="sort"><option value="change">Largest observed change</option><option value="loss">Largest prediction error</option><option value="gain">Largest gain</option><option value="rows">Fewest rows</option></select></label></div>
+<div class="scroll scroller"><table><thead><tr><th scope="col">Input</th><th scope="col">Measured</th><th scope="col">Earlier</th><th scope="col">Selected</th><th scope="col">Abs. error</th><th scope="col">Gain</th></tr></thead><tbody id="cases"></tbody></table></div>
+</div>
+</section>
+<section id="limit">
+<h2>Could any combination work?</h2>
+<p>For each input, allow any blend of its 32 predictions. It must use the same weights and one extra nonnegative delay for all three calls. Give it the full measured ranges or require the medians. The calculator finds the smallest extra allowance needed per position.</p>
+<p>The calculation includes every seed and rule, regardless of the current selection. It lets each input have its own combination. This gives the model an advantage in the test. <strong>None of these choices enters the predictions above.</strong></p>
+<div class="card">
+<fieldset class="controls" id="settings" disabled>
+<label for="freq" class="stretch">Cycles to time<select id="freq"><option value="wide">1,800–2,400 MHz per launch</option><option value="fixed">2,032 MHz fixed</option></select></label>
+<label for="span" class="stretch">Measured target<select id="span"><option value="full">Entire observed range</option><option value="center">Position median</option></select></label>
+</fieldset>
+<div class="summary" id="floors" aria-live="polite"></div>
+<p id="witness"></p>
+<div class="scroll "><table><thead><tr><th scope="col">Rule</th><th scope="col">Seed</th><th scope="col">Weight</th><th scope="col">Cycles 1</th><th scope="col">Cycles 2</th><th scope="col">Cycles 3</th></tr></thead><tbody id="support"></tbody></table></div>
+<p class="muted">The weights are rounded for display. The page verifies the exact fractions with integers. The clock range changes the duration of a cycle and leaves the predicted work unchanged.</p>
+</div>
+<p>At fixed 2,032 MHz, <b>107 of 126</b> inputs still fail using the full ranges and ±32 ns. With independently variable clocks, <b>44</b> fail. In particular, the MoE sum at 2,256 rows needs at least 593.4 ns of allowance. The SwiGLU case at 3,888 rows can meet its full ranges with no extra allowance under the same relaxed clocks. A pass only shows that some combination can work for those three observations.</p>
+</section>
+<section id="design">
+<h2>How the model works</h2>
+<p>The model starts with all target lines absent. It keeps the <a href="../../#simulator">earlier instruction and scheduling rules</a>, including 21 outstanding reads per SM, and divides the cache into two partitions. Each partition has 32,384 sets of 16 ways. Each way holds a 128-byte line. This preserves the reported byte capacity. The geometry, address mapping and starting contents are assumptions.</p>
+<p><b>What gets evicted?</b> LRU replaces the least recently used line in a full set. Tree PLRU uses a binary tree to approximate recency. Static RRIP estimates how soon a line will be reused. Random replacement draws a victim from a reproducible sequence. All four preserve their state between the three calls.</p>
+<p><b>What goes to HBM?</b> With whole charging, a miss on any of the four parts of a read costs 512 bytes. Partial charging counts only the missing parts. Stores cost 512 bytes in both cases. The model always checks the home partition of a read. <a href="../locality/">The read source experiment</a> allows another copy to serve the request.</p>
+<p><b>What was checked?</b> All 4,032 cold launches reproduced the earlier instruction schedule. A separate C++ program replayed memory events for all three positions. The eight smallest controls, one for each instruction path, also ran under a second ordering of the simulator, covering 256 comparisons.</p>
+<p>Each case uses width 4,096 and one of 18 row counts. A complete trial contains three consecutive calls on a single B300. The archive has 12 or 13 such triples per input, for 1,634 triples in all. See the <a href="../../#method">measurement design</a>, <a href="../../#accuracy">earlier predictions</a> and <a href="../clocks/">clock sensitivity</a>.</p>
+<p>The two previously published twelve-call tests use different inputs. Their <a href="../">forecasts</a> stay unchanged and are excluded from this comparison.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the results</h2>
+<p><a href="conflicts.zip" download><b>Full archive ↓</b></a> · <a href="README.md">Run guide</a> · <a href="Replacement.md">Protocol</a> · <a href="predictions.csv" download>Predictions</a> · <a href="data.json">Raw data for this page</a> · <a href="simulate.mjs">Browser runner</a></p>
+<p>In a writable copy, run <code>python3 -BSu verify.py</code> with Python 3.12 and Node.js 22. Add <code>--fresh</code> for Lean 4.37.1 and <code>--compile</code> to rebuild the WebAssembly with LLVM 23.1.3. The <a href="SharpMixture.lean">bound</a> and <a href="AllInputs.lean">panel checks</a> cover 126 inputs under four assumptions. Python and JavaScript also check 3,268 optimizations on individual trials.</p>
+<p>The proofs concern the supplied cycle counts and timing windows. They do not establish the true B300 replacement rule, clock range or scheduling behavior. The simulation and transcription into Lean are checked separately.</p>
+<details><summary>SHA-256 of the archive</summary><code class="hash" id="digest">19467ddc1adc3a11b5ea14c88f80804ad221fba3c8d13606485411402934109b</code></details>
+<p><a href="../">← Back to memory and history</a></p>
+</section>
+</main></div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/conflicts/"></script>
+</body></html>
