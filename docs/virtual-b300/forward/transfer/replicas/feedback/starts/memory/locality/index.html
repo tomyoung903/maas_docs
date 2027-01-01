@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · How many read slots are enough?</title>
+<meta name="description" content="A Lean proof of the exact read capacity for a two-queue GPU model. Try each of five rate limits and compare two B300 kernel predictions.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="locality.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#capacity">Skip to the simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Read capacity</a>
+<a href="#capacity">Try a slot count</a>
+<a href="#round">Seven extra slots</a>
+<a href="#proof">Five inequalities</a>
+<a href="#minimum">Why five is minimal</a>
+<a href="#source">Where a read goes</a>
+<a href="#kernels">Kernel predictions</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../">Memory and history ↗</a>
+<a href="../sweep/">Cache preparation ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../../../../inversion/">Earlier supply law ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Memory service</div>
+<h1>How many read slots are enough?</h1>
+<p>To keep a 7.67232 TB/s link busy, average bandwidth times latency suggests 7,331 slots. Give each read a deadline on a whole clock tick and the exact minimum becomes <strong>7,338</strong>. Which step costs the other seven?</p>
+<div class="actions"><a class="primary" href="#capacity">Test a schedule</a><a href="#minimum">Check minimality</a><a href="#kernels">See kernel times</a></div>
+</header>
+<div class="kpis">
+<a href="#round"><b>7,338 <i>slots</i></b>Minimum to sustain the link<small>Independent 512 B reads</small></a>
+<a href="#proof"><b class="teal">50 <i>per SM</i></b>With equal capacity on all 148<small>7,400 slots in total</small></a>
+<a href="#minimum"><b class="blue">5 → 4 <i>tests</i></b>Fewest affine tests needed<small>All capacities → uniform capacities</small></a>
+</div>
+<p class="note">This is a complete result for <b>one queue model</b>. A slot holds one request until its data returns. We assume a 994-tick read path, unlimited independent demand, a 2,032 MHz clock and no writes or cache hits. The physical slot count and the application’s ability to keep those slots busy are open questions.</p>
+<section id="capacity">
+<h2>Try a slot count</h2>
+<p>Each streaming multiprocessor (SM) can issue one of these reads every four ticks. The chip has two shared queues in series, first L2 and then high-bandwidth memory (HBM). For this experiment every read needs both. The slot count can constrain the rate even when there are enough SMs.</p>
+<div class="card">
+<div class="controls">
+<label for="allocation">Assignment<select id="allocation"><option value="1">Total slots</option><option value="148">Equal slots per SM</option></select></label>
+<label for="slots" id="slotLabel"><span id="slotUnit">Total slots</span><input id="slots" type="number" min="1" max="14800" value="7331" step="1"></label>
+<label for="dial" class="stretch">Capacity<input id="dial" type="range" min="1" max="14800" step="1" value="7331"></label>
+</div>
+<div class="presets" aria-label="Examples"><button data-k="3108">21 per SM</button><button data-k="6660">45 per SM</button><button data-k="7331">7,331</button><button data-k="7337">One short</button><button data-k="7338">Exactly enough</button><button data-k="7400">50 per SM</button></div>
+<div class="summary" id="limits"></div>
+<div class="plot" id="bars"></div>
+<div class="answer" id="rateText" aria-live="polite"></div>
+<details><summary>Inspect every limit</summary>
+<div class="scroll"><table><thead><tr><th>Test</th><th>Packets per tick</th><th>TB/s</th><th>At nominal rate</th></tr></thead><tbody id="checks"></tbody></table></div>
+</details>
+</div>
+<p>For comparison, a <a href="https://arxiv.org/pdf/2611.07535#page=12">separate B300 streaming experiment</a> measured 6.9751 TB/s on an interleaved read across 148 SMs. Sustaining that rate in <em>this model</em> requires at least 46 slots per SM with uniform capacity. This is a consistency check. A dependent pointer chase and a streaming load can have different delays.</p>
+</section>
+<section id="round">
+<h2>Where the seven extra slots come from</h2>
+<p>After the first packet, HBM service can start every 2,032/14,985 of a tick. Its issue time rounds down to the previous tick. Its slot becomes reusable at the first tick on or after the exact service start plus 994. An early release in another slot cannot cancel this deadline.</p>
+<div class="card">
+<div class="controls">
+<label for="wheel">Calendar<select id="wheel"><option value="peak">Offer the nominal rate</option><option value="best">Use the proved feasible rate</option></select></label>
+<button id="jump">First late slot</button><button id="previous" aria-label="Previous packet">−1</button>
+<label for="focus">Packet number<input id="focus" type="number" min="0" max="14984" value="1"></label>
+<button id="next" aria-label="Next packet">+1</button>
+</div>
+<p class="muted" id="tally"></p>
+<div class="plot" id="stair"></div>
+<div class="answer" id="stepText" aria-live="polite"></div>
+<details><summary>Queue trace around this packet</summary>
+<div class="scroll"><table><thead><tr><th>Packet</th><th>SM</th><th>Slot</th><th>Grant</th><th>Service start</th><th>Ready</th><th>Reuse</th><th>Slack</th></tr></thead><tbody id="ledger"></tbody></table></div>
+</details>
+</div>
+<p>At the nominal rate, every fractional phase appears once in 14,985 consecutive packets. At 7,337 slots the first eight requests, numbered 0 through 7, pass. Packet 8 needs tick 996. Its slot is requested again at tick 995. The calendar plays through conflicts to expose them. A real issuer would have to wait.</p>
+</section>
+<section id="proof">
+<h2>Can a different schedule avoid the conflict?</h2>
+<p>A failure of one schedule leaves other schedules open. The proof starts from an arbitrary legal schedule and derives the constraint it has to obey. Consider two requests issued <i>k + b</i> positions apart, with <i>k</i> slots available.</p>
+<ol>
+<li>The later request must wait until the packet <i>b</i> places after the first is ready. Otherwise the intervening requests and the new one would need <i>k + 1</i> slots at once. Completion order follows issue order in this read stream.</li>
+<li>Those <i>b</i> extra transfers take at least <i>b × 2,032/14,985</i> ticks. Round that up, then add 994. The same separation is required every time. Even unlimited initial preparation of finite duration cannot remove a sustained deficit.</li>
+<li>Conversely, if every separation holds, issue packet <i>i</i> at the integer part of <i>i/r</i> for target rate <i>r</i> packets per tick. Cycle through the slots. Reorder the last partial group if needed to keep four ticks between grants on the same SM. Lean proves each deadline is met.</li>
+</ol>
+<div class="formula"><code>r ≤ (k + b) / (994 + ceil(b × 2032 / 14985))</code><br><span>for b = 0, 1, 15, 59 &nbsp; · &nbsp; also r ≤ 14985 / 2032</span></div>
+<p>These five tests imply the same inequality for <b>every</b> nonnegative integer <i>b</i>. For each integer capacity range, one test bounds all the others. The proof checks the endpoints and extends the inequalities across the interval. When two tests tie, the table shows the first. It covers any positive rational rate and any positive integer slot count.</p>
+<div class="scroll"><table><thead><tr><th>Total slots</th><th>Binding test</th><th>Maximum packets per tick</th><th>Example</th></tr></thead>
+<tbody id="bands"></tbody></table></div>
+<p>The 59-packet test binds only for 7,297 to 7,337 slots. The nearest uniform totals are 7,252 and 7,400. This is why the same model needs only four tests under equal allocation.</p>
+</section>
+<section id="minimum">
+<h2>Why can’t we use fewer tests?</h2>
+<p>Each orange point violates exactly one limit. Pick two. Their midpoint is a feasible rate at an integer capacity. Any linear inequality that rejects both endpoints must also reject the midpoint. So each orange point needs its own inequality, even if we write a completely different set of tests.</p>
+<div class="card">
+<div class="controls">
+<label for="firstBad">First point<select id="firstBad"></select></label>
+<label for="secondBad">Second point<select id="secondBad"></select></label>
+</div>
+<div id="triangle" class="plot"></div>
+<div id="midpoint" aria-live="polite"></div>
+</div>
+<p>All ten pairs pass this check. Four of the points, and all six of their midpoints, also have equal allocation. The lower bound applies to a conjunction of affine inequalities in slot count and throughput. It does not count arbitrary logical formulas or other aspects of GPU execution.</p>
+</section>
+<section id="source">
+<h2>Where does a kernel read come from?</h2>
+<p>Our earlier timing model charged the same miss delay regardless of where the data lived. A <a href="https://arxiv.org/pdf/2611.07535#page=10">study of eight B300 GPUs</a> found very different dependent-load times for local and remote HBM. Its <a href="https://arxiv.org/pdf/2611.07535#page=12">fabric counters</a> also support a local copy for repeated reads. The new model checks the requesting cache before going to the other die. In this model the slowest of the four 128-byte parts determines the delay for a 512-byte read.</p>
+<div class="scroll"><table>
+<thead><tr><th>One 128-byte part</th><th>Delay used</th><th>Rounded ticks</th><th>Basis</th></tr></thead>
+<tbody>
+<tr><th>Local L2 hit</th><td>135.8 ns</td><td>276</td><td>Same-die resident data</td></tr>
+<tr><th>Local copy hit</th><td>138.8 ns</td><td>283</td><td>Resident data allocated remotely</td></tr>
+<tr><th>Local HBM</th><td>295.3 ns</td><td>601</td><td>Same-die large working set</td></tr>
+<tr><th>Remote L2, no copy</th><td>329.3 ns</td><td>670</td><td>Inferred from the difference between the two HBM paths</td></tr>
+<tr><th>Remote HBM</th><td>488.8 ns</td><td>994</td><td>Cross-die large working set</td></tr>
+</tbody></table></div>
+<p>We round up at 2,032 MHz. The remote L2 estimate adds 488.8 − 295.3 ns to 135.8 ns. A separate prediction tries 138.8 ns for this case. The <a href="https://arxiv.org/pdf/2612.19167#page=9">23 TB/s L2 rate</a> comes from another study. None of these quantities was fitted to our kernels. A delay in a dependent test need not apply to a vector load.</p>
+</section>
+<section id="kernels">
+<h2>Two kernel predictions before measurement</h2>
+<p>Starting with no target lines, simulate twelve launches with unchanged addresses. The model predicts times for a complete kernel with instructions, dependencies, stores, cache hits and changing SM placement. The five tests above apply only to its idealized cold read stream.</p>
+<div class="card">
+<div class="controls">
+<label for="kernel">Program<select id="kernel"><option value="69df9f834739c46b">BF16 fmax · 16,192 blocks</option><option value="5c15092cac1861a9">FP16 addcmul · 11,777 blocks</option></select></label>
+<label for="rule" class="stretch">Timing rule<select id="rule"></select></label>
+<label for="launch">Launch<select id="launch"></select></label>
+</div>
+<div class="summary" id="times"></div>
+<div class="plot" id="traces"></div>
+<div id="parts"></div>
+<p class="muted" id="ruleText"></p>
+<details><summary>All eight rules in µs</summary><div class="scroll"><table id="forecasts"></table></div></details>
+</div>
+<p class="note"><b>A change of direction.</b> With the full rule 4, the third call is faster than the second by 0.260 µs for fmax and 0.384 µs for addcmul. Rule 0 predicts slowdowns of 0.006 and 0.025 µs. Repeating the calls on a B300 can test the sign of that difference if the measurement uncertainty is small enough.</p>
+<p id="status" role="status">Loading the forecast records…</p>
+<p>These are secondary predictions. We keep the <a href="../../#forecast">original study</a> and <a href="../#forecast">replacement models</a> separate. The four address seeds carry equal weight. No timing result from either target test was used. Launch 1 assumes all target lines are absent. The <a href="../sweep/">preparation study</a> explains why that assumption needs a check.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the proof and forecasts</h2>
+<p><a href="locality.zip" download><b>Download the CPU package ↓</b></a> · <a href="README.md">Run guide</a> · <a href="Sources.md">Model assumptions</a> · <a href="pre.json">Raw cycle sums</a> · <a href="rates.json">Rate limits</a></p>
+<p>Extract the package and run <code>python3 -BSu verify.py</code> with Node.js 22+ installed. Use <code>--fresh</code> for nine Lean modules and a fresh Lean kernel replay, <code>--compile</code> to rebuild the simulator, or <code>--run both</code> for both scheduling modes.</p>
+<p>Lean proves the supply law. An independent integer implementation enumerates all 14,985 service residues. A C++ checker replays the cache accesses, queue times and credits from the vector simulator. Agreement between programs does not establish that a physical B300 follows their assumptions.</p>
+<details><summary>SHA-256 of locality.zip</summary><code class="hash">5cfcdef2c1a1abed169b931f37b139e58027bb6795f53dd1f4267483435e402c</code></details>
+<p><a href="../">← Memory history and forecasts</a></p>
+</section>
+</main>
+</div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/locality/"></script>
+</body></html>
