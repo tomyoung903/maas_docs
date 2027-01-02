@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can one cache size explain the timings?</title>
+<meta name="description" content="A Lean-checked B300 experiment on 408 kernel shapes. See where fully associative LRU loses information, even when warp scheduling can adapt after every miss.">
+<link rel="icon" type="image/svg+xml" href="../../mark.svg">
+<link rel="stylesheet" href="../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../state/reuse/reuse.css">
+<link rel="stylesheet" href="capacity.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#experiment">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../"><img src="../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Shared capacity</a>
+<a href="#experiment">Change the assumptions</a>
+<a href="#evidence">Why the timings conflict</a>
+<a href="#curve">More thresholds</a>
+<a href="#rule">What Lean proves</a>
+<a href="#check">Reproduce the study</a>
+<div class="aside"><a href="../">Run the simulator ↗</a>
+<a href="../../">Virtual B300 ↗</a>
+<a href="../../benchmarks/">Benchmark archive ↗</a>
+<a href="../../state/">Cache history ↗</a>
+<a href="../../state/reuse/">LayerNorm study ↗</a>
+<a href="../../forward/transfer/replicas/feedback/starts/memory/reordering/">Scheduling limits ↗</a>
+</div></nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp;/&nbsp; Memory behavior</div>
+<h1>Can one cache size explain the timings?</h1>
+<p>Across 408 kernel shapes, one shared capacity must miss at least one B300 time by <strong>8.51%</strong>. That gives the model every observed duration, an extra 32 ns on both sides and its own timing function for each shape. Against medians alone the limit rises to <strong>20.40%</strong>.</p>
+<div class="actions"><a class="primary" href="#evidence">See the contradiction</a><a href="../">Run a kernel</a><a href="capacity.zip" download>Data and proofs ↓</a></div>
+</header>
+<section id="experiment">
+<h2>Change the assumptions</h2>
+<p>Run the same kernel twice to warm the cache, sweep an unrelated buffer, then time the kernel again. If the model cannot distinguish two sweeps, it must return the same time for both. How much error does that force?</p>
+<div class="card" id="box">
+<p id="load" role="status">Checking the B300 observations…</p>
+<noscript>Enable JavaScript to recompute the bounds, or <a href="capacity.zip" download>download the experiment</a>.</noscript>
+<div id="interactive" hidden>
+<div class="controls choose">
+<label>Workload<select id="group"></select></label>
+<label>Tags charged to the sweep<select id="policy">
+<option value="wide">Reads · generous</option><option value="both">Reads and writes</option><option value="reads">Reads · read-only target</option>
+</select></label>
+<label>Allowed B300 times<select id="mode"><option value="pad">Full range ± 32 ns</option><option value="range">Full range</option><option value="median">Median only</option></select></label>
+<label>Error tolerance<select id="limit"><option value="3">3%</option><option value="10">10%</option></select></label>
+</div>
+<div class="row"><div><span class="muted" id="kLabel">Shared thresholds</span><div id="sites" role="group" aria-labelledby="kLabel"></div></div>
+<div class="controls examples"><button id="sum">Two sums</button><button id="middle">Medians</button><button id="reset">Reset</button><button id="share">Copy link</button></div></div>
+<p id="scope" class="muted"></p>
+<div class="compare" id="numbers" aria-live="polite">
+<div>Smallest worst error<b id="worst" class="orange"></b><span id="ratio"></span></div>
+<div>Shapes that must miss<b id="shapes"></b><span id="threshold"></span></div>
+<div>Readings that must miss<b id="cases"></b><span id="bad"></span></div>
+<div>Least mean absolute error<b id="mean" class="blue"></b><span>Distance to allowed times</span></div>
+</div>
+<p class="muted" id="note">Each number is minimized separately with hindsight. The minimizing thresholds may differ. These limits tell us what the model can represent. For predictions made without observing the times, <a href="../">run the simulator</a>.</p>
+</div></div>
+</section>
+<section id="evidence">
+<h2>Why the timings conflict</h2>
+<div id="panel" class="card">
+<h3 id="assertion">Two different capacity requirements</h3>
+<p id="reason">When the two time ranges stay apart, the capacity must let the model tell those two sweeps apart. Each open bar shows where a single capacity can do that.</p>
+<div id="diagram" class="graph"></div>
+<div id="detail"></div>
+<p id="interpret"></p>
+</div>
+<p class="muted">Each pair uses the same target at two different sweep sizes. A 1 MiB sweep reads 1 MiB and writes another 1 MiB. The axis counts space in 128-byte tags, expressed in MiB. It shows constraints on a hypothetical model. Physical B300 cache capacity is not inferred from the chart.</p>
+</section>
+<section id="curve">
+<h2>What can extra thresholds buy?</h2>
+<p>Each additional threshold gives the decoder another measure of what could remain in the cache. Select a row to inspect the measurements that force its limit.</p>
+<div class="scroll">
+<table id="table"><thead><tr><th>Thresholds</th><th>Worst error</th><th>Shapes missed</th><th>Readings missed</th><th>Mean error</th></tr></thead><tbody id="frontier"></tbody></table>
+</div>
+<p class="muted" id="credit"></p>
+<details><summary>How the optimizer uses the timing ranges</summary>
+<p>For a recorded band [l, h] and relative tolerance e, the answer can be anywhere in [(1 − e)l, (1 + e)h]. For two bands, let L be the larger lower endpoint and H the smaller upper endpoint. If L exceeds H, one answer needs at least (L − H) / (L + H) relative error. Equality is allowed.</p>
+<p>For a group of measurements forced to share an answer, the smallest number of misses is the group size minus the most acceptable intervals covering a single time. To minimize mean absolute error, choose a median of the band endpoints and sum its distances to the bands. The mean divides that sum by the number of shape and history pairs.</p>
+<p>Moving a threshold just above the last sweep pressure below it preserves every distinction a decoder needs. There are 11 such places, hence 2,048 subsets. Your browser checks them all. A separate program constructs disjoint constraints and verifies that every class of tied measurements admits a common time at the claimed limit.</p>
+</details>
+</section>
+<section id="rule">
+<h2>What Lean proves</h2>
+<p>For a target that uses up to <em>w</em> distinct 128-byte tags, a pool with <em>c</em> slots reports how many target tags can survive pressure <em>x</em>. Every shape gets its own function of all these reports. The capacities are shared.</p>
+<div class="eq"><strong>Remaining tags</strong> &nbsp; min(w, max(0, c − x))</div>
+<div class="steps">
+<div><h3>1 &nbsp; Still warm</h3><p>If the larger sweep and the target both fit, every target tag is present. No hit test can distinguish the two histories.</p></div>
+<div><h3>2 &nbsp; Already cold</h3><p>If even the smaller sweep fills the pool, the target starts with no tags left. Its new accesses alone decide which target tags hit.</p></div>
+<div><h3>3 &nbsp; Between them</h3><p>To distinguish pressures a &lt; b, a threshold must satisfy <strong>a &lt; c &lt; b + w</strong>. If the open intervals do not overlap, a single threshold cannot serve both.</p></div>
+</div>
+<p>The proof allows a deterministic scheduler to see every target tag’s hit status. It may change the next warp, update queues, promote many tags or wait after a miss. When the histories agree at both extremes, induction forces the whole visible run to agree. Even an observer of that entire run must return the same answer.</p>
+<p>These conclusions assume fully associative least-recently-used replacement in each pool. Priming must cover every target tag that can be accessed. Scratch addresses are disjoint and all previous work has finished. The controller starts in the same visible state each time. The exclusion also covers nonlinear pressure functions that grow at least as fast as the selected rule in normalized units.</p>
+<p class="warning"><strong>Where the result ends.</strong> The best attainable error is exact for the abstract decoder. A particular cache and scheduler may perform worse. Set conflicts, address-dependent copies, changing clock state, unfinished memory work and different paths through the target can all break the assumptions. This experiment establishes neither the physical B300 replacement rule nor a progress guarantee.</p>
+</section>
+<section id="check">
+<h2>Reproduce the study</h2>
+<p>The experiment recorded 14 shuffled rounds on one B300. Discarding the first leaves 13 runs per history. The primary comparison uses 34 operators with 12 row counts each at width 4,096. It excludes the LayerNorm controls and three operators with assumed index streams. Older timings have informed this analysis. The expanded bands are a sensitivity test, not confidence intervals.</p>
+<div class="downloads"><div><h3><a href="capacity.zip" download>Data, programs and Lean proofs ↓</a> <span class="muted">7.08 MB</span></h3>
+<p>Unzip, enter the capacity directory and run with Python 3.11 or newer. Optional checks use Node.js 22, g++ with C++20 support and Lean 4.37.1. The archive works offline.</p>
+<pre>python3 -BSu verify.py
+python3 -BSu verify.py --audit
+python3 -BSu verify.py --fresh --scope wide</pre>
+</div><div><h3>What each check covers</h3>
+<p>Lean checks the inequalities against embedded integer tables. JavaScript and C++ independently check minimum counts and absolute errors. The archive includes the raw trials and the scripts that extract the tables.</p>
+<p><a href="panel.json">All 456 shapes and their ranges</a> · <a href="blocks.mjs">Browser calculation</a> · <a href="../transfer.csv" download>Hardware comparisons ↓</a></p></div></div>
+<details><summary>Verify the download</summary><p>SHA-256 of capacity.zip</p><code class="hash">00c7f01c7266fc2d3326269159f84b2e4d7ced94208b810eaa0d62988415b354</code>
+<p>For the 408 direct shapes, use <code>--scope primary</code> to include all nine assumption combinations. Use <code>--scope all</code> for the other groups and individual operators too. The full check may take hours.</p>
+</details>
+</section>
+</main></div>
+  <script defer src="../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/simulator/capacity/"></script>
+</body></html>
