@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Why is FP8 slower after a cache sweep?</title>
+<meta name="description" content="Replay three FP8 matrix kernels and inspect 10,764 B300 timings. Check a sharp mathematical limit on what thirteen timing rules can explain together.">
+<link rel="icon" type="image/svg+xml" href="../../mark.svg">
+<link rel="stylesheet" href="../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../simulator.css">
+<link rel="stylesheet" href="tensor.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#experiment">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../"><img src="../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">FP8 timing</a>
+<a href="#experiment">Run a kernel</a>
+<a href="#limits">Test the error limit</a>
+<a href="#accuracy">Compare all rules</a>
+<a href="#machine">Follow the memory path</a>
+<a href="#check">Run offline</a>
+<div class="aside">
+<a href="../">Main simulator ↗</a>
+<a href="../stores/">Store merging ↗</a>
+<a href="../capacity/">Cache capacity ↗</a>
+<a href="../../">Virtual B300 ↗</a>
+<a href="../../benchmarks/">Benchmark archive ↗</a>
+<a href="../../forward/">Blind tests ↗</a>
+</div></nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp;/&nbsp; FP8 matrix multiplication</div>
+<h1>Why is FP8 slower after a cache sweep?</h1>
+<p>For a 560-row matrix, the B300 took <strong>3.200 µs longer</strong> after a 320 MiB sweep. Our main model predicted a change of <strong>0.065 µs</strong>. Across 36 shapes, all 13 timing rules underestimate every measured duration.</p>
+<div class="actions"><a class="primary" href="#experiment">Replay the example</a><a href="#limits">Inspect the proof</a><a href="simulator.zip" download>CPU simulator ↓</a></div>
+</header>
+<section id="experiment">
+<h2>What happens before the multiply?</h2>
+<p>Run the same kernel twice to prime the cache. Then touch a scratch buffer, wait, or go straight to the third call. The comparison uses the third call only. Every matrix has 4,096 input columns and 2,048 output columns.</p>
+<p id="loading" role="status">Verifying the timing archive…</p>
+<noscript><p>Enable JavaScript for the controls or <a href="#check">run the experiment offline</a>.</p></noscript>
+<div class="card" id="box" hidden>
+<div class="controls choose">
+<label>Implementation<select id="op"></select></label>
+<label>Rows<select id="rows"></select></label>
+<label>Before the third call<select id="history"></select></label>
+<label>Timing rule<select id="mode"></select></label>
+</div>
+<div class="controls examples">
+<button data-preset="sweep">Scaled FP8 after eviction</button>
+<button data-preset="reverse">Wrong direction</button>
+<button data-preset="overlap">Overlapping buffers</button>
+<button id="share">Copy link</button>
+</div>
+<div id="values" class="compare" aria-live="polite"></div>
+<div id="verdict" class="eq"></div>
+<div class="controls plotHead"><h3 id="chartName">All 23 histories</h3><label>Plot<select id="axis"><option value="time">Duration</option><option value="change">Change from no sweep</option></select></label></div>
+<div class="legend"><span><i class="teal"></i>B300 median and range</span><span><i class="blue"></i>Model</span><span>µs · Pick a column to inspect it</span></div>
+<div id="chart" class="graph"></div>
+<div id="histories" class="historyButtons" aria-label="Choose a history"></div>
+<p id="caption" class="muted"></p>
+<div class="controls go"><button id="start">Run in browser</button><button id="stop" hidden>Stop</button><span id="progress" role="status"></span></div>
+<div id="fresh" hidden></div>
+<div class="command" id="cli"><code id="command"></code><button id="copy">Copy command</button></div>
+<p id="plan"></p>
+<details>
+<summary>Inspect the 13 rounds and all histories</summary>
+<p id="rounds"></p>
+<p>Times in µs. Each history appears once per shuffled round. We discarded the first round and kept the next 13. Δ subtracts the no-sweep median. Paired Δ takes the median after subtracting the no-sweep time within each round.</p>
+<div class="scroll"><table><thead><tr><th>History</th><th>Min</th><th>Median</th><th>Max</th><th>Model</th><th>Δ</th><th>Paired Δ</th><th>Model Δ</th></tr></thead><tbody id="trials"></tbody></table></div>
+</details>
+</div></section>
+<section id="limits">
+<h2>Can the 13 clocks explain the slowdown together?</h2>
+<p>Give each shape its own rule for combining the 13 predictions. Require just one property. Whenever <em>every</em> input time grows by at most a factor <i>r</i> ≥ 1, the combined time can grow by at most <i>r</i>. Positive rescaling, nonnegative sums, constant overheads, minima and maxima all obey this rule.</p>
+<div class="card" id="certificate" hidden>
+<div class="controls proofControls">
+<label>Shape<select id="shape"></select></label>
+<label>Acceptable hardware times<select id="band"><option value="2">Range plus 32 ns on each side</option><option value="1">Full observed range</option><option value="0">Median only</option></select></label>
+</div>
+<div class="controls examples"><button id="hardest">Largest lower bound</button><button id="follow">Use shape from above</button><button id="jump">Plot this pair ↑</button></div>
+<div class="witness" id="pair"></div>
+<div id="constraint"></div>
+<div class="controls threshold"><label for="threshold">Requested accuracy</label><input type="range" id="threshold" min="0" max="200" value="30" step="1"><output for="threshold" id="tval">3%</output></div>
+<div class="countline" id="blocks" role="group" aria-label="Accuracy limit by shape"></div>
+<p id="result" aria-live="polite"></p>
+<details><summary>Check the arithmetic and the 13 ratios</summary>
+<p>If the slower time is at least <i>L</i> and the faster time is at most <i>H</i>, relative error <i>e</i> requires a prediction ratio of at least (1 − <i>e</i>)<i>L</i> / ((1 + <i>e</i>)<i>H</i>). The clocks cap that ratio at <i>p</i> / <i>q</i>. Solving these inequalities gives the bound below.</p>
+<div class="formula"><i>e</i> ≥ <span class="fraction"><span><i>qL</i> − <i>pH</i></span><span><i>qL</i> + <i>pH</i></span></span><span id="exact"></span></div>
+<div class="scroll"><table><thead><tr><th>Clock</th><th>History A, ns</th><th>History B, ns</th><th>A / B</th></tr></thead><tbody id="ratios"></tbody></table></div>
+</details>
+</div>
+<p>Lean checks the lower bound and a matching construction over all 23 histories for each shape and each treatment of variation. The construction uses observed times to establish sharpness. It is excluded from the simulator. The proof covers rational responses with one positive denominator per shape. Other information, such as queue state, or a response that amplifies relative changes, could escape this limit.</p>
+<p class="muted">The intervals are sensitivity tests on the observed rounds. They carry no statistical coverage guarantee. Lean checks finite input tables and mathematical implications. The hardware timing mechanism remains open.</p>
+</section>
+<section id="accuracy">
+<h2>A better duration estimate still misses the change</h2>
+<p>Adding the sector clock reduced mean absolute percentage error from <strong>28.94%</strong> to <strong>21.36%</strong>. For the change from no sweep, the same model missed by <strong>1.670 µs</strong> on average. Simply predicting no change missed by <strong>1.669 µs</strong>.</p>
+<div class="card" hidden id="report">
+<div class="controls"><label>Compare rules on<select id="group"></select></label><span class="muted" id="n"></span></div>
+<div class="scroll"><table><thead><tr><th>Clock</th><th>Time error</th><th>MAE, µs</th><th>Within 10%</th><th>Δ MAE, µs</th><th>Paired Δ MAE, µs</th><th>320 MiB sign</th></tr></thead><tbody id="metrics"></tbody></table></div>
+<p id="reference"></p><p class="muted">Time error is the mean absolute percentage error. MAE averages absolute differences. The last column counts shapes with the correct sign of the change at 320 MiB. All 36 B300 medians rose. R1A predicts a drop on all 12 block-scaled shapes.</p>
+</div>
+<h3>Could it still choose a fast implementation?</h3>
+<p>At each row count and history, R1A picks the fastest measured implementation in <strong>158 of 276</strong> cases. Its pick is within 3% of the fastest in <strong>215</strong>. The average penalty is 1.54%, with a worst case of 12.47%.</p>
+<div class="card" id="ranking" hidden>
+<h3 id="rankTitle"></h3>
+<div class="scroll"><table><thead><tr><th>Implementation</th><th>Model, µs</th><th>B300, µs</th><th>Slower than best</th></tr></thead><tbody id="choices"></tbody></table></div>
+<p id="winner"></p></div>
+<p>The three scale formats can give different numerical results. This comparison assumes a caller can use any of them. It excludes conversion costs. These timings were available in earlier studies. Treat this as a retrospective test, separate from the <a href="../../forward/">blind evaluations</a>.</p>
+</section>
+<section id="machine">
+<h2>Follow the memory path</h2>
+<div class="card">
+<ol class="steps">
+<li><b>Issue the work.</b> A normalized instruction stream determines warp activity, dependencies, tensor instructions and address generation. The program image and launch geometry select the work. No target duration or per-kernel efficiency enters the clock.</li>
+<li><b>Track each read.</b> The main rule, R1A, keeps 1,036,288 tags of 128 bytes each in least-recently-used order. Each tag has four independently timed 32-byte sectors. A pending read can wait on a previous fill. Stores use service capacity, touch the tag and invalidate written data.</li>
+<li><b>Move a tile.</b> Misses and stores enter 240 queues selected by a hash of synthetic addresses. A tensor memory accelerator (TMA) transfer waits for both its last sector and its local transfer. This model lets the two overlap. That assumption and the address placement still need hardware tests.</li>
+<li><b>Time completion.</b> The baseline imposes response floors of 294 and 434 ticks for hits and misses. The machine converts ticks to ns at 2,032 MHz and rounds up. A pointer-chase latency may differ from the latency of a wide transfer.</li>
+</ol>
+<details><summary>What changes in each test?</summary>
+<p><b>R / C</b> selects 240 service lanes or one pooled lane. <b>1 / 0</b> enables or removes both response floors. <b>A / D</b> selects full or two-thirds capacity. <b>N / M</b> uses the corresponding capacity but lets only reads allocate tags. The earlier cold clock ignores history entirely.</p>
+<p><b>L, W, P, S</b> start from R1A. The block-scaled kernel spills temporary values into a 24-byte local frame per thread. L keeps this data private and charges a 47-tick read floor. W sends the stores to external service while retaining the private reads. P and S use private reads and writes with floors of zero and 294 ticks. The other two implementations have no such spills.</p>
+<p>The 47, 294 and 434 tick thresholds round up separate measurements of 46.5, 293.1 and 433.6 cycles. The last uses a sequential memory walk. The <a href="https://arxiv.org/pdf/2612.19167#page=9">independent latency probes</a>, NVIDIA’s <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html">capacity limits</a>, <a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/#memory-spaces">memory behavior</a> and <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/#cache-operators">cache hints</a> motivate these tests. They do not guarantee the modeled timing or retention.</p>
+</details>
+</div></section>
+<section id="check">
+<h2>Run offline</h2>
+<div class="actions"><a class="primary" href="simulator.zip" download>Simulator · 419 KiB ↓</a><a href="evidence.zip" download>Proofs, sources and measurements · 3.85 MiB ↓</a><a href="panel.json">Timing data</a></div>
+<p>Extract the simulator and use Node.js 22 or later. The CPU runner needs no GPU or timing archive. This example should return 5,648 ns and 11,475 ticks.</p>
+<pre><code>node predict.mjs --list
+node predict.mjs v_cutlass 560 --sweep 320</code></pre>
+<p>In the evidence folder, use Python 3.11 or newer and Node.js 22. The second command also needs Lean 4.37.1 with leanchecker. See the README for independent C++ checks, WebAssembly and the full replays.</p>
+<pre><code>python3 -BSu verify.py --audit --pack
+python3 -BSu verify.py --fresh</code></pre>
+<details><summary>SHA-256 checksums</summary><p>simulator.zip</p><code class="hash">6f5f629d7d1ac28057a777b29712a62e4acd6788d27a69eff0fdd39fccc9539e</code><p>evidence.zip</p><code class="hash">497e0802f0010daf9deb8ebca8d2a739fa3855c1624f6b6112200397806ff655</code></details>
+</section>
+</main></div>
+  <script defer src="../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/simulator/tensor/"></script>
+</body></html>
