@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · How many timings reveal a queue?</title>
+<meta name="description" content="Explore a proved 11-run strategy for one simulated memory queue. Change the timer error, test cache visibility and replay the proof on a CPU.">
+<link rel="icon" type="image/svg+xml" href="../../mark.svg">
+<link rel="stylesheet" href="../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../simulator.css">
+<link rel="stylesheet" href="probes.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#experiment">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../"><img src="../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Memory probes</a>
+<a href="#experiment">Find the backlog</a>
+<a href="#why">Why 11 runs?</a>
+<a href="#fixed">Skip a test</a>
+<a href="#noise">Time a busy cache</a>
+<a href="#history">Detect an eviction</a>
+<a href="#bits">Count visible states</a>
+<a href="#evidence">Check the evidence</a>
+<div class="aside">
+<a href="../copies/">Tensor copy timings ↗</a>
+<a href="../tensor/">FP8 forecasts ↗</a>
+<a href="../">Main simulator ↗</a>
+<a href="../../">Virtual B300 ↗</a>
+<a href="../../forward/">Blind tests ↗</a>
+</div></nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp;/&nbsp; Memory probes</div>
+<h1>How many timings reveal a queue?</h1>
+<p>Imagine replaying the same hidden backlog before each test. You send a burst of stores and see only the last completion. Fix every burst length in advance and you need <strong>999 runs</strong>. Choose the next length from the last answer and <strong>11 runs suffice</strong>. Both limits are sharp for this simulated queue.</p>
+<div class="actions"><a class="primary" href="#experiment">Run the strategy</a><a href="#why">See why it works</a><a href="evidence.zip" download>Code and proofs ↓</a></div>
+</header>
+<section id="experiment">
+<h2>Find an unknown backlog</h2>
+<p>One simulated lane accepts one 32-byte packet per tick during each burst. It serves them in order. Each packet adds <b>2,032 units</b> of work and each tick removes up to <b>999 units</b>. Call the initial work <b>q</b>. The experimenter knows the two rates and has to discover q.</p>
+<p class="scope"><strong>Model only.</strong> The proof assumes a reproducible queue and a bound on the timer error. We have yet to establish either capability on B300 hardware. The <a href="../copies/">measured tensor copy experiment</a> tests a different claim.</p>
+<noscript><p>Enable JavaScript to change the experiments or <a href="#evidence">run the checks offline</a>.</p></noscript>
+<div class="card live" hidden>
+<div class="controls fields">
+<label>Hidden q, in units<input id="q" type="number" min="0" max="1000000000" step="1" value="1"></label>
+<label>Error limit, in ticks<input id="error" type="number" min="0" max="100000" step="1" value="0"></label>
+<label>What the timer reports<select id="mode"><option value="exact">Exact time</option><option value="high">As late as allowed</option><option value="low">As early as allowed</option><option value="alternate">Alternate late and early</option></select></label>
+<button id="share">Copy link</button>
+</div>
+<div class="controls examples" id="cases">
+<button data-run="0,0,exact">Empty lane</button><button data-run="1,0,exact">One extra unit</button><button data-run="1,1,high">One tick late</button><button data-run="41771,5,alternate">Changing errors</button><button data-run="989,0,exact">Larger backlog</button>
+</div>
+<div class="compare" role="status">
+<div>Runs used<b id="runs"></b><span id="cost"></span></div>
+<div>Estimated backlog<b id="estimate" class="teal"></b><span id="accuracy"></span></div>
+<div>Compatible initial values<b id="range"></b><span id="possible"></span></div>
+</div>
+<div class="timeline">
+<div class="rowtop"><h3>How the possibilities narrow</h3><span>Choose a run to inspect it</span></div>
+<div id="bars" aria-label="Number of possible initial backlogs after each run"></div>
+<div class="rowtop"><span>First run</span><span>Bar height uses a log scale</span><span>Last run</span></div>
+</div>
+<div class="controls play">
+<button id="prev" aria-label="Previous run">←</button><label class="grow"><span id="runLabel"></span><input type="range" min="1" max="11" value="11" id="run"></label><button id="next" aria-label="Next run">→</button>
+</div>
+<p id="step" aria-live="polite"></p>
+<p id="limit" class="muted"></p>
+<details><summary>Show every run and its remaining interval</summary>
+<div class="scroll"><table><thead><tr><th>Run</th><th>Packets</th><th>True tick</th><th>Report</th><th>Possible q</th><th>Remaining</th></tr></thead><tbody id="route"></tbody></table></div>
+<p class="muted">Only the report enters the decision. The true tick is shown for comparison. Each run starts from the same q. The packet total excludes recreating the starting state. Reports cannot be negative.</p></details>
+</div>
+</section>
+<section id="why">
+<h2>Why 11 runs are enough, and 10 can fail</h2>
+<p>Start at tick zero and send a packet at every tick through <b>n − 1</b>. Service takes more than a tick per packet, so the lane never goes idle. The final completion is</p>
+<p class="math">T(q, n) = ⌈(q + 2,032 × n) / 999⌉.</p>
+<div class="pair">
+<div><h3>Upper bound</h3>
+<p>Send one packet. An exact answer y leaves at most 999 integer values, ending at <b>999y − 2,032</b>. For the midpoint p of that interval, send <b>999 − (382p mod 999)</b> packets. The last packet finishes on an exact tick boundary at q = p. A later answer means q is larger. Ten such comparisons suffice because 2¹⁰ = 1,024.</p></div>
+<div><h3>Lower bound</h3>
+<p>Whatever length you choose first, some answer leaves 999 consecutive possibilities, even if q starts between 0 and 1,998. Inside this interval, every later test has at most two answers. Nine more runs distinguish at most 512 values. Waiting between packets only raises the completion to a floor determined by the release times.</p></div>
+</div>
+<h3>What if the timer is wrong?</h3>
+<p>With up to e ticks of error on each report, use the same comparisons. The estimate stays within <b>999e units</b> of q. Any future final tick on this lane, even with gaps, is then accurate to within e ticks. This assumes an unchanged service rule and the same initial state.</p>
+<p>Now compare q with <b>q + 1,998e</b>. Every uninterrupted burst finishes exactly 2e ticks later in the second state. A timer can report the midpoint for both, on every run. Even unlimited repetition cannot guarantee a smaller error. To attain this bound, an estimate on that shared transcript has to equal the midpoint in units. Finding that midpoint still takes 11 runs in the worst case.</p>
+<details><summary>Where do the constants come from?</summary>
+<p>The simulator divides 7,672.32 bytes/ns equally among 240 hypothetical queues and uses a 2,032 MHz clock. Each 32-byte packet therefore costs 2,032/999 ticks. The C code adds 30,480 credits and drains 14,985 per tick. Rounding the initial balance up in groups of 15 preserves every whole-tick response. That reduced balance is q. The number 382 works because 382 × 2,032 = 777 × 999 + 1.</p>
+<p>The rate, queue count and address hash are assumptions shared by the <a href="../tensor/">FP8 model</a>. No kernel-specific timing parameter enters this calculation. Changing the service ratio can change all of these test counts.</p></details>
+</section>
+<section id="fixed">
+<h2>What do you lose by skipping a length?</h2>
+<p>If all lengths are fixed in advance, you need one from every remainder class modulo 999. A burst of 1,000 packets reveals the same boundary as a burst of one. Pick a length to omit and see the pair of states that the other 998 lengths cannot separate.</p>
+<div class="card live" hidden>
+<div class="controls"><label class="grow"><span id="skipLabel"></span><input id="skip" type="range" min="1" max="999" step="1" value="999"></label><button id="skip1">Omit 1</button><button id="skip999">Omit 999</button></div>
+<div class="scroll"><table><thead><tr><th>Length</th><th id="leftQ"></th><th id="rightQ"></th><th>Result</th></tr></thead><tbody id="fixedRows"></tbody></table></div>
+<p id="omission" role="status"></p></div>
+<p><b>If every completion is visible,</b> a single 999-packet burst gives all 999 answers. Any two states that agree on this burst agree on every finite schedule. No shorter burst suffices in general. For q = 0 and q = 1, even an arbitrary schedule of 998 packets gives the same sequence of completion ticks. The 999th packet of the uninterrupted burst finishes at 2,032 or 2,033.</p>
+</section>
+<section id="noise">
+<h2>Can a slow hit look like a miss?</h2>
+<p>Yes. A valid sector may still be waiting for data. Read once immediately, then recreate the initial condition and read after a delay. The hit may have a different remaining wait on the second run. Each report measures time <b>from issue</b>, excluding the chosen delay.</p>
+<div class="card live" hidden>
+<div class="controls four">
+<label>Miss debt cap C<input type="number" min="3" max="1000000" step="1" id="cap" value="600"></label>
+<label>Timer error e<input type="number" min="0" max="100000" step="1" id="err" value="32"></label>
+<label>Hit drift u<input type="number" min="0" max="100000" step="1" id="drift" value="32"></label>
+<label>Delay d<input type="number" min="0" max="2000000" step="1" id="delay" value="326"></label>
+</div>
+<div class="controls examples" id="busyCases"><button data-busy="600,32,32,326">Ambiguous at 326</button><button data-busy="600,32,32,327">Separate at 327</button><button data-busy="600,0,0,167">Exact timer</button><button data-busy="600,70,0,1200">Large errors</button><button id="enough">Use shortest delay</button></div>
+<h3 id="result" role="status"></h3>
+<p id="explain"></p>
+<div id="alias"><div class="scroll"><table><thead><tr><th>Trial</th><th>Hit</th><th>Miss</th><th>Shared report</th></tr></thead><tbody id="collision"></tbody></table></div><p id="witness" class="muted"></p></div>
+</div>
+<p>All inputs are whole ticks. A hit takes at least 294 ticks and a miss at least 434. A hit with remaining wait r takes <b>max(294, r − d)</b>. A miss facing debt c takes <b>max(434, c − d)</b>. Each miss debt may vary up to C. The two initial hit waits may differ by up to u. A shared report is possible when the times are within 2e ticks.</p>
+<p>Two reads always distinguish the states exactly when <b>e ≤ 69</b> and</p>
+<p class="math">d ≥ max(0, C − 434) + 4e + u + 1.</p>
+<p>A store issued immediately on the lane gives its debt in the serialized model. If its report has error at most E and debt can grow by at most D before either test, the report plus E + D gives a safe C. With no upper bound on debt there is no finite delay that works uniformly.</p>
+</section>
+<section id="history">
+<h2>Which part of the cache history matters?</h2>
+<p>Compare two 16-way cache sets. Only one sector, <b>X</b>, starts valid. Other tags still occupy places in the recency order. A read moves a tag to the front and makes its sector valid. A new tag evicts the oldest one. Start after all previous traffic has finished and wait for each read to complete.</p>
+<div class="card live" hidden>
+<div class="controls"><label>Age in A<input type="number" min="0" max="15" id="ageA" value="0"></label><label>Age in B<input type="number" min="0" max="15" id="ageB" value="1"></label>
+<button id="ageHard">16 reads needed</button><button id="ageSame">Same age, different newer tags</button><button id="ageFast">Two reads</button></div>
+<p class="muted" id="cachePlan"></p>
+<div class="stackbox">
+<div class="rowtop"><span>Most recent</span><span>Oldest</span></div>
+<div class="stack" id="stackA" aria-label="Order in A"></div>
+<div class="stack" id="stackB" aria-label="Order in B"></div>
+<div class="legend"><span class="xKey">X</span>Test sector <span class="keyReady"></span>Valid <span class="keyOld"></span>Invalid</div>
+</div>
+<div class="controls play"><button id="back" aria-label="Previous read">←</button><label class="grow"><span id="cacheName"></span><input id="historyStep" type="range" min="0" max="16" value="15"></label><button id="forward" aria-label="Next read">→</button><button id="finish">Test X</button></div>
+<p id="cacheRead" role="status"></p>
+</div>
+<p>Age counts distinct newer tags. For two states with the same valid sectors, find a live tag whose <em>sets</em> of newer tags differ. If its older age is r, a test of <b>17 − r reads</b> can expose that difference. The shortest test uses the largest such r. If every newer set agrees, all future serialized hit sequences agree. If the masks already differ, one read is enough.</p>
+<p>The guarantee requires at least 17 available labels and legal starting states within that set. With just 16 possible labels, no new label can force an eviction from a full set containing them all. The 16-read bound concerns the length of a distinguishing test for a pair. Identifying an arbitrary unknown cache may require many tests.</p>
+<details><summary>What if fills or stores are still pending?</summary>
+<p>For serialized requests the simulator also needs every accessible lane’s immediate store time and each live sector’s remaining wait, with values below 294 treated as 294. A store touches the tag and invalidates only the written sector. To compare two states, replay a single immediate store on each relevant lane, then check all read lists up to 16 requests. Try the last read with zero delay and with a positive delay that brings every initial lane debt below 434 plus that delay. Equality on these tests implies identical replies for all serialized request lists, including mixed reads and stores.</p>
+<p>Overlapping packets require additional information. Two different credits can both give a three-tick store, yet two stores issued together can finish at ticks 3 and 5 in one state and 3 and 6 in the other.</p></details>
+</section>
+<section id="bits">
+<h2>How many bits can future reads distinguish?</h2>
+<p>With 17 available tags and four sectors per tag, a fixed-width encoding needs <b>68 bits</b> to predict the answer to any one drained read. Accounting for all possible future reads raises this to <b>113 bits</b>. An individual read still returns only a hit or a miss.</p>
+<div class="card live" hidden>
+<div class="controls"><label>Available tags<select id="alphabet"><option>16</option><option selected>17</option><option>24</option><option>32</option><option>64</option><option>128</option><option>256</option><option>1024</option><option>65536</option><option>4294967296</option></select></label>
+<label class="grow"><span id="hname"></span><input id="horizon" type="range" min="1" max="16" value="16"></label></div>
+<div id="bitBars" aria-label="Bits needed by future read count"></div>
+<p id="count" aria-live="polite"></p><details><summary>Show the exact class count</summary><p class="math" id="big"></p></details>
+</div>
+<p>The count groups states by their answers to every permitted future test. Two implementations of the counting formula agree for 224 combinations. Full state enumeration checks the rule on 12 smaller examples with 684,576 ordered states and 12,954,112 transitions. Lean verifies the equivalence rule. The large counts use a separate combinatorial calculation.</p>
+</section>
+<section id="evidence">
+<h2>What did we verify?</h2>
+<p>The proofs cover the specified mathematical models. In a separate test, the unchanged simulator prepared all 1,999 backlogs from 0 to 1,998 by sending packets and waiting. The adaptive strategy found each one. It used 10 runs on 83 states and 11 on 1,916. The browser reproduced all 21,906 decisions. The cache checks covered 40,000 pairs of initial states and 69,632 busy-sector probes across four address hashes.</p>
+<p>The load floors round up separate measurements of 293.1 cycles for L2 and 433.6 cycles for a sequential DRAM walk. Access pattern matters. <a href="https://arxiv.org/pdf/2612.19167#page=9">Li, Zhou and Li, Table 3 ↗</a></p>
+<p>We have no proof that a physical B300 uses this queue layout, exposes individual store completions, or lets us restore its hidden state with a bounded error. End-to-end kernel time mixes issue, waits, queueing and overlap. In a separate hardware test, a universal 434-tick delay before tensor delivery was already incompatible with some recorded intervals under a 128-byte-per-tick receiver assumption. <a href="../copies/">Inspect those intervals ↗</a></p>
+<div class="card">
+<h3>Reproduce on a CPU</h3>
+<p><a href="evidence.zip" download>Simulator, tests and Lean proofs ↓</a> &nbsp; <a href="model.mjs" download>Browser model ↓</a></p>
+<pre><code>unzip evidence.zip
+cd probes
+python3 -BSu verify.py
+python3 -BSu verify.py --fresh</code></pre>
+<p class="muted">Use Linux, Bash, a GCC-compatible C11 compiler, Python 3.10 or later and Node.js 22. The last command repeats the ordinary checks and rebuilds 26 modules with Lean 4.37.1 and leanchecker. The builder inspects 130 theorem dependencies.</p>
+<p class="muted">Archive SHA-256 &nbsp; <code class="hash">49894ce63241e37cbe63247969cee9488902a6b1edd1a539c36530bb022d740e</code></p>
+</div>
+<p><a href="../">Run the simulator ↗</a> &nbsp; <a href="../tensor/">Compare FP8 forecasts to recorded kernel times ↗</a></p>
+</section>
+</main>
+</div>
+  <script defer src="../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/simulator/probes/"></script>
+</body>
+</html>
