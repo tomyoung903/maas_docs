@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · How close is this schedule to optimal?</title>
+<meta name="description" content="Follow one compiled GELU kernel through 148 simulated SMs. Compare three full schedules with a Lean lower bound and thirteen recorded B300 trials.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="schedule.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#try">Skip to the schedule explorer</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">One compiled kernel</a>
+<a href="#try">Place the blocks</a>
+<a href="#last">Final instructions</a>
+<a href="#bound">Prove the bound</a>
+<a href="#chip">Check the hardware</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../whole/">Model error bounds ↗</a>
+<a href="../writeback/">Delayed writes ↗</a>
+<a href="../origins/">Read origins ↗</a>
+<a href="../">Memory and history ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div></nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Scheduling</div>
+<h1>How close is this schedule to optimal?</h1>
+<p>On one compiled GELU path, balancing the blocks saves <strong>289 simulated ticks</strong>. Lean bounds any further saving at 182 ticks under the stated rules. The faster schedule moves <strong>farther from the B300 measurement</strong>.</p>
+<div class="actions"><a class="primary" href="#try">Compare schedules</a><a href="#chip">See the hardware gap</a><a href="schedule.zip">Download checks · 13.4 MB</a></div>
+</header>
+<div class="kpis">
+<a href="#bound"><b>51,527</b>Lower bound in ticks<small>Any schedule with these constraints</small></a>
+<a href="#last"><b class="teal">51,709</b>Balanced completion<small>Within 0.36% of the model optimum</small></a>
+<a href="#chip"><b class="blue">29.504 <i>µs</i></b>Fastest first call on B300<small>13 recorded trials · median 29.600 µs</small></a>
+</div>
+<p class="note"><b>Scope.</b> One cold first call of ATen GELU, 6,144 rows. This retrospective study fixes the instruction path and assumes <a href="../whole/#rules">arithmetic rule 5</a>. The resource assignments and delays are hypotheses. The proof covers a scheduling model. CUDA gives no guarantee of these block placements or this speedup.</p>
+<noscript><p>The proof summary and download are available below. Enable JavaScript to inspect the traces.</p></noscript>
+<section id="try">
+<h2>Which SM finishes last?</h2>
+<p>There are 24,576 blocks for 148 streaming multiprocessors (SMs). Giving each SM 166 blocks leaves eight. The reference assigns new work to the next SM that frees a slot. On this run SM 2 gets a 168th block and holds up the finish.</p>
+<div class="card">
+<div class="presets" id="policies" aria-label="Block placement" role="group">
+<button type="button" data-rule="0" aria-pressed="false">First available</button>
+<button type="button" data-rule="1" aria-pressed="false">Cap at 167</button>
+<button type="button" data-rule="2" aria-pressed="true">Even split</button>
+</div>
+<p id="policy" class="muted">Loading the schedule summaries…</p>
+<div class="summary" id="stats" aria-live="polite"></div>
+<div class="boardhead"><b>Finish by SM</b><span class="muted">Vertical axis in ticks</span></div>
+<div class="plot" id="plot"></div>
+<div class="legend" id="legend"></div>
+<div class="controls">
+<label class="stretch">Inspect SM <output id="smid" for="sm">4</output><input id="sm" type="range" min="0" max="147" value="4" step="1"></label>
+<button type="button" id="latest">Last SM</button>
+</div>
+<p class="answer" id="smrow" aria-live="polite"></p>
+<p class="muted">Select a point or move the slider. The dashed line is a lower bound for the <b>whole grid</b>. Individual SMs can finish earlier.</p>
+</div>
+<div class="scroll">
+<table><thead><tr><th>Placement</th><th>Blocks per SM</th><th>Last SM</th><th>Ticks</th><th>Saved</th><th>Above bound</th></tr></thead>
+<tbody id="table"></tbody></table></div>
+<p>Any SM with 168 blocks forces at least <strong>51,831 ticks</strong> under these rules. Both alternatives beat that number. Keeping the maximum at 167 is necessary for those times, but it does not determine the finish by itself.</p>
+</section>
+<section id="last">
+<h2>The final 640 ticks</h2>
+<p>The finishing SM has four scheduler partitions. Each has a shared arithmetic resource called <b>H</b> in this model. The four partitions share one load/store port. The last four-tick store sets the completion time in all three traces.</p>
+<div class="card">
+<div class="boardhead"><b id="endpoint">Even split · SM 4</b><a href="#try">Change placement ↑</a></div>
+<div id="lanes"></div>
+<div class="legend"><span><i class="h"></i>H busy</span><span><i class="st"></i>Store port busy</span><span><i class="space"></i>No reservation here</span></div>
+<div class="controls">
+<label class="stretch">Inspect tick <output id="tickno" for="tick"></output><input type="range" min="0" max="639" id="tick" value="636"></label>
+<button type="button" id="store">Last store</button>
+</div>
+<div id="what" class="answer" aria-live="polite"></div>
+<p class="muted">Each row displays resource occupancy. A dark tick may still issue a conversion, branch or other operation. Move the slider with the arrow keys for single-tick steps. Instruction and block indices start at zero.</p>
+</div>
+</section>
+<section id="bound">
+<h2>Where 51,527 comes from</h2>
+<p>Keep the 233-instruction warp path fixed. Allow arbitrary block assignments and issue orders that obey the listed constraints. This enlarges the search space and gives a lower bound that also applies to the more detailed replay.</p>
+<ol class="math">
+<li><b>Count mandatory work.</b> Some SM runs at least 167 blocks. Each block sends one warp to each partition. Each warp reserves H for 108 ticks of arithmetic, 32 of integer multiply, 144 of floating compare and select, and 20 of logic. Each partition on that SM must supply at least <b>167 × 304 = 50,768</b> H ticks.</li>
+<li><b>Limit early work.</b> The earliest load is at tick 42. Each read includes a previously untouched line on the other half of the chip. The assumed floor of 994 ticks puts the first dependent work at tick 1,036 or later. By then, up to 16 resident warps can contribute 11 H ticks each before loading. Every outstanding read allows ten more H ticks before the wait.</li>
+<li><b>Use the credit limit.</b> At tick 1,035 all issued loads are still pending. At most 50 can be outstanding per SM. Either a partition has at most 11 loads, or two partitions have at most 12 each. With twelve, at most <b>16 × 11 + 12 × 10 = 296</b> H ticks could already be done.</li>
+<li><b>Finish the stores.</b> After H finishes, the instruction gaps and final store require 15 more ticks. A partition with eleven early loads would need 51,533 ticks. In the other case, two partitions each need 51,523 ticks, and their final stores must start at least four ticks apart.</li>
+</ol>
+<div class="formula">1,036 + (50,768 − 296) + 15 + 4 = <strong>51,527</strong></div>
+<div class="card">
+<h3>Which assumptions matter?</h3>
+<div class="controls">
+<label class="stretch">Assumed cold remote read <output for="delay" id="delayN">994 ticks</output><input type="range" min="0" max="994" id="delay" value="994"></label>
+<label><input type="checkbox" id="credits" checked> 50-read limit</label>
+<button type="button" id="standard">Reset</button>
+</div>
+<div class="answer" id="proof" aria-live="polite"></div>
+<p class="muted">This relaxes a lower-bound constraint and keeps the selected candidate fixed. It does not rerun the simulation. Even without a read limit, the 16-warp occupancy bound and four spaced stores give 51,495 ticks at the original latency.</p>
+</div>
+</section>
+<section id="chip">
+<h2>Why faster predictions are worse here</h2>
+<p>Compare with the <a href="hardware.json">13 hardware trials</a>. Each trial has three calls. This comparison uses the first. To give the simulation the easiest target, the test uses the shortest recorded call, allows 32 ns of error, and assumes no separate fixed overhead.</p>
+<div class="card">
+<div class="controls">
+<label class="stretch">Clock <output id="mhz" for="freq">2,032 MHz</output><input type="range" min="1800" max="2400" step="1" value="2032" id="freq"></label>
+<button type="button" id="slow">1,800 MHz</button><button type="button" id="base">2,032 MHz</button>
+</div>
+<div id="times"></div>
+<p class="answer" id="extra" aria-live="polite"></p>
+<p class="muted">This changes only the unit conversion for the archived tick counts. It is a sensitivity calculation. The scheduler uses no fitted timing corrections. The gap could include unmodelled stalls, timing overhead, clock effects or a wrong instruction rule.</p>
+</div>
+</section>
+<section id="verify">
+<h2>Reproduce on a CPU</h2>
+<p><a href="schedule.zip"><b>Download the traces, simulator and proofs</b></a> · <a href="README.md">Guide</a> · <a href="Placement.md">Experiment plan</a> · <a href="audit.mjs">Page checks</a></p>
+<p>Extract the ZIP on little-endian Linux and run <code>python3 check.py</code>. To regenerate every issue, run the Lean tests and include the negative controls, use <code>python3 check.py --lean --replay</code> with Lean 4.37.1, Node.js and g++.</p>
+<p><a href="Entry.lean">Lean’s soundness theorem</a> proves that an accepted byte array satisfies the constraints of the relaxed problem. The compiled checker evaluates the three byte arrays. Python checks the more detailed replay, including all memory replies. These evaluations also rely on the compiler, runtime and supplied files.</p>
+<p>A deliberately corrupted memory reply passes the narrower Lean test and fails the detailed audit. Moving the final deadline one tick earlier fails on the original trace. A different schedule could still be faster.</p>
+<details><summary>Data and checksum</summary><p><a href="audit0.json">First available</a> · <a href="audit1.json">Cap at 167</a> · <a href="audit2.json">Even split</a> · <a href="tails.json">Final issue data</a> · <a href="Tension.lean">Measurement inequality</a> · <a href="Placement.lean">Scheduling bounds</a></p>
+<p>SHA-256 of schedule.zip</p><code class="hash">7b5619d6b613cca61b60cf6f86bd346500a4f41c9d3f7b123cb5626b45f419b6</code></details>
+<p><a href="../whole/">← Error bounds across 126 inputs</a> · <a href="../">Memory and history</a></p>
+</section>
+</main></div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/schedule/"></script>
+</body></html>
