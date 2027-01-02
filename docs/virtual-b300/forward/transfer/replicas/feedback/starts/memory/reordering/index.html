@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can a different warp schedule explain the slowdown?</title>
+<meta name="description" content="Rebuild the fastest possible warm-time bound for a B300 kernel from its instructions and addresses. Compare 396 inputs, change the clock assumptions and check each resource constraint.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="reordering.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#try">Skip to the kernel comparison</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Cache slowdown</a>
+<a href="#try">One input</a>
+<a href="#wave">Rebuild a bound</a>
+<a href="#panel">All inputs</a>
+<a href="#order">Replay an order</a>
+<a href="#why">Two different failures</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../exceptions/">Shared timing rules ↗</a>
+<a href="../choices/">Choose timings ↗</a>
+<a href="../schedule/">Schedule bounds ↗</a>
+
+<a href="../whole/">Model error bounds ↗</a>
+<a href="../writeback/">Delayed writes ↗</a>
+<a href="../origins/">Read origins ↗</a>
+<a href="../">Memory and history ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div></nav>
+<main>
+
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Testing the scheduler</div>
+<h1>Can a different warp schedule explain the slowdown?</h1>
+<p>On a B300, a 320 MiB scratch pass slowed a 6,048-row ATen sum by at least <strong>11,392 ns</strong>. Our simulator spends only <strong>7,454 ns</strong> on the entire cold call. Even an instantaneous warm call would leave a gap.</p>
+<div class="actions"><a class="primary" href="#try">Check a kernel</a><a href="#panel">Compare all inputs</a><a href="reordering.zip">Download proofs</a></div>
+</header>
+<div class="kpis">
+<a href="#panel"><b>216 of 396</b>Slowdowns too large<small>Any warm order at 2,032 MHz</small></a>
+<a href="#panel"><b class="blue">55 of 396</b>Still too large<small>Separate clocks and 32 ns per endpoint</small></a>
+<a href="#why"><b>12 of 396</b>Even with zero warm time<small>All twelve sizes of ATen sum</small></a>
+</div>
+<p class="note"><b>What stays fixed?</b> We keep the original cold cycle count and the instructions assigned to each wave. We let the warm run change the order of ready warps. Its resource limits and dependencies still apply. These counts describe a retrospective test of this simulator on one B300.</p>
+<p id="status" role="status">Checking the recorded samples and the arithmetic for each wave…</p>
+<noscript>Enable JavaScript to try another input. The fixed-order results and the files to reproduce the study are below.</noscript>
+<section id="try">
+<h2>How much slower could the cold run be?</h2>
+<p>Two prime calls warm the cache. A third call follows either immediately or after a separate 320 MiB scratch pass. Only the third call is timed for this comparison. Subtracting a lower bound on warm time from the fixed cold time gives an upper bound on the slowdown.</p>
+<div class="card workbench" id="single" hidden>
+<div class="presets" id="examples" aria-label="Example kernels">
+<button type="button" data-id="50-6048">ATen sum</button>
+<button type="button" data-id="47-6048">vLLM RMSNorm</button>
+<button type="button" data-id="14-6048">Dynamic quantization</button>
+<button type="button" data-id="0-560">ATen softmax</button>
+</div>
+<div class="controls">
+<label class="grow">Operator<select id="operator"></select></label>
+<label>Rows × 4,096<select id="size"></select></label>
+</div>
+<div class="controls scenario">
+<label class="grow">Clock assumption<select id="rate">
+<option value="fixed">2,032 MHz for both calls</option>
+<option value="loose">1,800 MHz cold · 2,400 MHz warm</option>
+<option value="free">1,800 MHz cold · zero warm time</option>
+</select></label>
+<label>Measurement<select id="compare">
+<option value="effect">Across rounds</option><option value="paired">Within each round</option>
+</select></label>
+<label>Slack per endpoint<select id="pad">
+<option value="0">0 ns</option><option value="32">32 ns</option><option value="64">64 ns</option><option value="128">128 ns</option>
+</select></label>
+</div>
+<p class="muted" id="which"></p>
+<div id="plot" role="img" aria-label="Slowdown in nanoseconds"></div>
+<div id="decision" class="answer" aria-live="polite"></div>
+<p class="muted" id="roundNote"></p>
+<details><summary>Inspect the recorded times</summary><div class="scroll" id="samples"></div></details>
+</div>
+<p>The first of 14 rounds is discarded. Across rounds we use the smallest observed cold time minus the largest warm time. Within rounds we take the smallest of the 13 paired differences. These are sample ranges. The clock controls change only the conversion from model ticks to nanoseconds. Slack widens the allowed gap at both ends.</p>
+</section>
+<section id="wave">
+<h2>Rebuild the warm time from the instructions</h2>
+<p>The model runs blocks in waves. It drains each wave before starting the next. Within a wave, one issue port, execution unit or memory lane can serve only one job at a time. Pick jobs that cannot start before tick <i>h</i> and still need at least <i>q</i> ticks after service. The wave has to make room for all their work.</p>
+<div class="card workbench" id="witness" hidden>
+<div class="controls">
+<label class="grow">Inspect a wave<select id="waveNo"></select></label>
+<a href="#try" id="goBack">Change input ↑</a>
+</div>
+<div id="resource"></div>
+<div id="interval" role="img" aria-label="Head, work and remaining time in ticks"></div>
+<div id="equation" class="formula"></div>
+<p class="muted" id="waveSum"></p>
+<div class="presets"><button class="run" type="button" id="run">Check the instruction and address stream</button></div>
+<div class="answer" id="check" aria-live="polite"></div>
+<p class="muted">The checker runs locally. It downloads one compressed file, verifies its SHA-256 digest, follows the warp paths and rebuilds the graph of dependency delays. It checks the proposed time intervals for <em>every</em> wave of this input. No GPU is needed.</p>
+<details><summary>Compare the resource constraints</summary><div class="scroll" id="cuts"></div></details>
+</div>
+<p>The model has four issue ports per SM and 240 queues for external traffic. A queued store occupies 2,032/999 ticks per 32-byte sector. The calculation adds the fractional work before rounding up. Dynamic idle time from one particular schedule does not enter this bound. We take the strongest constraint in each wave and sum across waves before converting to nanoseconds.</p>
+</section>
+<section id="panel">
+<h2>Which inputs rule out a scheduling fix?</h2>
+<p>Each step below keeps more constraints on the warm call. The lower bound can only increase. An input fails when its smallest recorded slowdown exceeds the largest change allowed by the model and the chosen slack. Passing leaves the question open.</p>
+<div class="card workbench" id="allCases" hidden>
+<div class="controls">
+<label class="grow">Inputs<select id="scope">
+<option value="transfer">All 396 comparison inputs</option>
+<option value="direct">360 with reconstructed access patterns</option>
+<option value="proxy">36 with approximate patterns</option>
+<option value="negative">90 with the wrong sign</option>
+<option value="control">12 LayerNorm controls</option>
+<option value="all">408 including the controls</option>
+<option value="current">Operator selected above</option>
+</select></label>
+<a href="#try">Change clock, pairing or slack ↑</a></div>
+<p class="muted" id="assumptions"></p>
+<div id="curve" role="img" aria-label="Inputs excluded by each bound"></div>
+<div class="answer" id="aggregate"></div>
+<details id="list"><summary>Inspect individual results, largest shortfall first</summary>
+<div class="controls"><label>Show<select id="show"><option value="all">All inputs in this group</option><option value="fail">Only excluded inputs</option><option value="open">Only unresolved inputs</option></select></label></div>
+<div class="scroll" id="details"></div></details>
+</div>
+<p>All 38 operators have 12 sizes in the archive. We set aside the 12 LayerNorm inputs used to study the model. Of the remaining 444, 24 exceed the modeled tag capacity and 24 share sectors between reads and writes. Either condition can invalidate the assumption that warm reads can all hit. The three operators using approximate patterns are embedding, KV cache writes and MLA cache writes.</p>
+</section>
+<section id="order">
+<h2>Why did the model sometimes predict a speedup?</h2>
+<p>Faster reads can change which warp is ready to issue next. In 90 inputs, the simulator’s ordinary warm order finishes later than its cold order. To isolate this effect, we replay the cold order with warm reads. We keep the order on each SM and in each store queue. The stricter replay also keeps the arrival order of all memory operations.</p>
+<div class="card workbench" id="fixed" hidden>
+<div class="trace"><b id="orderTitle"></b><a href="#try">Change input ↑</a></div>
+<div id="waterfall" class="formula"></div>
+<div class="scroll" id="replay"></div>
+<div id="sign" class="answer"></div>
+<p class="muted">All three replays use 2,032 MHz. The clock and slack controls above apply only to the bound. The equation uses integer ticks. The table rounds up each endpoint separately before subtracting.</p>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>Warm order</th><th>Wrong sign</th><th>Inside sample range</th><th>Mean absolute error</th></tr></thead>
+<tbody>
+<tr><th>Ordinary</th><td>90 / 396</td><td>18 / 396</td><td>2,294.629 ns</td></tr>
+<tr><th>Replay cold order</th><td>0 / 396</td><td>18 / 396</td><td>2,248.939 ns</td></tr>
+<tr><th>Strict replay</th><td>0 / 396</td><td>19 / 396</td><td>2,256.722 ns</td></tr>
+</tbody></table></div>
+<p>The errors compare the predicted change with the difference of the two measured medians. Replaying the cold order turns 78 of the 90 negative changes positive and 12 into ties. All 90 still fall below the smallest observed change. Across the 396 inputs, the absolute error improves for 166, ties for 32 and worsens for 198.</p>
+</section>
+<section id="why">
+<h2>Two failures point in different directions</h2>
+<h3>ATen sum needs more cold time</h3>
+<p>All 12 sizes fall short by at least 477 ns even if the warm call takes zero time, cold cycles run at 1,800 MHz and both endpoints get 32 ns of slack. A common launch overhead would cancel in the subtraction. We need to revisit the cold prediction, its input assumptions or how the experiment isolates the cold call.</p>
+<h3>Quantized RMSNorm needs fewer synchronous transfers</h3>
+<p>In the 6,048-row vLLM static quantization trace, 6,193,152 store requests touch 774,144 distinct sectors. Charging every request for 32 bytes gives 198,180,864 bytes. Even at 8,000 bytes/ns the slowest warm sample plus 32 ns leaves room for just 189,952,000 bytes. At least <strong>257,152 requests</strong> cannot each use a separate full transfer during that interval.</p>
+<div class="card workbench" id="traffic" hidden>
+<div class="controls">
+<label class="grow">Static quantization RMSNorm<select id="quantSize"></select></label>
+<label>Traffic ceiling<select id="bus"><option value="8000">8.000 TB/s</option><option value="7672.32">7.67232 TB/s</option></select></label>
+</div>
+<div id="bytes" class="formula"></div>
+<div id="deficit" class="answer"></div>
+<p class="muted">This separate test allows 32 ns beyond the largest warm sample, no reads and no other users of the link. TB/s uses decimal units. Store requests refer to 32-byte sectors touched by a warp instruction.</p>
+<div class="presets"><button id="inspectRms" type="button">Inspect this input above ↑</button></div></div>
+<p>The deficit leaves several possible explanations. Writes could combine, stay in cache or finish outside the measured interval. The trace could also misrepresent the stores on the tested chip. A separate <a href="Combine.md">experiment plan</a> keeps the port and cache rules fixed while testing whether two stores can share one queued transfer.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the comparison</h2>
+<div class="actions"><a class="primary" href="reordering.zip">C++ engines, Lean and data · 4.52 MB</a><a href="browser.zip">JavaScript checker · 1.06 MB</a></div>
+<p>Extract the first archive. Run <code>python3 -BSu verify.py</code> in its top folder. Add <code>--graphs</code> to rebuild the constraints from all the streams or <code>--fresh</code> for a new Lean kernel replay. To run the two C++ engines on the example sum, use <code>python3 -BSu verify.py --replay 50-6048</code>. The README includes the full run.</p>
+<p>The smaller archive works with Node.js 22. Run <code>node audit.mjs</code> to check all 408 inputs, or <code>node audit.mjs 50-6048 47-6048</code> for just the two examples. Both downloads run on a CPU.</p>
+<h3>What Lean checks</h3>
+<p>Lean 4.37.1 checks that the fixed-order warm projection cannot finish later under the stated rules. It derives each resource bound from dependency paths and nonoverlapping service intervals. It also checks the counts for the supplied wave certificates, the clock and slack inequalities, and the store budget. An independent JavaScript program reconstructs the graph and checks the certificates against the stream.</p>
+<p>The physical warp policy, queue assignment, wave drains, hit and miss delays, memory service rate and reconstructed addresses remain assumptions. The proof covers the specified execution model. It cannot certify the optimality of an arbitrary kernel on a physical B300.</p>
+<details><summary>Sources, plans and SHA-256</summary>
+<p><a href="Fixed.md">Fixed order</a> · <a href="Capacity.md">Arbitrary order</a> · <a href="Paths.lean">Path proof</a> · <a href="Rates.lean">Clock proof</a> · <a href="Opposite.lean">Opposite errors</a> · <a href="panel.json">Timing panel</a> · <a href="graph.mjs">Graph reconstruction</a></p>
+<p>SHA-256 of reordering.zip</p><code class="hash">68d3dfb775cd29f166e9372cefae2594a4a462173501134dfcdfc4bacc7534c4</code>
+<p>SHA-256 of browser.zip</p><code class="hash">d933d7d1a66dbc4fdb0085f533864bc4a2cf62070fb3dc19bc640052c78e0ed7</code>
+</details>
+<p><a href="../exceptions/">A different test with 161 models</a> · <a href="../choices/">Choosing which call to time</a> · <a href="../">Memory and history</a></p>
+</section>
+</main></div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/reordering/"></script>
+</body></html>
