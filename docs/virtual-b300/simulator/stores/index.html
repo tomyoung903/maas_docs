@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · When can two stores share a transfer?</title>
+<meta name="description" content="Run three GPU store policies on 408 B300 kernel shapes. Compare forecasts with all 13 retained rounds and check why a close RMSNorm result fails to transfer.">
+<link rel="icon" type="image/svg+xml" href="../../mark.svg">
+<link rel="stylesheet" href="../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../state/reuse/reuse.css">
+<link rel="stylesheet" href="stores.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#experiment">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../"><img src="../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Store merging</a>
+<a href="#experiment">Run a kernel</a>
+<a href="#transfer">Does it transfer?</a>
+<a href="#queue">Play the queue</a>
+<a href="#bounds">What Lean proves</a>
+<a href="#check">Reproduce the study</a>
+<div class="aside"><a href="../">Main simulator ↗</a>
+<a href="../capacity/">Cache capacity ↗</a>
+<a href="../../">Virtual B300 ↗</a>
+<a href="../../benchmarks/">Benchmark archive ↗</a>
+<a href="../../ordering/across/">Scheduling limits ↗</a>
+</div></nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp;/&nbsp; Store merging</div>
+<h1>When can two stores share a transfer?</h1>
+<p>Sharing a queued transfer brought one RMSNorm prediction within <strong>39 ns</strong> of the B300. On the 384 comparison shapes, it changed <strong>689</strong> rounded predictions. Every one moved further from the chip.</p>
+<div class="actions"><a class="primary" href="#transfer">Compare all shapes</a><a href="#queue">Step through six stores</a><a href="stores.zip" download>Model, data and Lean proofs ↓</a></div>
+</header>
+<section id="experiment">
+<h2>Run a kernel</h2>
+<p>Two calls warm the cache. An unrelated memory sweep can evict data before the timed call. The three models differ only in how they charge stores to the same 32-byte sector.</p>
+<div class="card" id="box">
+<p role="status" id="load">Checking the B300 timing records…</p>
+<noscript>Enable JavaScript to use the simulator or <a href="stores.zip" download>download the offline experiment</a>.</noscript>
+<div id="lab" hidden>
+<div class="controls choose">
+<label>Kernel<select id="op"></select></label>
+<label>Rows<select id="rows"></select></label>
+<label>Before the timed call<select id="history"></select></label>
+<label>Model to run<select id="rule"><option value="R">Separate</option><option value="P" selected>Waiting</option><option value="W">Same warp</option></select></label>
+</div>
+<div class="controls examples"><span>Examples</span><button id="large">Close match</button><button id="small">Small RMSNorm</button><button id="fail">Cross-warp miss</button><button id="no">Unique stores</button><button id="share">Copy link</button></div>
+<p class="muted" id="where"></p>
+<div id="scale"></div>
+<div class="compare" id="counts"><div>Store requests<b id="writes"></b><span id="distinct"></span></div><div>Transfers avoided<b id="merged" class="blue"></b><span id="outside"></span></div><div>Change in absolute error<b id="gain"></b><span>From separate stores</span></div></div>
+<div class="controls run"><button id="go">Run in browser</button><button id="stop" hidden>Stop</button><span role="status" id="stage"></span></div>
+<details><summary>Inspect the queue and the 13 hardware calls</summary>
+<p id="detail"></p><p>Measured target durations in ns, in round order</p><code class="sample" id="samples"></code>
+<p id="prime"></p>
+</details>
+<details><summary>All 23 preparations for this shape</summary>
+<div class="scroll"><table><thead><tr><th>Preparation</th><th>B300 median</th><th>Separate</th><th>Waiting</th><th>Same warp</th><th>Waiting merges</th></tr></thead><tbody id="matrix"></tbody></table></div>
+<p>Durations are in nanoseconds. The two idle histories contain no scratch traffic. The model treats them like the no-sweep reference.</p>
+</details>
+</div>
+</div>
+</section>
+<section id="transfer">
+<h2>Does it transfer beyond RMSNorm?</h2>
+<p>The <strong>Waiting</strong> rule shares a sector’s latest queued transfer until service starts. <strong>Same warp</strong> requires the new store to come from the same warp too. <strong>Separate</strong> always issues a fresh transfer.</p>
+<div class="card">
+<div class="controls group"><label class="grow">Comparison group<select id="group"></select></label><span id="n" class="muted"></span></div>
+<div class="scroll"><table><thead><tr><th>Rule</th><th>Mean % error</th><th>Time MAE</th><th>Change MAE</th><th>Closer</th><th>Further</th><th>Merged requests</th></tr></thead><tbody id="metric"></tbody></table></div>
+<p id="readout"></p>
+<details><summary>How these scores work</summary>
+<p>Each of the 23 durations is the median of 13 target calls after a discarded round. Mean % error averages the absolute percentage differences. Time MAE averages absolute differences in nanoseconds. Change MAE applies the same calculation to the 22 differences from the no-sweep median. Closer and further count absolute errors compared with Separate. The remaining predictions tie.</p>
+<p>This is a retrospective comparison on existing B300 timings. We kept 408 shapes with separate read and write sets that fit the simulated cache. Twelve RMSNorm shapes motivated the test and 12 LayerNorm shapes serve as controls. The remaining 384 include 94 with repeated stores and 290 with unique writes. The <a href="../capacity/">capacity study</a> used a different 408-shape subset.</p>
+</details>
+</div>
+<p>The overall mean percentage error falls from 27.20% to 26.95% with Waiting. Removing the discovery and control groups reverses the result. The comparison error rises from 27.266% to 27.301%, and the mean error on changes rises from 1,524.012 to 1,524.516 ns. <strong>Separate remains the default.</strong></p>
+<p>Same warp matches Waiting on every discovery case and Separate on every comparison case. The address streams explain that split. In the discovery group only one warp writes each repeated sector within a wave. The other repeated writes in this test come from distinct warps. The comparison set therefore gives no independent test of the same-warp speedup.</p>
+</section>
+<section id="queue">
+<h2>Step through six stores</h2>
+<p>All six requests use one service lane. Try the first three, then all six. A more permissive rule can finish later because a new reservation changes which warp can join it next.</p>
+<div class="card">
+<div class="controls" id="prefix"><span>Requests issued</span></div>
+<div id="queueRows"></div>
+<div id="queueView"></div>
+<p id="reason"></p>
+<details><summary>Exact service rule</summary><p>The lane serves one sector every 2,032/999 model ticks. A new reservation starts at the later of arrival and the current tail. A merge returns the original completion and leaves the tail unchanged. At equal arrival and start times, service has begun. The request must pay separately. The lane forgets its reservations after a drained wave.</p></details>
+</div>
+</section>
+<section id="bounds">
+<h2>What the measurements rule out</h2>
+<div class="two">
+<div class="card"><h3>Charging every store</h3>
+<p>The 6,048-row RMSNorm trace has 6,193,152 store-sector requests. Charging each one 32 external bytes requires 198,180,864 bytes. Even at 8,000 bytes/ns, the slowest unswept time plus 32 ns permits only 189,952,000 bytes.</p>
+<p>Under that rate cap and completion deadline, at least <strong>257,152</strong> requests cannot each pay a full transfer. Deferring writes beyond completion could also explain this shortfall.</p></div>
+<div class="card"><h3>Blaming timing variation</h3>
+<p>Every changed comparison prediction was already too fast. Even widening each recorded interval by <strong>704 ns</strong> on both sides preserves exactly 41,295 ns of extra absolute error in total. At 729.5 ns the first tie becomes possible.</p>
+<p>For timing changes, give each shape whichever complete round helps Waiting most. Its total error still rises by <strong>616 ns</strong>. The opposite choices give a 5,178 ns increase. Both endpoints are attainable.</p></div>
+</div>
+<p>Lean checked these implications on their integer inputs, plus the queue rules and the effect of unique writers under a deterministic scheduler that can react to replies. The paired result keeps all 23 conditions of a shape in the same round. It does not extend to mixing conditions across rounds. Identifying the physical store path, timing guarantees and correctness of shared writes remains open.</p>
+</section>
+<section id="check">
+<h2>Reproduce the study</h2>
+<div class="downloads"><div><h3><a href="stores.zip" download>Download the experiment ↓</a></h3>
+<p>Run the model with Node.js 22. Python 3.11 or later checks the scores. Optional tests use a C++20 compiler and Lean 4.37.1.</p>
+<pre>node predict.mjs 47-6048 P 0
+python3 -BSu verify.py --audit
+python3 -BSu verify.py --fresh</pre></div>
+<div><h3>What runs locally</h3>
+<p>The chart first shows archived predictions. Run in browser replays the two primes and target in WebAssembly from the instructions and address stream. The page checks all 31 target counters against the archive. The model gets no recorded times, fitted parameters or operator-specific corrections.</p>
+<p><a href="replay.c">C source</a> · <a href="panel.json">Timings and counters</a> · <a href="../">Main simulator</a></p></div></div>
+<details><summary>Archive integrity</summary><p>SHA-256 of stores.zip</p><code class="hash">39812b51f02316914f296457a3b0aadc5494d218bce90e3402580a39b34d268f</code>
+<p>The archive includes the original plan, all 408 packet files and 97 Lean modules. SHA-256 verifies the download against this published digest.</p></details>
+</section>
+</main></div>
+  <script defer src="../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/simulator/stores/"></script>
+</body></html>
