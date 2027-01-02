@@ -1,0 +1,11 @@
+# How many observations would be useful?
+
+Before collecting either new GPU sequence, compare three precomputed families of eight models. Writeback (W), turnaround (T) and arithmetic paths (A). Keep all 24 rule names even when two issue the same predictions. Use the two registered read-only preparations. The workloads are FP16 addcmul and BF16 fmax. The order of the twelve consecutive launches in each trace is fixed. Choosing an observation does not remove an earlier launch from the machine state.
+
+The primary analysis uses each rule's original arithmetic mean over four address seeds. Additionally check robustness to a fixed unknown seed in each model. For this stress case use every pair of seeds, independently chosen by the two models, kept constant across both programs. Also report a more conservative combined case allowing the mean or a single seed. These are diagnostics on observability, never an instruction to select whichever forecast fits.
+
+A pair is distinguishable if it cannot produce a common observation at all selected positions. Each model gets an unknown positive conversion corresponding to one 1,800 to 2,400 MHz clock held across both sequences and a free offset separately for each program. Each predicted time can move by 32 ns either way. Continuous observations and clocks give both rules the benefit of the doubt. Do not attach a probability to this tolerance. Arbitrary per-call clocks or changing offsets require a different calculation.
+
+For each test, find all pairs distinguishable using the 24 positions. Find a smallest subset retaining every one of these distinctions. Report whether the two full sequences suffice to distinguish all rule labels. Separately find a shortest pair of prefixes preserving all these distinctions. Only the prefix analysis can reduce the number of launches in this test and it assumes later launches cannot affect earlier times. Preserve both original full test plans and their scoring order.
+
+Derive the clock and offset elimination exactly. Validate positive claims using interval contradictions and negative claims with common-record witnesses. Check the cardinality lower bound against a second exhaustive or certified search. No target GPU timings are used in this calculation. No fitted offset or frequency is applied to predictions.

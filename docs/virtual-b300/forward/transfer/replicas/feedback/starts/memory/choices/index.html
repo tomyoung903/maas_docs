@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Which launch times distinguish two rules?</title>
+<meta name="description" content="Choose timings from two simulated B300 workloads. See which of 276 pairs can be distinguished and why five readings preserve all the available distinctions.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="choices.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#try">Skip to the timing explorer</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Five readings</a>
+<a href="#try">Choose timings</a>
+<a href="#pairs">Compare rules</a>
+<a href="#clock">Check the clocks</a>
+<a href="#counts">Find the minimum</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../schedule/">Schedule bounds ↗</a>
+
+<a href="../whole/">Model error bounds ↗</a>
+<a href="../writeback/">Delayed writes ↗</a>
+<a href="../origins/">Read origins ↗</a>
+<a href="../">Memory and history ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div></nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Experiment design</div>
+<h1>Which launch times tell the rules apart?</h1>
+<p>Time calls <strong>1, 2, 5, 8 and 10</strong> of BF16 fmax. These five readings preserve every distinction available from two full 12-call traces under three placement assumptions. Even with all 24 timings, many rules can still agree.</p>
+<div class="actions"><a class="primary" href="#try">Choose calls</a><a href="#pairs">See a shared trace</a><a href="choices.zip">Download the proofs</a></div>
+</header>
+<div class="kpis">
+<a href="#counts"><b>3</b>Readings for mean forecasts<small>209 of 276 pairs distinguishable</small></a>
+<a href="#counts"><b>4</b>Readings for unknown placement<small>207 of 276 pairs distinguishable</small></a>
+<a href="#counts"><b class="blue">5</b>Readings for all three tests<small>14 different minimum selections</small></a>
+</div>
+<p class="note"><b>Before measurement.</b> These results compare forecasts. No new B300 timing enters this test. The original experiments still record both full sequences. A proof about which predictions can agree cannot establish which rule the chip follows.</p>
+<section id="try">
+<h2>Pick the calls to time</h2>
+<p>Each workload starts after its own read-only preparation. The simulator runs twelve launches in order. Turning off a timing leaves that launch’s effect on the next call intact. Each rule applies to both workloads with a single clock.</p>
+<div class="card">
+<p id="loading" role="status">Loading 24 forecasts…</p>
+<div id="controls" hidden>
+<div class="controls">
+<label class="grow">Address placement
+<select id="mode"><option value="mean">Average over four seeds</option><option value="seeds">One unknown seed per rule</option><option value="both" selected>One seed or the average</option></select></label>
+<label>Per-call allowance
+<select id="noise"><option value="0">Exact</option><option value="8">±8 ns</option><option value="16">±16 ns</option><option value="32" selected>±32 ns</option><option value="64">±64 ns</option><option value="128">±128 ns</option></select></label>
+</div>
+<div class="presets" role="group" aria-label="Observation presets">
+<button type="button" id="all">All 24</button><button type="button" id="three">Mean · 3</button><button type="button" id="four">Unknown seed · 4</button><button type="button" id="five">Together · 5</button><button type="button" id="none">Clear</button>
+</div>
+<div class="trace"><b>FP16 addcmul</b><span>11,777 blocks</span></div>
+<div id="add" class="calls" role="group" aria-label="FP16 addcmul"></div>
+<div class="trace"><b>BF16 fmax</b><span>16,192 blocks</span></div>
+<div id="max" class="calls" role="group" aria-label="BF16 fmax"></div>
+<div class="controls"><label class="grow">Other minimum selections at ±32 ns<select id="options"></select></label></div>
+<div class="summary" id="stats" aria-live="polite"></div>
+<div class="answer" id="verdict"></div>
+<div class="presets"><button id="repair" type="button" hidden>Add missing calls</button><button type="button" id="inspect" hidden>Inspect a lost pair</button></div>
+</div></div>
+<p>The clock range is 1,800–2,400 MHz. Each of the two models may use a different clock. Each also gets a separate constant offset per workload and the selected allowance on each reading. These are deliberately permissive assumptions for testing ambiguity. The forecasts themselves always use 2,032 MHz with no fitted correction.</p>
+</section>
+<section id="pairs">
+<h2>Which pairs can still agree?</h2>
+<p>W changes when stores reach memory. T changes how memory switches between reads and writes. A changes which arithmetic instructions compete to issue. Each family has eight rules. Comparing all 24 labels gives 276 unordered pairs. The two halves of this chart mirror each other.</p>
+<div class="card">
+<div class="legend"><span class="swatch distinct">Distinguished</span><span class="swatch lost">Lost by selection</span><span class="swatch agree">Compatible even with all calls</span></div>
+<div class="gridScroll"><div id="grid" role="group" aria-label="Pair matrix. Select cells or navigate with arrow keys."></div></div>
+<p class="muted">Select a cell or choose two rules below. Arrow keys move within the chart.</p>
+<div class="controls"><label class="grow">First rule<select id="ruleA"></select></label><label class="grow">Second rule<select id="ruleB"></select></label></div>
+<div id="result" class="answer" aria-live="polite"></div>
+<div class="scroll" id="clashes"></div>
+<div id="gapbox" hidden>
+<div class="controls"><label class="grow">Check a placement combination<select id="cases"></select></label></div>
+<p class="muted">The slower conversion divided by the faster one must lie between 1 and 4/3. Each clock order below gives an impossible constraint.</p><div id="cuts"></div>
+</div>
+<div class="presets"><button type="button" id="demo">T5 vs T6 · means</button><button type="button" id="example">T5 vs T6 · allow placement</button></div>
+</div>
+<p>The examples are simulated. For T5 and T6, comparing the averages rules out a common trace. With unknown placement, a shared trace exists even with all 24 timings. The same reversal occurs for T2 and T5.</p>
+<div class="card">
+<div class="controls"><label class="grow"><b id="rawLabel">Raw forecasts</b><select id="seed"><option value="0">Mean of four seeds</option><option value="1">Seed 0</option><option value="2">Seed 1</option><option value="3">Seed 2</option><option value="4">Seed 3</option></select></label></div>
+<div class="legend" id="chartKey"></div>
+<div class="gridScroll" id="chart"></div>
+<p class="muted">This chart shows the original clock conversion without offset or timing error. Its seed selector changes the chart only. A quarter tick can appear when the four forecasts are averaged.</p>
+<details><summary>See every tick count and duration</summary><div class="scroll" id="raw"></div></details>
+<div class="actions"><a id="download" href="ticks.json">Download all 2,880 forecast entries as CSV</a></div>
+</div>
+<p>Three rule labels, W2, W4 and T0, predict the same ticks for every call and seed here. A6 and A7 also coincide. A new workload or an observable other than elapsed time is necessary to separate identical timing predictions.</p>
+</section>
+<section id="clock">
+<h2>When can two rules explain one trace?</h2>
+<p>At fixed clocks, subtract the second prediction from the first at each selected position. An unknown constant offset moves all differences in a workload together. A 32 ns allowance on each model lets a common observation bridge a 64 ns gap on each call.</p>
+<div class="formula"><b>Largest difference − smallest difference ≤ 128 ns</b><br><span>Required separately inside each workload, at the same pair of clocks</span></div>
+<p>That condition is also sufficient. Center the differences around zero, then use the midpoint of the two shifted predictions as the shared reading. The largest adjustment is one quarter of the original spread. The test allows equality.</p>
+<details><summary>How the clock search stays exact</summary>
+<p>Each table entry <i>t</i> is four times the number of ticks. At <i>f</i> MHz its time is <code>250 t / f</code> ns. Speeding both clocks up by the same factor shrinks every spread. If a pair works, it also works when the faster clock reaches 2,400 MHz. Try both choices of which clock is faster.</p>
+<p>Let <i>r</i> be the ratio of the higher frequency to the lower one. For every two selected calls in one workload, let Δ<i>p</i> and Δ<i>q</i> be their differences in table entries. The faster model is listed first. At ±32 ns, require <code>|5 Δp − 5 r Δq| ≤ 6144</code>. Intersect these intervals with <code>1 ≤ r ≤ 4/3</code> for both programs together.</p>
+<p>Rational endpoints suffice because these are closed linear constraints with integer coefficients. Lean uses scaled integer witnesses with a positive common denominator. The explorer compares integer cross products and rounds only for display. Changing the allowance is exploratory.</p></details>
+</section>
+<section id="counts">
+<h2>How do we know five is minimal?</h2>
+<p>The average test requires fmax 1, 2 and 10. Even observing all 23 other timings cannot replace any one of them. Under unknown placement, at least four timings <em>besides</em> fmax 10 are needed. The five highlighted calls meet both conditions.</p>
+<div class="card"><div class="scroll"><table>
+<thead><tr><th scope="col">Setting</th><th>Pairs kept</th><th>Minimum</th><th>Ways at minimum</th><th>All successful subsets</th></tr></thead>
+<tbody>
+<tr><th>Mean</th><td>209</td><td>3</td><td>1</td><td>2,097,152</td></tr>
+<tr><th>Single seed</th><td>207</td><td>4</td><td>8</td><td>4,809,561</td></tr>
+<tr><th>Seed or mean</th><td>207</td><td>4</td><td>8</td><td>4,120,155</td></tr>
+</tbody></table></div>
+<p class="muted">Each row counts choices among 2²⁴ subsets. The mean test uses each rule’s fixed arithmetic average. In the other tests each rule makes its own choice and keeps it across both workloads.</p></div>
+<p>Covering the mean and single-seed tests together gives 16 minimum five-call selections. Requiring the third test too leaves 14. The two placement tests distinguish the same 207 pairs in full, yet they can require different observations.</p>
+<p><b>Executing a prefix.</b> If the next call cannot affect earlier timings, the average test needs the first ten fmax launches. Either placement test works with the first six fmax launches alone, or the first five plus at least three addcmul launches. These are the exact conditions for a pair of prefixes. None of these shortened runs replaces the two planned full traces.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the result</h2>
+<p><a href="choices.zip"><b>Download code, forecasts and proofs</b></a> · <a href="README.md">Guide</a> · <a href="Test.md">Design</a> · <a href="ticks.json">Forecast table</a> · <a href="audit.mjs">Browser checks</a></p>
+<p>Extract on Linux and run <code>python3 verify.py --search --lean</code>. The two searches use different clock eliminations. Lean checks each pair and the exact minimum against the embedded tables. Run <code>python3 replay.py --run both</code> to reproduce the simulated ticks with both execution orders on a CPU.</p>
+<p>The proof does not verify the compiler, forecast generator, or physical B300. It assumes fixed placements, a constant clock per model, bounded independent timing errors and offsets that do not drift during a sequence. The ±32 ns tolerance is a design choice. It has no assigned probability.</p>
+<details><summary>Rules, certificates and checksum</summary>
+<p><a href="Writeback.md">W · Stores</a> · <a href="Turn.md">T · Memory direction</a> · <a href="Lanes.md">A · Arithmetic paths</a> · <a href="conditions.json">Pair certificates</a> · <a href="frontiers.json">Successful sets and lost pairs</a></p>
+<p><a href="Relation.lean">Shared observations</a> · <a href="Minimum.lean">Lower bounds</a> · <a href="Complete.lean">Every timing selection</a> · <a href="Total.lean">Full counts</a> · <a href="Counts.lean">Minimum selections</a> · <a href="Prefixes.lean">Prefixes</a></p>
+<p>SHA-256 of choices.zip</p><code class="hash">68eb6eac6ac1908d482063909a93c1a049106f78918c0f890f9bf66fbddae0f9</code></details>
+<p><a href="../schedule/">← Schedule bounds</a> · <a href="../">Memory and history</a></p>
+</section>
+</main></div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/choices/"></script>
+</body></html>
