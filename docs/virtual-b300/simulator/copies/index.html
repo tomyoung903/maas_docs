@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Can every tensor copy wait 434 ticks?</title>
+<meta name="description" content="Test a tensor memory model against 707,200 block intervals on two B300s. See why two constraints suffice, how timing uncertainty changes the proof and where memory can overlap.">
+<link rel="icon" type="image/svg+xml" href="../../mark.svg">
+<link rel="stylesheet" href="../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../simulator.css">
+<link rel="stylesheet" href="copy.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#experiment">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../"><img src="../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Tensor copies</a>
+<a href="#experiment">Test a delay</a>
+<a href="#trace">Replay a block</a>
+<a href="#proof">Find the minimum</a>
+<a href="#overlap">Move the delay</a>
+<a href="#lines">Count early lines</a>
+<a href="#evidence">Verify the evidence</a>
+<div class="aside">
+<a href="../tensor/">FP8 timing ↗</a>
+<a href="../../widths/">Transfer tests ↗</a>
+<a href="../">Main simulator ↗</a>
+<a href="../../">Virtual B300 ↗</a>
+<a href="../../forward/">Blind tests ↗</a>
+</div></nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp;/&nbsp; Tensor Memory Accelerator</div>
+<h1>Can every tensor copy wait 434 ticks?</h1>
+<p>Assume one receiver can deliver at most 128 bytes per SM clock tick. If every stage has to wait 434 ticks before delivery starts, <strong>5,991 measured blocks finish too early</strong>. All of them are repeat calls. The largest common delay compatible with both B300s is <strong>360 ticks</strong> under these assumptions.</p>
+<div class="actions"><a class="primary" href="#experiment">Test the assumption</a><a href="#proof">Read the proof</a><a href="evidence.zip" download>Data and code ↓</a></div>
+</header>
+<section id="experiment">
+<h2>Which pairs of delay and service time are still possible?</h2>
+<p>One lane issues two asynchronous copies per stage, 8 KiB and 16 KiB. They share a 24 KiB slot. A block can have 1, 2, 4 or 8 slots. It must finish using a slot before it reuses it. At 128 bytes per tick, each stage needs <b>192 ticks</b> of service.</p>
+<p id="loading" role="status">Checking the archived clock data…</p>
+<noscript><p>Enable JavaScript to explore individual times or <a href="#evidence">verify the results offline</a>.</p></noscript>
+<div class="card live" hidden>
+<div class="controls selectRow">
+<label>Device<select id="board"><option value="AB">Both B300s</option><option value="A">B300 A</option><option value="B">B300 B</option></select></label>
+<label>Call<select id="arm"><option value="both">First and repeat</option><option value="0">After scratch write</option><option value="1">Immediate repeat</option></select></label>
+<label>Extra ticks per block<input type="number" min="0" max="100000" value="0" step="1" id="extra"></label>
+<button id="share">Copy link</button>
+</div>
+<div class="controls examples" id="presets">
+<button data-demo="434">434 ticks</button><button data-demo="294">294 ticks</button><button data-demo="edge">Last compatible delay</button><button data-demo="first">First calls only</button><button data-demo="tick">One tick past the limit</button><button data-demo="all">Reset</button>
+</div>
+<div class="compare" id="headline" role="status">
+<div>Blocks too fast<b id="nfail"></b><span id="denom"></span></div>
+<div>Largest allowed delay<b id="cap"></b><span id="atcost"></span></div>
+<div>Extra ticks needed<b id="deficit"></b><span id="worst"></span></div>
+</div>
+<div class="figure">
+<div class="plot">
+<div class="legend"><span class="swatch ok">Compatible</span><span class="swatch pick">Your choice</span></div>
+<svg viewBox="0 0 540 300" id="frontier" role="img" aria-label="Compatible combinations of service ticks and delay ticks"></svg>
+</div>
+<div class="sliders">
+<label for="cost">Service per stage <b id="cshow"></b></label>
+<input type="range" min="1" max="300" value="192" id="cost"><span id="bytes"></span>
+<label for="lag">Delay before service <b id="fshow"></b></label>
+<input type="range" min="0" max="1600" value="434" id="lag"><span id="maxservice"></span>
+<p id="note"></p>
+</div>
+</div>
+<p class="muted" id="verdict"></p>
+<details><summary>What does “compatible” mean?</summary>
+<p>Each selected block could finish by its recorded time plus the extra ticks. The receiver may idle, split a transfer into pieces or finish stages out of order. The test gives each stage its earliest possible release. It imposes no instruction overhead, contention with other blocks or cost for the final wait. Slower measured times alone can never establish a specific receiver speed.</p>
+<p>Move the point on the chart or use the sliders. The two clocks are integers. An equivalent rate of 24,576 divided by the service time is a capacity comparison for a full stage. It does not measure physical bandwidth. The extra ticks allow the recorded duration to be too short by up to that amount per block.</p></details>
+</div>
+</section>
+<section id="trace">
+<h2>What makes a block impossible?</h2>
+<p>Take a 96-stage block on B300 B with only one slot. Service and delay must repeat 96 times. The proposed minimum is <b>60,096 ticks</b>. The block finished in <b>54,633 ticks</b>. Even moving every copy as early as possible leaves a 5,463-tick shortfall.</p>
+<div class="card live" hidden>
+<div class="controls pickTrace"><label>Recorded group<select id="row"></select></label><button id="follow">Follow largest shortfall</button><button id="csv">Save table ↓</button></div>
+<p id="selected"></p>
+<div class="legend"><span class="swatch lag">Earliest delay</span><span class="swatch queue">Wait for receiver</span><span class="swatch ok">Service</span></div>
+<div class="axis"><svg id="timeline" viewBox="0 0 760 252" role="img" aria-label="Earliest feasible schedule for the first stages"></svg></div>
+<p class="muted" id="timecopy"></p>
+<details><summary>Show measured minima and all failing groups</summary>
+<div class="scroll"><table><thead><tr><th scope="col">B300</th><th scope="col">Call</th><th scope="col">Stages</th><th scope="col">Slots</th><th scope="col">Blocks</th><th scope="col">Shortest</th><th scope="col">Model floor</th><th scope="col">Too fast</th></tr></thead><tbody id="groups"></tbody></table></div>
+<p class="muted">Times are SM clock ticks. A failure requires a strictly shorter measurement even after adding the allowance. Click a device label to follow that row.</p>
+</details>
+</div>
+</section>
+<section id="proof">
+<h2>Two constraints suffice with exact clocks</h2>
+<p>Write <b>c</b> for service ticks per stage and <b>f</b> for the earliest delay before service. Assume integer c ≥ 1 and f ≥ 0. Among all 707,200 intervals, just two observations determine whether any such pair is possible.</p>
+<div class="pair">
+<div><small>24 stages · 1 slot · B300 B</small><strong>c + f ≤ 552</strong><p>Only one slot is available. Each stage must finish before the next delay starts. Dividing 13,263 ticks by 24 and rounding down gives 552.</p></div>
+<div><small>96 stages · 4 slots · both cards</small><strong>96c + f ≤ 20,548</strong><p>The first release costs f. Once delivery starts, one receiver still has to do all 96 stages of work. The shortest block took 20,548 ticks on each card.</p></div>
+</div>
+<p>Every pair meeting both constraints has a valid schedule for every measured interval in this model. Removing either constraint admits an impossible pair. This is a minimum set of observations for a specific test. For example, a common delay of 434 ticks allows at most 118 ticks of service per stage. If service takes the ceiling of 24,576 divided by an integer byte rate, that requires at least 209 bytes per tick. The two inequalities still leave many possible machines.</p>
+<details><summary>How can two bounds cover arbitrary completion order?</summary>
+<p>Let n be the number of stages and d the slot count. Write n − 1 = qd + r with 0 ≤ r &lt; d. If the receiver can deliver at most one unit of work per tick, the earliest possible finish is</p>
+<div class="math">max(nc + f, (r + 1 + q)c + (q + 1)f).</div>
+<p>The first term counts total work. For the second term, some stage among the first r + 1 must finish no earlier than (r + 1)c + f. Its slot is used at least q more times. Each reuse adds at least c + f. This lower bound survives arbitrary interleaving. Serving the stages in issue order as soon as their slot and the receiver are available attains the bound.</p>
+<p>Lean proves both directions and reduces the 24 device, length and depth groups to the two inequalities. Independent Python and JavaScript decoders check that these group minima come from the archived observations. The proof assumes the clock interval encloses delivery and that capacity is conserved. A timing experiment cannot prove those assumptions for every B300 program.</p>
+</details>
+<h3>Allow uncertain clocks and four groups matter</h3>
+<p>Suppose the duration of any block could be understated by up to <b>e</b> ticks. To cover all possible choices of c, f and e, we need the three single-slot lengths plus the 96-stage four-slot measurement. Lean proves this set is sufficient and that every one is necessary. Try the examples below. Each breaks one distinct limit by exactly one tick.</p>
+<div class="scroll live" hidden><table><thead><tr><th>Stages / slots</th><th>Minimum</th><th>Service c</th><th>Delay f</th><th>Allowance e</th><th>Test</th></tr></thead><tbody id="necessary"></tbody></table></div>
+<p>Removing the fastest launch in every group leaves the zero-allowance limit at 360 ticks when c = 192. Removing the entire fastest configuration from each group raises it to 367. Allowing 1,024 extra ticks per block still leaves 1,922 failures at c = 192 and f = 434.</p>
+</section>
+<section id="overlap">
+<h2>What if the delay governs completion?</h2>
+<p>The same 434 ticks can mean very different things. Keep the 8 KiB copy ahead of the 16 KiB copy at a 128-byte receiver. Change which event has to wait. With zero instruction gaps the same data give the following counts.</p>
+<div class="card">
+<div class="controls alt live" hidden>
+<label>Instruction gaps<select id="spacing"><option value="order">Order only</option><option value="unit">One tick each</option><option value="encoded">Encoded stalls</option></select></label>
+<label>Completion observed at<select id="point"><option value="issue">Wait test</option><option value="branch">Following branch</option></select></label>
+</div>
+<div class="scroll"><table><thead><tr><th>Event delayed</th><th>Max common delay</th><th>Too fast at 434</th></tr></thead>
+<tbody id="alternates"><tr><td>Start of each copy’s service</td><td>360</td><td>5,991</td></tr>
+<tr><td>Start of each copy’s final line</td><td>423</td><td>16</td></tr>
+<tr><td>Completion signal only</td><td>552</td><td>0</td></tr></tbody></table></div>
+<p class="muted">This test always uses both cards, both calls and zero clock allowance. The last two rows assume an ordered receiver. Encoded instruction stalls and the instant at which the wait sees completion are extra hypotheses.</p>
+</div>
+<p>A completion delay can overlap service. These clock readings alone cannot establish whether that happens on the chip. They rule out charging every copy an unconditional 434-tick wait followed by the full delivery cost under the stated assumptions.</p>
+</section>
+<section id="lines">
+<h2>How many lines must be eligible early?</h2>
+<p>In the 13,263-tick block, one slot handles 4,608 lines of 128 bytes each. Allow arbitrary interleaving of the two copies inside a stage. If a late line can start only 434 ticks after its copy issues, <strong>at least 793 lines must be eligible sooner</strong>. This is true even if every other line is available immediately and instructions take no time.</p>
+<div class="card live" hidden>
+<div class="controls">
+<label>Earliest other lines<select id="other"><option value="0">Immediately</option><option value="294">After 294 ticks</option></select></label>
+<label>Instruction gaps<select id="linegap"><option value="order">Order only</option><option value="unit">One tick each</option><option value="encoded">Encoded stalls</option></select></label>
+</div>
+<div class="legend split"><span class="swatch ok" id="early"></span><span class="swatch lag" id="late"></span></div>
+<div class="bar" role="img" id="mix"><div id="mixed"></div></div>
+<p id="alloc"></p>
+<p class="muted">One slot, B300 B, wait observed at test issue. Each line takes one service tick. The construction reaches the stated count under the selected assumptions. These are hypothetical line arrivals. The block timer does not identify cache hits.</p>
+</div>
+</section>
+<section id="evidence">
+<h2>What was measured?</h2>
+<p>Two B300s ran the same single-warp program. One issuing lane used two 2D tensor maps and a completion barrier per slot. The timer brackets all copy stages and the final waits. Each call checked every word in the final live slots after timing. An independent 256 MiB write preceded each pair of calls. The repeat came immediately after the first call, including its checks.</p>
+<p>Each device ran 200 configurations. We dropped the first three pairs per configuration and kept 13. Both decoders recovered the same <strong>707,200 block intervals</strong> across 10,400 retained launches. Every included block had the same SM identifier at both endpoints. The elapsed ticks come from the local SM clock. No fixed frequency conversion is used.</p>
+<p>This analysis reuses a known experiment. It makes no new held-out prediction. The capacity and delay limits are tests of assumptions and never enter the simulator as fitted constants. The original hardware program, disassembly, measurement plan, sanitized records and conditional proofs are in the download.</p>
+<h3>Why test 294 and 434?</h3>
+<p>Li, Zhou and Li report a 293.1-cycle L2 test, a 433.6-cycle sequential DRAM test and 128 bytes per cycle per SM for shared memory. The two delays round those probes up to whole ticks. The authors used separate instructions and access patterns. We tested whether transferring those numbers to this receiver makes sense. <a href="https://arxiv.org/pdf/2612.19167#page=9">Read Table 3 ↗</a></p>
+<p>NVIDIA documents how an asynchronous copy and its barrier interact. The programmer can observe completion without seeing the internal arrival times. <a href="https://docs.nvidia.com/cuda/archive/13.4.2/cuda-programming-guide/04-special-topics/async-copies.html">CUDA asynchronous copies ↗</a> · <a href="https://docs.nvidia.com/cuda/parallel-thread-execution/">PTX instruction reference ↗</a></p>
+<div class="card">
+<h3>Reproduce on a CPU</h3>
+<p><a href="evidence.zip" download>Download the data, simulator and Lean proofs ↓</a> &nbsp; <a href="data.json" download>Browser data ↓</a> &nbsp; <a href="model.mjs" download>Timing rules ↓</a></p>
+<pre><code>unzip evidence.zip
+cd copies
+python3 -BSu verify.py
+python3 -BSu verify.py --fresh</code></pre>
+<p class="muted">Use Python 3.10 or later and Node.js 22. The second command also needs Lean 4.37.1 and leanchecker. The archive includes all data required for these checks. No GPU is needed.</p>
+<p class="muted">Archive SHA-256 &nbsp; <code class="hash">6c7e82825d1002d52c94b6dac7086fa6fd46a585f88f31272b40126051d302a2</code></p>
+</div>
+<p><a href="../tensor/">Explore real FP8 matrix timings ↗</a> &nbsp; <a href="../../widths/">Compare the original copy forecasts ↗</a></p>
+</section>
+</main>
+</div>
+  <script defer src="../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/simulator/copies/"></script>
+</body>
+</html>
