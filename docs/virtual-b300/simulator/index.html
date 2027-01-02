@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Run a GPU kernel model</title>
+<meta name="description" content="Run a B300 timing model in your browser. Replay 38 LLM operators from PyTorch, FlashInfer and vLLM, vary cache history and compare with 13 trials on one GPU.">
+<link rel="icon" type="image/svg+xml" href="../mark.svg">
+<link rel="stylesheet" href="../benchmarks/bench.css">
+<link rel="stylesheet" href="../state/reuse/reuse.css">
+<link rel="stylesheet" href="simulator.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to simulator</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../"><img src="../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Simulator</a>
+<a href="#run">Run a kernel</a>
+<a href="#compare">Compare with B300</a>
+<a href="#accuracy">Accuracy by operator</a>
+<a href="#step">Inside one step</a>
+<a href="#download">Run offline</a>
+<div class="aside">
+<a href="../">Virtual B300 ↗</a>
+<a href="../benchmarks/">Benchmark archive ↗</a>
+<a href="../state/">Cache history ↗</a>
+<a href="../state/reuse/">LayerNorm study ↗</a>
+<a href="../forward/transfer/replicas/feedback/starts/memory/reordering/">Scheduling limits ↗</a>
+<a href="../forward/">Blind test 2 ↗</a>
+<a href="../../neon-virtual-b300/">Neon’s results ↗</a>
+</div></nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp;/&nbsp; Interactive simulator</div>
+<h1>How long will the next kernel take?</h1>
+<p>Pick a kernel, change what runs before it and replay the warp instructions in your browser. Then compare the result with the same experiment on one B300.</p>
+<div class="actions"><a class="primary" href="simulator.zip" download>Offline simulator ↓</a><a href="#accuracy">See the errors</a><a href="#step">Read the rules</a><a href="#download">Reproduce the study</a></div>
+</header>
+<section id="run">
+<h2>Run a kernel</h2>
+<p class="muted" id="load" role="status">Checking the 456 available launches…</p>
+<noscript><p>Use JavaScript to run the model here or <a href="simulator.zip" download>download the command-line version</a>.</p></noscript>
+<div id="box" class="card" hidden>
+<div class="controls choose">
+<label>Operator<select id="operator"></select></label>
+<label>Rows × 4,096<select id="rows"></select></label>
+<label>Cache history<select id="history"></select></label>
+<label>Rule<select id="mode"></select></label>
+</div>
+<div class="controls" id="custom" hidden>
+<label>First pass · MiB<input id="first" type="number" min="0" max="320" step="1" value="48"></label>
+<label>Last pass · MiB<input id="last" type="number" min="0" max="320" step="1" value="64"></label>
+<label>Overlap · MiB<input id="overlap" type="number" min="0" max="320" step="1" value="12"></label>
+<span class="muted">Use whole MiB. Half of each pass reads and half writes.</span>
+</div>
+<div class="controls examples" id="examples"><span>Try</span><button data-case="sum">Sum after eviction</button><button data-case="norm">LayerNorm</button><button data-case="half">Half overlap</button><button data-case="unseen">Custom passes</button><button id="share">Copy link</button></div>
+<p class="muted" id="plan"></p>
+<div class="controls go">
+<button id="start">Run model</button><button id="all">Run all 23 histories</button><button id="stop" hidden>Stop</button><span id="progress" role="status"></span>
+</div>
+<div class="compare" id="values" aria-live="polite"></div>
+<div id="verdict" class="eq"></div>
+<div id="explain" hidden>
+<div class="stats" id="features"></div>
+<div class="sectors" id="split" role="img"></div>
+<div class="legend" id="breakdown"></div>
+<details><summary>Inspect the four calls and export the counters</summary>
+<div class="scroll"><table><thead><tr><th>Call</th><th>Time, µs</th><th>Ticks</th><th>Ready</th><th>Pending</th><th>Misses</th><th>Writes</th><th>Evictions</th></tr></thead><tbody id="calls"></tbody></table></div>
+<p class="muted">The two prime calls build the initial cache. The reference and the target each start from that same state. Only the target receives the scratch intervention. The three read counts and the writes are in 32-byte sectors.</p>
+<button id="json">Save model result ↓</button>
+</details></div>
+<div class="command"><code id="command"></code><button id="copy">Copy command</button></div>
+<p class="muted">Two identical calls prime the model. Scratch data may evict their cache entries. Only the next kernel is timed. Everything runs locally. Large launches can take a minute or more on a CPU.</p>
+</div>
+</section>
+<section id="compare">
+<h2>What did the chip do?</h2>
+<div class="card" id="observed" hidden>
+<div class="controls"><h3 id="chartName"></h3><label>Plot<select id="axis"><option value="time">Duration</option><option value="change">Change from no sweep</option></select></label></div>
+<div class="legend"><span><i class="teal"></i>B300 median and range</span><span><i class="blue"></i>Simulated here</span><span class="muted">µs · Select a history below to inspect it</span></div>
+<div id="chart" class="graph"></div>
+<div id="selectHistory" class="historyButtons" aria-label="Choose an experiment"></div>
+<p class="muted" id="caption"></p>
+<details><summary>Inspect all trials and history definitions</summary>
+<div class="trials" id="raw"></div>
+<div class="scroll"><table><thead><tr><th>History</th><th>Median, µs</th><th>Range, µs</th><th>Change, µs</th><th>Paired, µs</th><th>Model, µs</th></tr></thead><tbody id="trials"></tbody></table></div>
+</details></div>
+<p id="boardStatus" class="muted" role="status">The recorded timings load separately from the simulation.</p>
+<p>Each of 14 shuffled rounds included all 23 histories. We discarded the first round. The change is the difference between medians. The paired alternative takes the median of the 13 within-round differences. The single-pass size includes both scratch arrays. A pair uses the same size twice with a full, empty or half overlap.</p>
+</section>
+<section id="accuracy">
+<h2>How well does it transfer?</h2>
+<p>We developed the repeated-read rule on PyTorch LayerNorm. We then used the same rule on 37 other operators, each with 12 sizes. Execution uses no measured kernel times or costs fitted to the operators. We had already seen these experiments, so this comparison is retrospective. The <a href="../forward/">blind study</a> addresses a different question.</p>
+<div class="kpis">
+<a href="#table"><b class="orange">26.38<i>%</i></b>Mean absolute percentage error<small>10,212 durations · primary rule</small></a>
+<a href="#table"><b class="blue">1.590 <i>µs</i></b>Mean absolute error in the change<small>9,768 changes · 1.788 µs for zero change</small></a>
+<a href="#table"><b>1,557 <i>of 10,212</i></b>Within 10% of the chip median<small>15.25% of all transfer durations</small></a>
+</div>
+<div id="table" class="card" hidden>
+<div class="controls"><label class="stretch">Evaluate on<select id="scope"></select></label><label>Compare the primary rule with<select id="against"></select></label></div>
+<div class="scroll"><table class="results"><thead><tr><th>Model</th><th>Time MAPE</th><th>Time MAE</th><th>Within 10%</th><th>Change MAE</th><th>Paired MAE</th></tr></thead><tbody id="scores"></tbody></table></div>
+<div id="gain" class="eq"></div>
+<p class="muted">MAE is mean absolute error in µs. MAPE averages each absolute error divided by the measured median. Duration scores cover all 23 histories. Change scores omit the reference. One rule is applied to the entire selected set. The older rules count distinct tags, then treat every read as either a hit or a miss.</p>
+</div>
+<p>On the transfer set, R1A improves on predicting zero change. It loses to the earlier rule with replicated tags, even if every true duration can vary anywhere in its observed range. Lean checks the tight bounds on these comparisons, using one common reference for all 22 changes to a target. These ranges have no statistical coverage guarantee.</p>
+<details><summary>Coverage and exclusions</summary>
+<p>The hardware study measured 528 shapes from 44 operators. We could reconstruct 456 input streams from 38. The 12 LayerNorm inputs form the initial study. Among the other 444 inputs, 36 use assumed index sequences for PyTorch embedding and both vLLM cache writes. The 408 remaining inputs have no such substitution.</p>
+<p>We excluded PyTorch SDPA, FlashInfer MXFP8 GEMM and top-k, and vLLM block FP8 GEMM, scaled FP8 GEMM and MLA decode. They lack a verified input stream here. Each included stream reconstructs a path from a matching launch. We did not observe a dynamic trace of every timed call.</p></details>
+</section>
+<section id="step">
+<h2>What happens in one step?</h2>
+<div class="steps">
+<div><b class="blue">1 · Find a ready warp</b><p>Check the next instruction’s dependencies, barriers and issue resource. Each of 148 simulated SMs can issue on four ports. A fixed priority resolves simultaneous requests.</p></div>
+<div><b class="teal">2 · Resolve its sectors</b><p>Group lane addresses into 32-byte sectors. A read either hits, joins a pending fill or starts a new request. A store pays for service and invalidates the written sector.</p></div>
+<div><b class="purple">3 · Advance time</b><p>A completion can unblock a later instruction. Retire the wave after its queues drain. Convert the final tick count to nanoseconds at 2,032 MHz, rounding up.</p></div>
+</div>
+<p>The three symbols describe shared assumptions. Change a rule in the simulator to see which assumption matters for your input.</p>
+<div class="scroll"><table class="params"><thead><tr><th>Choice</th><th>Setting</th><th>Effect on the simulation</th></tr></thead><tbody>
+<tr><td>Service</td><td>R or C</td><td>R hashes a normalized sector to one of 240 queues. C uses a single queue. Both share an aggregate rate of 7,672.32 bytes/ns.</td></tr>
+<tr><td>Read delay</td><td>1 or 0</td><td>1 uses 294 ticks for a hit and 434 for a miss as minimum waits, based on a separate pointer walk. 0 removes these floors.</td></tr>
+<tr><td>Tag policy</td><td>A or N</td><td>1,036,288 least-recently-used tags of 128 bytes each. A allocates and promotes on writes. N bypasses both actions.</td></tr>
+<tr><td>Replication</td><td>D or M</td><td>The A and N policies respectively, with 690,858 available slots if replication uses one third of the capacity.</td></tr>
+</tbody></table></div>
+<p class="warning"><strong>Where the model can fail.</strong> The B300’s physical lane mapping, warp arbitration, replacement policy, overlap and progress under contention remain unresolved. In this model scratch work only changes the cache state. The model assigns identical times to equal distinct scratch footprints for a given target and rule. Real hardware may distinguish them.</p>
+</section>
+<section id="download">
+<h2>Run offline and check the results</h2>
+<div class="downloads"><div>
+<h3><a href="simulator.zip" download>Simulator ↓</a> <span class="muted">1.03 MB</span></h3>
+<p>Unzip and run with Node.js 22. No packages, GPU or network are required. This archive contains only the runner, program inputs, source and tests.</p>
+<pre>node predict.mjs --list
+node predict.mjs at_sum 6048 --sweep 320</pre>
+<p>This example predicts 7.454 µs after the sweep and 4.505 µs with no sweep. The measured medians are 17.888 and 6.112 µs.</p>
+</div><div>
+<h3><a href="evidence.zip" download>Evidence and proofs ↓</a> <span class="muted">6.24 MB</span></h3>
+<p>Rebuild the scores and check 319 Lean modules. The README explains the optional Node.js, C++ and Lean 4.37.1 checks.</p>
+<pre>python3 -BSu verify.py --audit
+python3 -BSu verify.py --fresh</pre>
+<p><a href="transfer.csv" download>10,488 comparisons as CSV ↓</a> · <a href="observed.json">Retained trials</a></p>
+</div></div>
+<p>The browser verifies the input bytes, then runs a WebAssembly module without imported functions. The page reads the experiments for comparison after the timing rules are set. The offline test also cross-checks 26 counters on 64 calls outside the measured grid against a second implementation in C++.</p>
+<details><summary>Implementation and SHA-256 digests</summary>
+<p><a href="core/replay.c">C event loop</a> · <a href="core/bridge.mjs">Warp and sector inputs</a> · <a href="core/run.mjs">Runner</a> · <a href="core/worker.mjs">Browser worker</a> · <a href="predict.mjs">Command line</a></p>
+<p>simulator.zip</p><code class="hash">3c89d1d3363531958374276037874a3324bd2113fb723bb4f3ce09d01287e4ff</code>
+<p>evidence.zip</p><code class="hash">8d245b0d88f256dc9a8d37f22dd5b017644833be087376c484ad3fb91a1c11ee</code>
+</details>
+</section>
+</main></div>
+  <script defer src="../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/simulator/"></script>
+</body></html>
