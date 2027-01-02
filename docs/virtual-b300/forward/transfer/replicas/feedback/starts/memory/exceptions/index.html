@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Why six pairs can agree while four inputs disagree</title>
+<meta name="description" content="Compare 161 virtual B300 timing models on 126 measured inputs. Six observations on four inputs recover the worst miss. Check all 7,875 pairs and see why one timing matters.">
+<link rel="icon" href="../../../../../../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../../../../benchmarks/bench.css">
+<link rel="stylesheet" href="../../../../../../../state/reuse/reuse.css">
+<link rel="stylesheet" href="../../../../replicas.css">
+<link rel="stylesheet" href="../../starts.css">
+<link rel="stylesheet" href="exceptions.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#try">Skip to the four inputs</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../../../../../../"><img src="../../../../../../../mark.svg" alt="" width="23" height="23">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">One shared rule</a>
+<a href="#try">Four inputs</a>
+<a href="#positions">Six timings</a>
+<a href="#pairs">Any pair</a>
+<a href="#assumptions">Clock and delay</a>
+<a href="#verify">Reproduce</a>
+<div class="aside">
+<a href="../choices/">Choose timings ↗</a>
+<a href="../schedule/">Schedule bounds ↗</a>
+
+<a href="../whole/">Model error bounds ↗</a>
+<a href="../writeback/">Delayed writes ↗</a>
+<a href="../origins/">Read origins ↗</a>
+<a href="../">Memory and history ↗</a>
+<a href="../../">Three calls ↗</a>
+<a href="../../../../../../">Blind test 2 ↗</a>
+<a href="../../../../../../../benchmarks/">All benchmarks ↗</a>
+<a href="../../../../../../../">Virtual B300 ↗</a>
+<a href="../../../../../../../../neon-virtual-b300/">Neon’s results ↗</a>
+</div></nav>
+<main>
+
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Checking the model</div>
+<h1>All six pairs pass. The four inputs together fail.</h1>
+<p>Three vLLM MoE sums and one FlashInfer SwiGLU look compatible when tested two at a time. Ask one model to explain all four and it must miss a measured range by at least <strong>105.362 ns</strong>. That is also the limit for all 126 inputs.</p>
+<div class="actions"><a class="primary" href="#try">Try the four inputs</a><a href="#pairs">Inspect any pair</a><a href="exceptions.zip">Download proofs</a></div>
+</header>
+<div class="kpis">
+<a href="#try"><b>28.483 ns</b>Hardest pair of these four<small>Within the 32 ns allowance</small></a>
+<a href="#positions"><b class="blue">6 of 378</b>Call positions needed<small>For the same 105.362 ns bound</small></a>
+<a href="#pairs"><b>1 of 7,875</b>Failing pair in the archive<small>It uses a different MoE size</small></a>
+</div>
+<p class="note"><b>Retrospective test.</b> We let the simulator use any one weighted average of 161 complete forecasts. We even allow a separate clock for each timing and a constant delay per input. This asks what the entire family could explain. The simulator uses none of the inferred weights, clocks or delays to predict a new kernel.</p>
+<p id="status" role="status">Checking the timing records…</p>
+<noscript>Enable JavaScript to change the comparison. The measured ranges, bounds and code are available below.</noscript>
+<section id="try">
+<h2>Why the pairs can agree</h2>
+<p>Each pair gets to choose its own mixture. A larger group needs a single mixture that works across all its inputs. Switch inputs on and off to see the narrowest allowance that still works. All values below measure distance to the nearest edge of a recorded range. Times inside the range count as zero.</p>
+<div class="card" id="fourbox" hidden>
+<div id="quartet" role="group" aria-label="Included inputs"></div>
+<div class="presets"><button id="useAll" type="button">All four</button><button id="useHard" type="button">Hardest pair</button><button id="useThree" type="button">Hardest triple</button><button id="noSwi" type="button">Only MoE sums</button></div>
+<div id="plot" role="img" aria-label="Comparison of timing errors"></div>
+<div id="groupDecision" class="answer" aria-live="polite"></div>
+<div class="scroll" id="six"></div>
+</div>
+<p>Each input has three consecutive target launches. We use the minimum and maximum at each position across the retained rounds. A 320 or 384 MiB sweep touches a separate buffer after two priming calls. Sweep size describes preparation. It does not certify which cache lines were evicted.</p>
+<p>All four have 4,096 output columns. The MoE sums have 2,256, 3,296 and 6,048 rows. SwiGLU has 256 rows. The four are the unique smallest input set preserving the full 105.362 ns bound under the stated allowances. Smaller groups can still fail at 32 ns.</p>
+</section>
+<section id="positions">
+<h2>One timing carries much of the evidence</h2>
+<p>With all other timings retained, omit the first SwiGLU measurement at 256 rows. The best worst miss falls to <strong>11.287 ns</strong>. The model can then explain every remaining range within 32 ns. This makes the first SwiGLU launch the most important one to repeat.</p>
+<div class="card">
+<div class="scroll">
+<table><thead><tr><th scope="col">Input · rows</th><th scope="col">Call</th><th scope="col">Measured range (ns)</th><th scope="col">Worst miss if omitted</th></tr></thead>
+<tbody>
+<tr><th scope="row">MoE sum · 2,256</th><td>2</td><td>14,912–15,968</td><td>65.174 ns</td></tr>
+<tr><th scope="row">MoE sum · 2,256</th><td>3</td><td>9,888–10,400</td><td>66.252 ns</td></tr>
+<tr><th scope="row">MoE sum · 6,048</th><td>3</td><td>36,096–37,632</td><td>105.301 ns</td></tr>
+<tr class="signal"><th scope="row">SwiGLU · 256</th><td>1</td><td>3,648–4,160</td><td>11.287 ns</td></tr>
+<tr><th scope="row">SwiGLU · 256</th><td>3</td><td>1,888–1,920</td><td>95.091 ns</td></tr>
+<tr><th scope="row">MoE sum · 3,296</th><td>1</td><td>23,072–23,328</td><td>101.767 ns</td></tr>
+</tbody></table>
+</div>
+<p class="muted">Each row removes a timing constraint, keeping the launch itself and all 377 other timings. The last column gives the new optimum, recomputed independently each time.</p>
+</div>
+<p>These six positions suffice because their weighted inequalities give the full lower bound. A mixture that attains it on all 378 timings also works on these six. Removing any one strictly lowers the optimum even with every other timing present. That establishes necessity as well as sufficiency for this particular objective.</p>
+</section>
+
+<section id="pairs">
+<h2>Do two inputs need incompatible rules?</h2>
+<p>Choose two inputs and a set of assumptions. The test finds the smallest worst miss over every common mixture, including weights between the 161 individual forecasts. The clocks may vary independently in the variable-clock tests. Delays must be nonnegative and stay constant across the three calls.</p>
+<div class="card" hidden id="pairbox">
+<div class="presets" role="group" aria-label="Examples">
+<button type="button" id="exception">Only failing pair</button>
+<button type="button" id="near">Near miss</button>
+<button type="button" id="multiply">ATen multiply</button>
+<button type="button" id="commonDelay">Shared delay</button>
+</div>
+<div class="controls">
+<label class="grow">Clock and extra delay
+<select id="profile">
+<option value="free">1,800–2,400 MHz · one delay per input</option>
+<option value="flex">1,800–2,400 MHz · one shared delay</option>
+<option value="input">2,032 MHz · one delay per input</option>
+<option value="common">2,032 MHz · one shared delay</option>
+<option value="direct">2,032 MHz · no delay</option>
+</select></label>
+<label>Allowance per call
+<select id="budget"><option value="0">0 ns</option><option value="16">16 ns</option><option value="24">24 ns</option><option value="32" selected>32 ns</option><option value="44">44 ns</option><option value="45">45 ns</option><option value="64">64 ns</option><option value="128">128 ns</option><option value="512">512 ns</option><option value="1024">1,024 ns</option></select></label>
+</div>
+<div class="controls">
+<label class="grow">First input<select id="first"></select></label>
+<label class="grow">Second input<select id="second"></select></label>
+</div>
+<div class="summary" id="pairStats"></div>
+<div id="pairAnswer" role="status" class="answer"></div>
+<div class="scroll" id="calls"></div>
+<p class="muted">The clock interval gives the fastest and slowest times under an optimal mixture and the displayed delay. Each gap measures the distance between that interval and the measured range. All comparisons use exact fractions before rounding for display.</p>
+<details id="evidence">
+<summary>Show the mixture, lower bound and raw times</summary>
+<div id="proofText"></div>
+<div id="observations" class="scroll"></div>
+<a id="download">Save selected timings as CSV</a>
+</details>
+<div id="survey"></div>
+<div class="presets"><button type="button" id="hardest">Largest conflict</button><button type="button" id="nextPartner">Another conflict for this input</button></div>
+</div>
+<h3>How fragile is the exception?</h3>
+<p>With the most generous clock and delay choices, every input fits on its own. Only the 1,712-row MoE sum and the 256-row SwiGLU fail together at 32 ns. Their exact best miss is <strong>576,168,930,508 / 12,880,746,165 ns</strong>, or about 44.731 ns. At zero allowance three pairs fail. At 45 ns every pair passes, yet all four inputs above still fail.</p>
+<p>There are two ways to loosen the test. Raising the allowance on <em>every</em> position to 44.7311 ns suffices. If instead we count the <em>total</em> extra room across all six, the exact minimum beyond 32 ns is 40,996,263,307 / 1,493,526,942 ns, about 27.449 ns. A budget of 27 ns cannot work. Adding 28 ns at one edge can.</p>
+<div class="card" id="edgebox" hidden>
+<label for="extra">Move the first SwiGLU lower endpoint outward by <output id="extraValue" for="extra">0 ns</output></label>
+<input type="range" id="extra" min="0" max="48" step="1" value="0">
+<div class="presets"><button type="button" id="original">Original</button><button type="button" id="short">27 ns</button><button type="button" id="enough">28 ns</button></div>
+<div class="answer" aria-live="polite" id="edgeAnswer"></div>
+</div>
+<p>Changing a range here is a sensitivity check. The archive stays unchanged. Both inputs came from the same card but different sessions and preparation sizes. The single conflict gives us a specific repeat experiment. It does not prove how the chip schedules a warp.</p>
+</section>
+
+<section id="assumptions">
+<h2>How much do the assumptions change?</h2>
+<p>The rows below use the same 126 inputs and the same forecasts. The third column counts pairs that work together at 32 ns. A conflict means both inputs pass on their own and fail together. We exclude pairs that already fail individually from both counts.</p>
+<div class="scroll">
+<table><thead><tr><th scope="col">Clock · delay</th><th scope="col">Singles pass</th><th scope="col">Pairs pass</th><th scope="col">Conflicts</th><th scope="col">All 126 · best miss</th></tr></thead>
+<tbody>
+<tr><th scope="row">2,032 MHz · none</th><td>26</td><td>96</td><td>229</td><td>5,230.871 ns</td></tr>
+<tr><th scope="row">2,032 MHz · shared</th><td>109</td><td>1,773</td><td>4,113</td><td>2,388.931 ns</td></tr>
+<tr><th scope="row">2,032 MHz · per input</th><td>109</td><td>4,749</td><td>1,137</td><td>1,799.665 ns</td></tr>
+<tr><th scope="row">Variable · shared</th><td>126</td><td>7,492</td><td>383</td><td>960.327 ns</td></tr>
+<tr><th scope="row">Variable · per input</th><td>126</td><td>7,874</td><td>1</td><td>105.362 ns</td></tr>
+</tbody></table>
+</div>
+<p>At 2,032 MHz with no delay, even the best shared average has at least <strong>21.955% mean absolute percentage error</strong> against the 378 medians. For the difference between the second and third calls, the lowest possible mean absolute error against the 126 paired medians is <strong>406.635 ns</strong>. Each objective gets its own most favorable mixture.</p>
+<p>The <a href="../whole/">previous 65-column comparison</a> gave a fixed-clock lower bound of 24.875% on percentage error. The 96 additional columns reduce it to 21.955%. With a separate clock per position and delay per input, the minimum worst miss falls from 246.408 ns to 105.362 ns. These are the most favorable retrospective errors. A forward prediction can do worse.</p>
+<h3>What the proof covers</h3>
+<p>The archive contains 1,634 retained triples from seven operators on one B300. They came from two historical experiments. We used the archive to investigate model errors, so these results are exploratory. The 32 ns cutoff is a test setting. The observed ranges carry no statistical guarantee.</p>
+<p>The previous model contributes one column. Five groups contribute eight rules at four placements each, covering conflicts, read origins, writeback, read/write turns and arithmetic issue paths. Sixteen columns duplicate others on these inputs, leaving 145 distinct forecast vectors. The lower bounds apply to mixtures of these columns. A new hardware mechanism could fall outside their span.</p>
+<p>Each bound has two parts. One weighted average attains it. A weighted sum of early and late errors gives at least that much for every column and therefore for every mixture. Integer arithmetic keeps both sides exact. Nothing here turns those diagnostic mixtures into a calibrated predictor.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the results</h2>
+<p><a href="exceptions.zip"><b>Download historical inputs, checks and Lean proofs</b></a> · 12.1 MB · <a href="README.md">Guide</a> · <a href="browser.zip">Explorer data and independent checks</a></p>
+<p>Extract the first archive and run <code>python3 -BSu verify.py</code>. Use <code>--lean pair</code> for the unique pair and endpoint result or <code>--lean all --fresh</code> for the full set of 862 timing claims and a fresh kernel replay. Lean 4.37.1 checks the mathematics for the embedded tables. The code, data extraction and physical timing process lie outside that proof.</p>
+<p>Extract the second archive and run <code>node audit.mjs</code> inside it. This separately verifies all 40,005 single and pair optima, all 15 nonempty subsets of the four inputs and the necessity of the listed positions. These additional checks use exact integers in JavaScript.</p>
+<p><a href="Repeat.md">Planned repeat on hardware</a> · <a href="duet-plan.json">Measurement order</a> · <a href="seal.json">Frozen hashes</a></p>
+<p>The repeat covers the unique pair and a separate fixed-clock ATen multiply pair. It compares both scratch sizes, a no-sweep control, two allocation layouts and two ways of submitting the launches. All times on this page come from the earlier runs.</p>
+<details><summary>Source files and SHA-256</summary>
+<p><a href="PairOnly.lean">Pair theorem</a> · <a href="PairWitness.lean">Common mixtures</a> · <a href="Margin.lean">Endpoint allowance</a> · <a href="board.json">Archived ticks and trials</a> · <a href="engine.mjs">Independent verifier</a> · <a href="audit.mjs">Checks</a></p>
+<p>SHA-256 of exceptions.zip</p><code class="hash">1789ea5c34c12dc7566445bdef391bd752db812ea3ce2449e1b73ba0f7b0acdf</code>
+<p>SHA-256 of browser.zip</p><code class="hash">72fad43871c72298f5b3e3f120f0dce492f38e9933539ad34562743adb74c9d1</code></details>
+<p><a href="../whole/">Earlier model comparison</a> · <a href="../choices/">Choosing what to measure</a> · <a href="../">Memory and history</a></p>
+</section>
+</main></div>
+  <script defer src="../../../../../../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/forward/transfer/replicas/feedback/starts/memory/exceptions/"></script>
+</body></html>
