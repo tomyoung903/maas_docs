@@ -1,0 +1,71 @@
+import Cover000
+import Cover001
+import Cover002
+import Cover003
+import Cover004
+import Cover005
+import Cover006
+import Cover007
+import Cover008
+import Cover009
+import Cover010
+import Cover011
+import Cover012
+import Cover013
+import Cover014
+import Cover015
+import Cover016
+import Cover017
+import Cover018
+import Cover019
+import Cover020
+import Cover021
+import Cover022
+import Cover023
+import Cover024
+import Cover025
+import Cover026
+import Cover027
+import Cover028
+import Cover029
+import Cover030
+import Cover031
+import Cover032
+import Cover033
+import Cover034
+import Cover035
+import Cover036
+import Cover037
+import Cover038
+import Cover039
+import Cover040
+import Cover041
+import Cover042
+import Cover043
+import Cover044
+import Cover045
+import Cover046
+import Cover047
+import Cover048
+import Cover049
+import Cover050
+import Cover051
+import Cover052
+import Cover053
+import Cover054
+import Cover055
+import Cover056
+import Cover057
+import Cover058
+import Cover059
+import Cover060
+import Cover061
+import Cover062
+set_option maxRecDepth 32000
+set_option maxHeartbeats 18000000
+namespace ClockCoverage
+theorem coverage : add (pairs0 ++ pairs1 ++ pairs2 ++ pairs3 ++ pairs4 ++ pairs5 ++ pairs6 ++ pairs7 ++ pairs8 ++ pairs9 ++ pairs10 ++ pairs11 ++ pairs12 ++ pairs13 ++ pairs14 ++ pairs15 ++ pairs16 ++ pairs17 ++ pairs18 ++ pairs19 ++ pairs20 ++ pairs21 ++ pairs22 ++ pairs23 ++ pairs24 ++ pairs25 ++ pairs26 ++ pairs27 ++ pairs28 ++ pairs29 ++ pairs30 ++ pairs31 ++ pairs32 ++ pairs33 ++ pairs34 ++ pairs35 ++ pairs36 ++ pairs37 ++ pairs38 ++ pairs39 ++ pairs40 ++ pairs41 ++ pairs42 ++ pairs43 ++ pairs44 ++ pairs45 ++ pairs46 ++ pairs47 ++ pairs48 ++ pairs49 ++ pairs50 ++ pairs51 ++ pairs52 ++ pairs53 ++ pairs54 ++ pairs55 ++ pairs56 ++ pairs57 ++ pairs58 ++ pairs59 ++ pairs60 ++ pairs61 ++ pairs62) = ⟨1520,0,251,224,219⟩ := by
+  simp only [join, tally0, tally1, tally2, tally3, tally4, tally5, tally6, tally7, tally8, tally9, tally10, tally11, tally12, tally13, tally14, tally15, tally16, tally17, tally18, tally19, tally20, tally21, tally22, tally23, tally24, tally25, tally26, tally27, tally28, tally29, tally30, tally31, tally32, tally33, tally34, tally35, tally36, tally37, tally38, tally39, tally40, tally41, tally42, tally43, tally44, tally45, tally46, tally47, tally48, tally49, tally50, tally51, tally52, tally53, tally54, tally55, tally56, tally57, tally58, tally59, tally60, tally61, tally62]
+  decide +kernel
+end ClockCoverage
+#print axioms ClockCoverage.coverage

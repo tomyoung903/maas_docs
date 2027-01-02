@@ -1,0 +1,71 @@
+import Part000
+import Part001
+import Part002
+import Part003
+import Part004
+import Part005
+import Part006
+import Part007
+import Part008
+import Part009
+import Part010
+import Part011
+import Part012
+import Part013
+import Part014
+import Part015
+import Part016
+import Part017
+import Part018
+import Part019
+import Part020
+import Part021
+import Part022
+import Part023
+import Part024
+import Part025
+import Part026
+import Part027
+import Part028
+import Part029
+import Part030
+import Part031
+import Part032
+import Part033
+import Part034
+import Part035
+import Part036
+import Part037
+import Part038
+import Part039
+import Part040
+import Part041
+import Part042
+import Part043
+import Part044
+import Part045
+import Part046
+import Part047
+import Part048
+import Part049
+import Part050
+import Part051
+import Part052
+import Part053
+import Part054
+import Part055
+import Part056
+import Part057
+import Part058
+import Part059
+import Part060
+import Part061
+import Part062
+set_option maxRecDepth 32000
+set_option maxHeartbeats 15000000
+namespace Consensus
+theorem Entire : all (batch0 ++ batch1 ++ batch2 ++ batch3 ++ batch4 ++ batch5 ++ batch6 ++ batch7 ++ batch8 ++ batch9 ++ batch10 ++ batch11 ++ batch12 ++ batch13 ++ batch14 ++ batch15 ++ batch16 ++ batch17 ++ batch18 ++ batch19 ++ batch20 ++ batch21 ++ batch22 ++ batch23 ++ batch24 ++ batch25 ++ batch26 ++ batch27 ++ batch28 ++ batch29 ++ batch30 ++ batch31 ++ batch32 ++ batch33 ++ batch34 ++ batch35 ++ batch36 ++ batch37 ++ batch38 ++ batch39 ++ batch40 ++ batch41 ++ batch42 ++ batch43 ++ batch44 ++ batch45 ++ batch46 ++ batch47 ++ batch48 ++ batch49 ++ batch50 ++ batch51 ++ batch52 ++ batch53 ++ batch54 ++ batch55 ++ batch56 ++ batch57 ++ batch58 ++ batch59 ++ batch60 ++ batch61 ++ batch62) = ⟨1520,109,2,83,108,183,758,40,41,670,0⟩ := by
+  simp only [join, correct0, correct1, correct2, correct3, correct4, correct5, correct6, correct7, correct8, correct9, correct10, correct11, correct12, correct13, correct14, correct15, correct16, correct17, correct18, correct19, correct20, correct21, correct22, correct23, correct24, correct25, correct26, correct27, correct28, correct29, correct30, correct31, correct32, correct33, correct34, correct35, correct36, correct37, correct38, correct39, correct40, correct41, correct42, correct43, correct44, correct45, correct46, correct47, correct48, correct49, correct50, correct51, correct52, correct53, correct54, correct55, correct56, correct57, correct58, correct59, correct60, correct61, correct62]
+  decide +kernel
+end Consensus
+#print axioms Consensus.Entire

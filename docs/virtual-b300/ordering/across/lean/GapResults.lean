@@ -1,0 +1,71 @@
+import Gap000
+import Gap001
+import Gap002
+import Gap003
+import Gap004
+import Gap005
+import Gap006
+import Gap007
+import Gap008
+import Gap009
+import Gap010
+import Gap011
+import Gap012
+import Gap013
+import Gap014
+import Gap015
+import Gap016
+import Gap017
+import Gap018
+import Gap019
+import Gap020
+import Gap021
+import Gap022
+import Gap023
+import Gap024
+import Gap025
+import Gap026
+import Gap027
+import Gap028
+import Gap029
+import Gap030
+import Gap031
+import Gap032
+import Gap033
+import Gap034
+import Gap035
+import Gap036
+import Gap037
+import Gap038
+import Gap039
+import Gap040
+import Gap041
+import Gap042
+import Gap043
+import Gap044
+import Gap045
+import Gap046
+import Gap047
+import Gap048
+import Gap049
+import Gap050
+import Gap051
+import Gap052
+import Gap053
+import Gap054
+import Gap055
+import Gap056
+import Gap057
+import Gap058
+import Gap059
+import Gap060
+import Gap061
+import Gap062
+set_option maxRecDepth 32000
+set_option maxHeartbeats 15000000
+namespace CrossLimit
+theorem results : winners (Consensus.batch0 ++ Consensus.batch1 ++ Consensus.batch2 ++ Consensus.batch3 ++ Consensus.batch4 ++ Consensus.batch5 ++ Consensus.batch6 ++ Consensus.batch7 ++ Consensus.batch8 ++ Consensus.batch9 ++ Consensus.batch10 ++ Consensus.batch11 ++ Consensus.batch12 ++ Consensus.batch13 ++ Consensus.batch14 ++ Consensus.batch15 ++ Consensus.batch16 ++ Consensus.batch17 ++ Consensus.batch18 ++ Consensus.batch19 ++ Consensus.batch20 ++ Consensus.batch21 ++ Consensus.batch22 ++ Consensus.batch23 ++ Consensus.batch24 ++ Consensus.batch25 ++ Consensus.batch26 ++ Consensus.batch27 ++ Consensus.batch28 ++ Consensus.batch29 ++ Consensus.batch30 ++ Consensus.batch31 ++ Consensus.batch32 ++ Consensus.batch33 ++ Consensus.batch34 ++ Consensus.batch35 ++ Consensus.batch36 ++ Consensus.batch37 ++ Consensus.batch38 ++ Consensus.batch39 ++ Consensus.batch40 ++ Consensus.batch41 ++ Consensus.batch42 ++ Consensus.batch43 ++ Consensus.batch44 ++ Consensus.batch45 ++ Consensus.batch46 ++ Consensus.batch47 ++ Consensus.batch48 ++ Consensus.batch49 ++ Consensus.batch50 ++ Consensus.batch51 ++ Consensus.batch52 ++ Consensus.batch53 ++ Consensus.batch54 ++ Consensus.batch55 ++ Consensus.batch56 ++ Consensus.batch57 ++ Consensus.batch58 ++ Consensus.batch59 ++ Consensus.batch60 ++ Consensus.batch61 ++ Consensus.batch62) = [(4,33,19),(6,670,654),(1132,5,0),(1213,9,0)] := by
+  simp only [append, g0, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15, g16, g17, g18, g19, g20, g21, g22, g23, g24, g25, g26, g27, g28, g29, g30, g31, g32, g33, g34, g35, g36, g37, g38, g39, g40, g41, g42, g43, g44, g45, g46, g47, g48, g49, g50, g51, g52, g53, g54, g55, g56, g57, g58, g59, g60, g61, g62]
+  decide +kernel
+end CrossLimit
+#print axioms CrossLimit.results

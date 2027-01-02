@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>Virtual B300 · Which warp orders survive a change in memory timing?</title>
+<meta name="description" content="Replay 1,520 programs with four memory models. Inspect 83 faster schedules, two robust examples and 219 timing misses that survive a generous hardware comparison.">
+<link rel="icon" href="../../mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../benchmarks/bench.css">
+<link rel="stylesheet" href="across.css">
+<script type="module" src="page.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#case">Skip to the experiment</a>
+<div class="layout">
+<nav class="rail" aria-label="Contents">
+<a class="brand" href="../../../"><img src="../../mark.svg" width="23" height="23" alt="">MaaS Docs</a>
+<div class="toc">Virtual B300</div>
+<a href="#top">Scheduling across models</a>
+<a href="#case">Choose a program</a>
+<a href="#margin">Compare all 12 orders</a>
+<a href="#run">Replay the instructions</a>
+<a href="#hardware">Test against the B300</a>
+<a href="#count">Wins, ties and losses</a>
+<a href="#method">The model and proof</a>
+<a href="#verify">Reproduce offline</a>
+<div class="aside">
+<a href="../../">Virtual B300 ↗</a>
+<a href="../">Warp scheduling ↗</a>
+<a href="../../latency/">Read latency ↗</a>
+<a href="../../simulator/">Cache simulator ↗</a>
+<a href="../../simulator/capacity/">Capacity limits ↗</a>
+<a href="../../benchmarks/">Held-out operators ↗</a>
+</div>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="kicker"><span class="dot"></span> Virtual B300 &nbsp; / &nbsp; Warp scheduling</div>
+<h1>Which warp orders still win when memory timing changes?</h1>
+<p>We kept every instruction and changed the order in which warps issue them. In <strong>83 of 1,520 programs</strong>, we found an order that ran faster on all four virtual machines. Only two programs kept a guaranteed saving when we also let read delays and queue routing differ between runs.</p>
+<div class="actions"><a class="primary" href="#case">Try an RMSNorm case</a><a href="#hardware">Check the hardware gap</a><a href="across.zip" download>Download the experiment ↓</a></div>
+</header>
+<div class="kpis">
+<a href="#margin"><b class="teal">83 <i>/ 1,520</i></b>Win on all four clocks<small>68 of the 83 are embeddings</small></a>
+<a href="#method"><b class="purple">4 → 2 <i>programs</i></b>Survive variable read delays<small>Same route → independent routes</small></a>
+<a href="#hardware"><b class="orange">219 <i>/ 1,520</i></b>Must miss the B300 time by &gt;3%<small>Even with ±32 ns extra leeway</small></a>
+</div>
+<p class="warning"><strong>What a win means.</strong> A positive saving compares the proposed order with the same machine’s oldest-first scheduler. The physical B300 ran the original kernels. We did not impose the alternative warp orders on that chip. The experiment measures how much the model can explain.</p>
+<div id="error" class="warning" role="alert" hidden></div>
+<noscript><p>Enable JavaScript to inspect individual orders. The tables and proofs are also in the offline download.</p></noscript>
+<section id="case">
+<h2>Choose a program</h2>
+<p>Each program fixes a kernel, its input shape, instruction paths and memory addresses. Choose one to follow it through the timing tests below.</p>
+<div class="card chooser">
+<div class="controls">
+<label>Show<select id="filter"><option value="all">All 1,520 programs</option><option value="strict">Wins on all four clocks</option><option value="shared">Wins with varying delays</option><option value="both">Wins with either routing</option><option value="weak">Some gain, no loss</option><option value="loss">No order avoids a loss</option><option value="first">Original 109 cases</option><option value="other">Other 1,411 cases</option><option value="rest">Exclude embeddings</option><option value="miss">Must miss at 3% with padding</option><option value="gaps">Timing falls in a gap</option></select></label>
+<label>Operator<select id="op"><option value="all">All operators</option></select></label>
+<label class="grow">Program and shape<select id="program" aria-describedby="matches"></select></label>
+<button id="prev" aria-label="Previous matching program">←</button><button id="next" aria-label="Next matching program">→</button>
+</div>
+<div class="controls examples">
+<span>Examples</span>
+<button data-id="6">#6 · Strongest win</button>
+<button data-id="1132">#1132 · Route matters</button>
+<button data-id="638">#638 · Timing gap</button>
+<button data-id="236">#236 · Largest error</button>
+<button data-id="1">#1 · Quick replay</button>
+</div>
+<p id="matches" class="muted" aria-live="polite">Loading integer clocks…</p>
+<div id="identity" class="identity"></div>
+</div>
+</section>
+<section id="margin">
+<h2>How many ticks does each order save?</h2>
+<p>The source machine generates a list of warp grants. Each target then replays the list as soon as its own rules permit. <strong>Positive values are faster.</strong> A negative value means the new order costs time. The rightmost columns test stronger assumptions about delays.</p>
+<div class="card">
+<div class="controls align">
+<label>Issue order<select id="order"></select></label>
+<div class="tabs" id="units" role="group" aria-label="Table values"><button data-unit="savings" aria-pressed="true">Ticks saved</button><button data-unit="ticks" aria-pressed="false">Total ticks</button><button data-unit="ns" aria-pressed="false">Time in µs</button></div>
+<a href="#margin" id="share">Link to this comparison</a>
+</div>
+<div class="legendline"><span><b>C</b> One queue</span><span><b>R</b> 240 queues</span><span><b>0</b> No read floor</span><span><b>1</b> Hit 294 · miss 434 ticks</span></div>
+<p class="muted">Order suffixes use <b>a</b> for full capacity, <b>b</b> for just below the C0 reuse threshold, and <b>c</b> for no reuse. Every target starts cold at full capacity.</p>
+<div class="scroll"><table id="table" aria-label="Clock comparison for each proposed order"></table></div>
+<p class="muted">The last two columns always show the worst saving in ticks. Select an order name to inspect it. Each tick is 125/254 ns. The comparison uses exact ticks.</p>
+<div id="explain" aria-live="polite"></div>
+</div>
+</section>
+<section id="run">
+<h2>Replay the instructions locally</h2>
+<p>Run the selected order in a background browser worker. It downloads the packed input, checks its hashes, constructs the warp order and recomputes the times. The saved clock table is used only to check the result.</p>
+<div class="card">
+<h3 id="runLabel">Selected order</h3>
+<div class="controls align"><button id="simulate" class="primary">Replay four clocks</button><button id="stop" disabled>Stop</button><span id="memory" class="muted"></span></div>
+<details id="advanced"><summary>Construct a time between two endpoints</summary>
+<p>Pick a route and a fraction of the model’s tick interval. The worker searches for read floors that produce that exact tick. It uses only the two simulated endpoints. A successful construction demonstrates what the model allows.</p>
+<div class="controls align"><label>Route<select id="route"><option value="C">One queue</option><option value="R">240 queues</option></select></label><label class="grow">Fraction of interval<input id="fraction" type="range" min="0" max="100" value="50"></label><output id="goal" for="fraction"></output><button id="construct">Construct this tick</button></div>
+<p class="muted">A construction can require dozens of passes. Start with <button class="word" data-id="1">case 1</button> for a quick test.</p></details>
+<progress id="progress" max="100" hidden></progress>
+<p class="muted" id="status" role="status"></p><div id="output"></div>
+</div>
+</section>
+<section id="hardware">
+<h2>Can these orders explain the measured time?</h2>
+<p>Give the simulator every advantage. Let each program choose any of the 12 orders, either route and a different delay for every read. If none of the reachable ticks overlap the accepted timing range, those choices cannot explain the B300 result.</p>
+<div class="card">
+<div class="controls align">
+<label>Hardware reference<select id="reference"><option value="2">Observed range ±32 ns</option><option value="1">Observed range</option><option value="0">Median alone</option></select></label>
+<label class="grow">Accepted error<input id="limit" type="range" min="0" max="50" step="1" value="3"></label>
+<output for="limit" id="tol">3%</output><button id="reset">Reset to 3% with padding</button>
+</div>
+<div id="population" class="stats" aria-live="polite"></div>
+<h3 id="hwCase">Selected program</h3>
+<label class="zoom"><input id="zoom" type="checkbox" checked>Zoom in on the hardware range</label>
+<div id="graphic"></div><p id="chartnote" class="muted"></p>
+<div class="legendline chartkey"><span><i class="target"></i>Accepted B300 times</span><span><i class="one"></i>One queue</span><span><i class="many"></i>240 queues</span></div>
+<div id="hwText" aria-live="polite"></div>
+<details><summary>Read all 24 intervals in ticks</summary><div class="scroll"><table id="intervals" aria-label="Exact integer intervals by order and route"></table></div></details>
+</div>
+<p>At 3% error, <strong>251</strong> shapes miss the median. Accepting any time in the recorded range leaves <strong>224</strong> misses. Extending the range by 32 ns at each end leaves <strong>219</strong>. Seven of the 219 fall in gaps between orders. <button class="word" data-id="638">View a gap</button> or <button class="word" data-id="236">inspect the largest miss</button>.</p>
+<p class="note"><strong>Faster and more accurate are different tests.</strong> For each of the 83 four-clock wins, we chose the order with the largest minimum saving, breaking ties by table order. All four predictions moved closer to the hardware median in 43 programs and farther away in 27. The other 13 did not move together. We never use a measured time to pick the faster order.</p>
+</section>
+<section id="count">
+<h2>Wins, ties and losses</h2>
+<p>The <a href="../">original search</a> found 109 wins with a single queue. Of those, only two still won on all four machines using one of the two original proposals. Trying all 12 orders gave four wins there and another 79 among the remaining 1,411 programs.</p>
+<div class="card">
+<div class="controls">
+<label>Results for<select id="cohort"><option value="all">All programs</option><option value="first">Original 109</option><option value="other">Other 1,411</option><option value="rest">Exclude embeddings</option><option value="at_embedding">Embeddings only</option></select></label>
+<label>Show per clock<select id="outcome"><option value="summary">Wins / ties / losses</option><option value="0">Wins</option><option value="1">Ties</option><option value="2">Losses</option></select></label>
+</div>
+<div id="total" class="stats" role="status"></div>
+<div class="scroll"><table id="results" aria-label="All comparisons against native issue orders"></table></div>
+<p class="muted">Each cell counts programs on one clock. The last column requires a strict win on all four clocks from one order. A program can win under several orders. The headline counts each program once.</p>
+<details><summary>Break down the results by operator</summary>
+<div class="scroll"><table id="operators" aria-label="Counts by operator"></table></div></details>
+</div>
+</section>
+<section id="method">
+<h2>What the model assumes</h2>
+<div class="two">
+<div class="card"><h3>Keep the grant order</h3>
+<p>The oldest eligible warp wins, with ties resolved deterministically. Record every granted instruction, including the order of simultaneous grants across SMs. Discard its original timestamp. Replay each grant as soon as its dependencies and the fixed order allow. A ready warp can have to wait for another warp.</p>
+<p>All targets start with 1,036,288 empty 128-byte tags and 32-byte sectors. A read updates recency. A write consumes service without allocating a tag. Each wave drains before the next begins. This is the scheduling study’s cache rule. The <a href="../../simulator/">cache-history simulator</a> also studies store allocation.</p></div>
+<div class="card"><h3>Vary the service time</h3>
+<p>C0 has one bandwidth queue. R0 routes sectors to 240 queues with an XOR of shifted sector indices. The combined service rate stays fixed. C1 and R1 add minimum response times of 294 ticks for a hit and 434 for a read miss. Service and pending fills can delay a reply further.</p>
+<p>The variable-delay test lets each read choose any integer floor between zero and its upper endpoint. Both runs may make different choices. One routing rule applies throughout each run.</p></div>
+</div>
+<h3>Why four wins become two</h3>
+<p>For a fixed route, take the fastest lower endpoint among the four full-capacity orders. Subtract the proposed order’s upper endpoint. The smaller saving across the two routes is the guaranteed margin when both runs share a route. To allow independent routes, compare the lowest reference time on either route with the highest candidate time on either route.</p>
+<div class="scroll"><table aria-label="Four strict winners with independently varying read delays">
+<thead><tr><th>Program</th><th>Order</th><th>Same route</th><th>Either route</th></tr></thead>
+<tbody id="robust"></tbody></table></div>
+<h3>Why the intervals have no holes within a fixed order and route</h3>
+<p>Start with every read floor at zero. Work through grants in order, raising the current grant’s floors one tick at a time until the hit floor reaches 294 and the miss floor reaches 434. For this fixed order, each change adds at most one tick to the final time. It can add zero. Therefore the construction reaches every integer tick from the lower endpoint to the upper endpoint. Different orders can still leave gaps.</p>
+<p class="warning"><strong>Proof boundary.</strong> Lean checks the inequalities and counts on the supplied integer tables. It proves the variable-delay result conditional on scripts that realize those endpoints. The C++ and JavaScript replays test that link. The study covers 12 operators with sector reuse and excludes 633 programs without it. It relies on fixed instruction paths, placement and waves. It leaves other schedules, hardware timing rules and universal optimality open.</p>
+</section>
+<section id="verify">
+<h2>Reproduce the experiment</h2>
+<div class="downloads"><div>
+<h3><a download href="across.zip">Code, data and proofs ↓</a> <span class="muted">11.65 MB</span></h3>
+<p>Unzip the archive and run the following commands inside it. The first needs only Python 3.11 or newer. The others use Node.js 22, a C++20 compiler and Lean 4.37.1. They run on CPU.</p>
+<pre>python3 -BSu verify.py
+node replay.mjs 1 C1c --check
+python3 -BSu native.py 1 6
+python3 -BSu verify.py --inputs --lean --fresh</pre>
+</div><div><h3>Inspect the evidence</h3>
+<p><a href="cross.json">Four-clock tables</a> · <a href="cover.json">Observation ranges</a> · <a href="../orders.csv" download>Original device summary ↓</a></p>
+<p><a href="lean/Consensus.lean">Fixed clocks</a> · <a href="lean/Intervals.lean">Route guarantees</a> · <a href="lean/UnitStep.lean">One-tick bound</a> · <a href="lean/Reach.lean">Reachability</a> · <a href="lean/Coverage.lean">3% test</a> · <a href="lean/CoverageResult.lean">Miss counts</a></p>
+<p><a href="metrics.mjs">Browser calculations</a> · <a href="cross_clock.mjs">Warp simulation</a> · <a href="witness.mjs">Construct an intermediate tick</a></p>
+</div></div>
+<details><summary>Download checksum and scoring details</summary>
+<p>SHA-256 of across.zip</p>
+<code class="hash">14b62756d14e68bc548ff979af5a8eca7d92896687a6d9f8e9c2edeac71c58a4</code>
+<p>Each shape has 21, 31 or 41 historical timings. These known observations are used for diagnosis. The ±32 ns allowance tests sensitivity to timing uncertainty. It is not a confidence interval. For an accepted relative error <i>e</i> and a hardware range [<i>a</i>, <i>b</i>], a simulated time must lie between <i>a</i>(1 − <i>e</i>) and <i>b</i>(1 + <i>e</i>). The test uses the unrounded fraction 125/254 ns per tick.</p>
+</details>
+</section>
+</main></div>
+  <script defer src="../../../assets/maas-annotator.js" data-maas-annotator data-page-key="/virtual-b300/ordering/across/"></script>
+</body></html>
